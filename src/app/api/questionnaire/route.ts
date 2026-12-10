@@ -1,9 +1,15 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: userAuth } = await supabase.auth.getUser();
+    if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const userId = userAuth.user.id;
+
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
 
@@ -11,6 +17,7 @@ export async function GET(req: NextRequest) {
       const { data: templates, error } = await supabase
         .from('Questionnaire_Templates')
         .select('*')
+        .eq('user_id', userId)
         .order('Created_At', { ascending: false });
       
       if (error) throw error;
@@ -20,7 +27,11 @@ export async function GET(req: NextRequest) {
     if (type === 'fields') {
       const templateId = searchParams.get('templateId');
       
-      let query = supabase.from('Questionnaire_Fields').select('*').order('Order_Index', { ascending: true });
+      let query = supabase
+        .from('Questionnaire_Fields')
+        .select('*')
+        .eq('user_id', userId)
+        .order('Order_Index', { ascending: true });
       if (templateId) {
         query = query.eq('Template_ID', templateId);
       }
@@ -31,13 +42,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (type === 'settings') {
-      const { data: userAuth } = await supabase.auth.getUser();
-      if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-
       const { data: settings, error } = await supabase
         .from('Booking_Settings')
         .select('*')
-        .eq('user_id', userAuth.user.id)
+        .eq('user_id', userId)
         .limit(1)
         .single();
         
@@ -127,6 +135,9 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: userAuth } = await supabase.auth.getUser();
+    if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const body = await req.json();
     const { type } = body;
 
@@ -142,7 +153,8 @@ export async function PUT(req: NextRequest) {
           Is_Required: isRequired ? true : false,
           Order_Index: orderIndex || 0
         })
-        .eq('Field_ID', id);
+        .eq('Field_ID', id)
+        .eq('user_id', userAuth.user.id);
 
       if (error) throw error;
       return NextResponse.json({ success: true });
@@ -158,6 +170,9 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: userAuth } = await supabase.auth.getUser();
+    if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
     const id = searchParams.get('id');
@@ -165,13 +180,21 @@ export async function DELETE(req: NextRequest) {
     if (!id) return NextResponse.json({ success: false, error: 'Missing ID' }, { status: 400 });
 
     if (type === 'template') {
-      const { error } = await supabase.from('Questionnaire_Templates').delete().eq('Template_ID', id);
+      const { error } = await supabase
+        .from('Questionnaire_Templates')
+        .delete()
+        .eq('Template_ID', id)
+        .eq('user_id', userAuth.user.id);
       if (error) throw error;
       return NextResponse.json({ success: true });
     }
 
     if (type === 'field') {
-      const { error } = await supabase.from('Questionnaire_Fields').delete().eq('Field_ID', id);
+      const { error } = await supabase
+        .from('Questionnaire_Fields')
+        .delete()
+        .eq('Field_ID', id)
+        .eq('user_id', userAuth.user.id);
       if (error) throw error;
       return NextResponse.json({ success: true });
     }

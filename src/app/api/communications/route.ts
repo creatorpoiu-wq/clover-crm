@@ -1,9 +1,14 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const inquiryId = searchParams.get('inquiryId');
 
@@ -15,6 +20,7 @@ export async function GET(req: NextRequest) {
       .from('Communications')
       .select('*')
       .eq('Inquiry_ID', inquiryId)
+      .eq('user_id', user.id)
       .order('Last_Contact_Date', { ascending: false });
 
     if (error) throw error;

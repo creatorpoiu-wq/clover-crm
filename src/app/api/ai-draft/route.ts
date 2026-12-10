@@ -40,6 +40,10 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
     // 1. Fetch the inquiry with contact info and pipeline stage
     const { data: inquiry, error: inqError } = await supabase
@@ -52,6 +56,7 @@ export async function POST(req: NextRequest) {
         Contacts!inner ( Name, Email )
       `)
       .eq('Inquiry_ID', inquiryId)
+      .eq('user_id', user.id)
       .single();
 
     if (inqError || !inquiry) {
@@ -65,6 +70,7 @@ export async function POST(req: NextRequest) {
       .from('Communications')
       .select('Last_Contact_By, Last_Contact_Date, Message')
       .eq('Inquiry_ID', inquiryId)
+      .eq('user_id', user.id)
       .order('Last_Contact_Date', { ascending: false })
       .limit(10);
 
@@ -125,7 +131,7 @@ Reply only with the email body — no subject line, no extra commentary.`;
     const subject = `Re: ${(inquiry as any).Service_Type || 'Your Inquiry'} — ${clientFirstName}`;
 
     // 7. Save draft to database
-    const { data: draft, error: draftError } = await supabase
+    const { data: rawDraft, error: draftError } = await supabase
       .from('Email_Drafts')
       .insert({
         Inquiry_ID: inquiryId,
@@ -134,10 +140,21 @@ Reply only with the email body — no subject line, no extra commentary.`;
         Body: draftBody,
         Status: 'draft',
       })
-      .select('*, Inquiries(Contact_ID, Contact_Name, Email), Agents(Name, Role)')
+      .select('*, Inquiries(Contact_ID, Contacts(Name, Email)), Agents(Name, Role)')
       .single();
 
     if (draftError) throw draftError;
+
+    const draft = {
+      ...rawDraft,
+      Inquiries: rawDraft.Inquiries
+        ? {
+            Contact_ID: rawDraft.Inquiries.Contact_ID,
+            Contact_Name: rawDraft.Inquiries.Contacts?.Name || contact.Name || '',
+            Email: rawDraft.Inquiries.Contacts?.Email || contact.Email || '',
+          }
+        : null,
+    };
 
     return NextResponse.json({ success: true, draft });
   } catch (error: any) {

@@ -134,6 +134,7 @@ export async function POST(req: NextRequest) {
         const { data: automations } = await supabase
           .from('Automations')
           .select('Action, Template_ID')
+          .eq('user_id', userId)
           .eq('Trigger_Event', 'contract_signed')
           .eq('Is_Active', true);
 
@@ -141,8 +142,8 @@ export async function POST(req: NextRequest) {
           const emailAuto = automations.find(a => a.Action === 'send_email');
           if (emailAuto && emailAuto.Template_ID) {
             const [{ data: tpl }, { data: contactRow }, { data: config }] = await Promise.all([
-              supabase.from('EmailTemplates').select('Subject, Body').eq('Template_ID', emailAuto.Template_ID).single(),
-              supabase.from('Contacts').select('Name, Email').eq('Contact_ID', contactId).single(),
+              supabase.from('EmailTemplates').select('Subject, Body').eq('Template_ID', emailAuto.Template_ID).eq('user_id', userId).single(),
+              supabase.from('Contacts').select('Name, Email').eq('Contact_ID', contactId).eq('user_id', userId).single(),
               supabase.from('AppConfig').select('Email_User, Email_Pass, Company_Name').eq('user_id', userId).single()
             ]);
 

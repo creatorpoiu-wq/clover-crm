@@ -44,6 +44,7 @@ export async function POST() {
         Service_Type,
         Contacts!inner ( Name )
       `)
+      .eq('user_id', user.id)
       .not('Event_Date', 'is', null)
       .neq('Event_Date', '');
 

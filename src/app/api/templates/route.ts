@@ -1,12 +1,18 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { data: templates, error } = await supabase
       .from('EmailTemplates')
       .select('*')
+      .eq('user_id', user.id)
       .order('Template_ID', { ascending: true });
 
     if (error) throw error;
@@ -46,6 +52,9 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { id, title, subject, body } = await req.json();
 
     if (!id || !title || !subject || !body) {
@@ -55,7 +64,8 @@ export async function PUT(req: NextRequest) {
     const { error } = await supabase
       .from('EmailTemplates')
       .update({ Title: title, Subject: subject, Body: body })
-      .eq('Template_ID', id);
+      .eq('Template_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     return NextResponse.json({ success: true });
@@ -68,6 +78,9 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
@@ -76,7 +89,8 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase
       .from('EmailTemplates')
       .delete()
-      .eq('Template_ID', id);
+      .eq('Template_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     return NextResponse.json({ success: true });

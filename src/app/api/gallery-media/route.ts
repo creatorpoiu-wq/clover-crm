@@ -65,7 +65,19 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { Media_ID, ...updates } = body;
+    const { Media_ID, Gallery_ID: _ignoredGalleryId, ...updates } = body;
+
+    // Verify parent gallery ownership
+    const { data: existingMedia } = await supabase
+      .from('Gallery_Media')
+      .select('Gallery_ID, Galleries!inner(User_ID)')
+      .eq('Media_ID', Media_ID)
+      .eq('Galleries.User_ID', user.id)
+      .single();
+
+    if (!existingMedia) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 403 });
+    }
 
     const { data, error } = await supabase
       .from('Gallery_Media')
@@ -98,11 +110,14 @@ export async function DELETE(request: Request) {
 
     const { data: mediaItem } = await supabase
       .from('Gallery_Media')
-      .select('Gallery_ID')
+      .select('Gallery_ID, Galleries!inner(User_ID)')
       .eq('Media_ID', id)
+      .eq('Galleries.User_ID', user.id)
       .single();
 
-    if (!mediaItem) throw new Error('Media not found');
+    if (!mediaItem) {
+      return NextResponse.json({ success: false, error: 'Media not found or unauthorized' }, { status: 404 });
+    }
 
     const { error } = await supabase
       .from('Gallery_Media')

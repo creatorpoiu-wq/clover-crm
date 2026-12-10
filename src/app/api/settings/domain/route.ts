@@ -90,6 +90,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Domain is required' }, { status: 400 });
     }
 
+    const { data: ownedConfig } = await supabase
+      .from('AppConfig')
+      .select('Custom_Domain')
+      .eq('user_id', user.id)
+      .single();
+
+    if (!ownedConfig || ownedConfig.Custom_Domain !== domain) {
+      return NextResponse.json({ error: 'Forbidden: domain does not belong to your account' }, { status: 403 });
+    }
+
     const projectId = process.env.VERCEL_PROJECT_ID;
     const token = process.env.VERCEL_API_TOKEN;
 
@@ -97,7 +107,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Vercel configuration missing.' }, { status: 500 });
     }
 
-    const vercelRes = await fetch(`${VERCEL_API_URL}/v9/projects/${projectId}/domains/${domain}`, {
+    const vercelRes = await fetch(`${VERCEL_API_URL}/v9/projects/${projectId}/domains/${encodeURIComponent(domain)}`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -130,12 +140,22 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Domain is required' }, { status: 400 });
     }
 
+    const { data: ownedConfig } = await supabase
+      .from('AppConfig')
+      .select('Custom_Domain')
+      .eq('user_id', user.id)
+      .single();
+
+    if (!ownedConfig || ownedConfig.Custom_Domain !== domain) {
+      return NextResponse.json({ error: 'Forbidden: domain does not belong to your account' }, { status: 403 });
+    }
+
     const projectId = process.env.VERCEL_PROJECT_ID;
     const token = process.env.VERCEL_API_TOKEN;
 
     if (projectId && token) {
       // Remove from Vercel
-      await fetch(`${VERCEL_API_URL}/v9/projects/${projectId}/domains/${domain}`, {
+      await fetch(`${VERCEL_API_URL}/v9/projects/${projectId}/domains/${encodeURIComponent(domain)}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`,

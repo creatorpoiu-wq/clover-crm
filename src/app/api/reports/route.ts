@@ -1,9 +1,15 @@
+export const dynamic = 'force-dynamic';
+
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
     // 1. All inquiries for pipeline value by stage + raw data
     const { data: allInquiries, error: inqError } = await supabase
@@ -16,6 +22,7 @@ export async function GET() {
         Event_Date,
         Contacts!inner ( Name, Email, Phone, Lead_Source )
       `)
+      .eq('user_id', user.id)
       .order('Inquiry_ID', { ascending: false });
 
     if (inqError) throw inqError;
@@ -73,8 +80,14 @@ export async function GET() {
     }));
 
     // 6. Package Popularity — fetch packages and invoice items separately
-    const { data: packages } = await supabase.from('Packages').select('Package_ID, Name');
-    const { data: invoiceItems } = await supabase.from('Invoice_Items').select('Description');
+    const { data: packages } = await supabase
+      .from('Packages')
+      .select('Package_ID, Name')
+      .eq('user_id', user.id);
+    const { data: invoiceItems } = await supabase
+      .from('Invoice_Items')
+      .select('Description')
+      .eq('user_id', user.id);
 
     const packagePopularity = (packages || []).map((pkg: any) => {
       const count = (invoiceItems || []).filter((item: any) =>

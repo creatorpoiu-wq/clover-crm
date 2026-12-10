@@ -54,9 +54,13 @@ export const EMAIL_DEFAULTS = {
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { data: config, error } = await supabase
       .from('AppConfig')
       .select('Email_Settings')
+      .eq('user_id', user.id)
       .limit(1)
       .single();
 

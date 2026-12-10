@@ -10,6 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const isPublic = url.searchParams.get('public') === 'true';
 
     let supabase;
+    let authedUserId: string | null = null;
     if (isPublic) {
       // Use service role for public access to bypass RLS issues, check Is_Published manually
       supabase = createServiceClient(
@@ -18,6 +19,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       );
     } else {
       supabase = await createServerClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
+      authedUserId = user.id;
     }
 
     // Fetch gallery
@@ -28,6 +34,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       query.eq('Slug', id);
     } else {
       query.eq('Gallery_ID', id);
+    }
+
+    if (!isPublic && authedUserId) {
+      query.eq('User_ID', authedUserId);
     }
 
     const { data: gallery, error } = await query.single();
@@ -81,10 +91,11 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     }
 
     const body = await request.json();
+    const { User_ID: _ignoredUserId, Gallery_ID: _ignoredGalleryId, ...safeUpdates } = body;
     
     const { data, error } = await supabase
       .from('Galleries')
-      .update(body)
+      .update(safeUpdates)
       .eq('Gallery_ID', id)
       .eq('User_ID', user.id) // Ensure ownership
       .select()

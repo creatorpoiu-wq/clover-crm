@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
@@ -5,7 +7,10 @@ export async function GET() {
   try {
     const supabase = await createClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
     const { data: rawEvents, error: eventsError } = await supabase
       .from('Inquiries')
@@ -16,6 +21,7 @@ export async function GET() {
         Service_Type,
         Contacts!inner ( Name )
       `)
+      .eq('user_id', user.id)
       .not('Event_Date', 'is', null)
       .neq('Event_Date', '');
 
@@ -86,6 +92,7 @@ export async function GET() {
         Channel,
         Inquiries!inner ( Contacts!inner ( Name ) )
       `)
+      .eq('user_id', user.id)
       .eq('Is_Completed', 0)
       .order('Due_Date', { ascending: true });
 
@@ -105,9 +112,10 @@ export async function GET() {
     const { data: rawBlockedDates, error: blockedDatesError } = await supabase
       .from('Blocked_Dates')
       .select('*')
-      .order('Start_Date', { ascending: true });
+      .eq('user_id', user.id)
+      .order('Date', { ascending: true });
 
-    if (blockedDatesError && blockedDatesError.code !== '42P01') {
+    if (blockedDatesError && blockedDatesError.code !== '42P01' && blockedDatesError.code !== '42703') {
       throw blockedDatesError;
     }
 
@@ -126,6 +134,9 @@ export async function GET() {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) return NextResponse.json({ success: false, error: "Missing ID" }, { status: 400 });
@@ -133,7 +144,8 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase
       .from('Inquiries')
       .update({ Event_Date: null })
-      .eq('Inquiry_ID', id);
+      .eq('Inquiry_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     
@@ -180,13 +192,17 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { reminderId, isCompleted } = await req.json();
     if (!reminderId) return NextResponse.json({ success: false, error: 'Missing Reminder ID' }, { status: 400 });
 
     const { error } = await supabase
       .from('Reminders')
       .update({ Is_Completed: isCompleted ? 1 : 0 })
-      .eq('Reminder_ID', reminderId);
+      .eq('Reminder_ID', reminderId)
+      .eq('user_id', user.id);
 
     if (error) throw error;
 

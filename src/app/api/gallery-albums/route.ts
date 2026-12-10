@@ -51,9 +51,20 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { Album_ID, ...updates } = body;
+    const { Album_ID, Gallery_ID: _ignoredGalleryId, ...updates } = body;
 
-    // The RLS policy on Gallery_Albums handles checking if the user owns the parent gallery
+    // Verify parent gallery ownership explicitly
+    const { data: existingAlbum } = await supabase
+      .from('Gallery_Albums')
+      .select('Gallery_ID, Galleries!inner(User_ID)')
+      .eq('Album_ID', Album_ID)
+      .eq('Galleries.User_ID', user.id)
+      .single();
+
+    if (!existingAlbum) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 403 });
+    }
+
     const { data, error } = await supabase
       .from('Gallery_Albums')
       .update(updates)
@@ -82,6 +93,17 @@ export async function DELETE(request: Request) {
     const id = url.searchParams.get('id');
 
     if (!id) throw new Error('Missing album id');
+
+    const { data: existingAlbum } = await supabase
+      .from('Gallery_Albums')
+      .select('Gallery_ID, Galleries!inner(User_ID)')
+      .eq('Album_ID', id)
+      .eq('Galleries.User_ID', user.id)
+      .single();
+
+    if (!existingAlbum) {
+      return NextResponse.json({ success: false, error: 'Album not found or unauthorized' }, { status: 404 });
+    }
 
     const { error } = await supabase
       .from('Gallery_Albums')

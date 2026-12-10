@@ -10,25 +10,26 @@ function getServiceClient() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { popupId, userId, name, email } = body;
+    const { popupId, name, email } = body;
 
-    if (!popupId || !userId || !email) {
+    if (!popupId || !email) {
       return NextResponse.json({ success: false, error: 'Missing required fields' }, { status: 400 });
     }
 
     const supabase = getServiceClient();
 
-    // 1. Fetch Popup Details to know the internal name (for tagging)
+    // 1. Fetch Popup Details to resolve owning user_id and internal name (never trust client userId)
     const { data: popup } = await supabase
       .from('Marketing_Popups')
-      .select('internal_name, conversion_count')
+      .select('user_id, internal_name, conversion_count')
       .eq('id', popupId)
       .single();
 
-    if (!popup) {
+    if (!popup || !popup.user_id) {
       return NextResponse.json({ success: false, error: 'Popup not found' }, { status: 404 });
     }
 
+    const userId = popup.user_id;
     const tagName = `Popup: ${popup.internal_name}`;
 
     // 2. Find or Create Contact

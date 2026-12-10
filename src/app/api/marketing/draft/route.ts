@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/utils/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 
 function getServiceClient() {
@@ -9,13 +10,16 @@ function getServiceClient() {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = getServiceClient();
-    const body = await req.json();
-    const { userId, draftId, name, subject, bodyHtml, audienceCriteria } = body;
-
-    if (!userId) {
+    const authSupabase = await createClient();
+    const { data: { user }, error: authError } = await authSupabase.auth.getUser();
+    if (authError || !user) {
       return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
     }
+    const userId = user.id;
+
+    const supabase = getServiceClient();
+    const body = await req.json();
+    const { draftId, name, subject, bodyHtml, audienceCriteria } = body;
 
     const payload = {
       user_id: userId,

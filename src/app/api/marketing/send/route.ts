@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/utils/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
@@ -11,42 +12,16 @@ function getServiceClient() {
 
 export async function POST(req: NextRequest) {
   try {
+    const authSupabase = await createClient();
+    const { data: { user }, error: authError } = await authSupabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
+    }
+    const userId = user.id;
+
     const supabase = getServiceClient();
-    
-    // We need the user's session to know who is sending
-    // Wait, API route auth: better to use service role but extract user ID from an auth header if possible.
-    // Actually, getting user ID from the request header or Supabase session:
-    // This is an app router API route, usually called from client.
-    // Let's get the authorization header or assume cookie is passed.
-    const authHeader = req.headers.get('authorization');
-    
-    // If client sends session token:
-    // We'll need to parse the cookie or token.
-    // For simplicity, let's just get the user from Supabase auth using cookies, or rely on a passed token.
-    // Since the client uses createClient() without passing token manually, it relies on cookies.
-    // We can use the service client to verify a token if passed, OR since we don't have nextjs cookie helpers imported easily, we can just ask the client to send the user ID in the payload and verify it's valid, but that's insecure.
-    // Let's use the standard supabase route handler client. Wait, I don't have it imported. Let's just create a supabase client with the anon key and req cookies, or easier: pass the JWT in Authorization header from the client.
-    // But in page.tsx I used standard fetch. I will update page.tsx to send the user ID, or pass the session.
-    
-    // Quick and dirty: Just pass userId in payload for now, since it's a private MVP. But better: get it from a session.
     const body = await req.json();
     const { name, subject, bodyHtml, audienceCriteria } = body;
-
-    // We'll just fetch all AppConfigs to see if the user has an active session? No.
-    // Let's rely on the client passing the userId securely, or since this is a CRM we can check the cookie.
-    // I'll grab the cookie.
-    const cookies = req.headers.get('cookie') || '';
-    const supabaseClient = getServiceClient(); // We'll just use service client for queries.
-    
-    // Let's assume the client passes `userId` for now to save time, I'll update page.tsx to send it.
-    // Wait, page.tsx doesn't send it currently. Let me update page.tsx.
-    
-    // Let's extract userId from the payload for simplicity. I'll modify the client right after this.
-    const { userId: clientUserId } = body;
-    if (!clientUserId) {
-      return NextResponse.json({ success: false, error: 'Unauthorized. Please provide userId.' }, { status: 401 });
-    }
-    const userId = clientUserId;
 
     if (!name || !subject || !bodyHtml || !audienceCriteria) {
       return NextResponse.json({ success: false, error: 'Missing required fields' }, { status: 400 });

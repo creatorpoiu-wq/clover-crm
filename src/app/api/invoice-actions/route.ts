@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import nodemailer from 'nodemailer';
@@ -6,6 +8,9 @@ import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
 
@@ -13,6 +18,7 @@ export async function GET(req: NextRequest) {
       const { data: templates, error } = await supabase
         .from('Invoice_Templates')
         .select('*')
+        .eq('user_id', user.id)
         .order('Created_At', { ascending: false });
       if (error) throw error;
       return NextResponse.json({ success: true, templates });
@@ -21,6 +27,7 @@ export async function GET(req: NextRequest) {
     const { data: drafts, error } = await supabase
       .from('Invoice_Drafts')
       .select('*')
+      .eq('user_id', user.id)
       .order('Updated_At', { ascending: false });
     if (error) throw error;
     
@@ -58,7 +65,8 @@ export async function POST(req: NextRequest) {
             Due_Date: dueDate || '',
             Updated_At: new Date().toISOString()
           })
-          .eq('Draft_ID', draftId);
+          .eq('Draft_ID', draftId)
+          .eq('user_id', userId);
           
         if (error) throw error;
         return NextResponse.json({ success: true, draftId });
@@ -103,7 +111,8 @@ export async function POST(req: NextRequest) {
       const { error } = await supabase
         .from('Invoice_Templates')
         .update({ Name: name, Content: content })
-        .eq('Template_ID', id);
+        .eq('Template_ID', id)
+        .eq('user_id', userId);
 
       if (error) throw error;
       return NextResponse.json({ success: true });
@@ -274,7 +283,8 @@ export async function POST(req: NextRequest) {
         await supabase
           .from('Invoice_Drafts')
           .update({ Status: 'Sent', Updated_At: new Date().toISOString() })
-          .eq('Draft_ID', draftId);
+          .eq('Draft_ID', draftId)
+          .eq('user_id', userId);
       }
 
       // Also save to Invoices table for the finance list
@@ -282,7 +292,9 @@ export async function POST(req: NextRequest) {
         const { data: contact } = await supabase
           .from('Contacts')
           .select('Contact_ID')
+          .eq('user_id', userId)
           .eq('Email', clientEmail)
+          .limit(1)
           .single();
 
         let contactId = contact?.Contact_ID;
@@ -300,6 +312,7 @@ export async function POST(req: NextRequest) {
           const { data: latestInq } = await supabase
             .from('Inquiries')
             .select('Inquiry_ID')
+            .eq('user_id', userId)
             .eq('Contact_ID', contactId)
             .order('Inquiry_ID', { ascending: false })
             .limit(1)
@@ -312,7 +325,8 @@ export async function POST(req: NextRequest) {
             await supabase
               .from('Inquiries')
               .update({ Pipeline_Stage: 'Sent Invoice' })
-              .eq('Inquiry_ID', inqId);
+              .eq('Inquiry_ID', inqId)
+              .eq('user_id', userId);
           } else {
             const { data: inqRes } = await supabase
               .from('Inquiries')
@@ -351,16 +365,19 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     const type = searchParams.get('type');
     if (!id) return NextResponse.json({ success: false, error: 'Missing ID' }, { status: 400 });
 
     if (type === 'template') {
-      const { error } = await supabase.from('Invoice_Templates').delete().eq('Template_ID', id);
+      const { error } = await supabase.from('Invoice_Templates').delete().eq('Template_ID', id).eq('user_id', user.id);
       if (error) throw error;
     } else {
-      const { error } = await supabase.from('Invoice_Drafts').delete().eq('Draft_ID', id);
+      const { error } = await supabase.from('Invoice_Drafts').delete().eq('Draft_ID', id).eq('user_id', user.id);
       if (error) throw error;
     }
     return NextResponse.json({ success: true });

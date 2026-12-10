@@ -20,7 +20,7 @@ export default function DashboardPage() {
   const [activeModal, setActiveModal] = useState<"project" | "invoice" | "contract" | "contact" | "questionnaire" | "quote" | "session" | null>(null);
 
   useEffect(() => {
-    fetch("/api/dashboard")
+    fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => res.json())
       .then((resData) => {
         if (resData.success) {
@@ -30,7 +30,7 @@ export default function DashboardPage() {
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
 
-    fetch('/api/settings').then(r => r.json()).then(res => {
+    fetch('/api/settings', { cache: 'no-store' }).then(r => r.json()).then(res => {
       if (res.config?.companyName) setCompanyName(res.config.companyName);
     }).catch(() => {});
   }, []);

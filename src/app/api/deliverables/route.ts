@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { slugifyName } from '@/lib/slugify';
@@ -5,6 +7,9 @@ import { slugifyName } from '@/lib/slugify';
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const inquiryId = searchParams.get('inquiryId');
 
@@ -14,6 +19,7 @@ export async function GET(req: NextRequest) {
       .from('Deliverables')
       .select('*')
       .eq('Inquiry_ID', inquiryId)
+      .eq('user_id', user.id)
       .order('Added_Date', { ascending: false });
 
     if (error) throw error;
@@ -45,9 +51,9 @@ export async function POST(req: NextRequest) {
     // Send email to client
     try {
       const { data: config } = await supabase.from('AppConfig').select('Email_User, Email_Pass, Company_Name, Custom_Domain').eq('user_id', userAuth.user.id).single();
-      const { data: inquiry } = await supabase.from('Inquiries').select('Contact_ID').eq('Inquiry_ID', inquiryId).single();
+      const { data: inquiry } = await supabase.from('Inquiries').select('Contact_ID').eq('Inquiry_ID', inquiryId).eq('user_id', userAuth.user.id).single();
       if (config?.Email_User && config?.Email_Pass && inquiry?.Contact_ID) {
-        const { data: contact } = await supabase.from('Contacts').select('Email, Name').eq('Contact_ID', inquiry.Contact_ID).single();
+        const { data: contact } = await supabase.from('Contacts').select('Email, Name').eq('Contact_ID', inquiry.Contact_ID).eq('user_id', userAuth.user.id).single();
         if (contact?.Email) {
           const nodemailer = require('nodemailer');
           const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: config.Email_User, pass: config.Email_Pass } });
@@ -84,9 +90,24 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const { id, clientStatus, clientNotes, inquiryId } = body;
 
-    if (!id) return NextResponse.json({ success: false, error: 'Missing ID' }, { status: 400 });
+    if (!id || !inquiryId) return NextResponse.json({ success: false, error: 'Missing ID or inquiryId' }, { status: 400 });
 
-    const { data: currentDeliverable } = await supabase.from('Deliverables').select('Client_Notes').eq('Deliverable_ID', id).single();
+    // Extract numeric inquiryId if passed as a slug like "jane-doe-42"
+    const numericInquiryId = String(inquiryId).includes('-')
+      ? String(inquiryId).split('-').pop()
+      : String(inquiryId);
+
+    const { data: currentDeliverable } = await supabase
+      .from('Deliverables')
+      .select('Client_Notes')
+      .eq('Deliverable_ID', id)
+      .eq('Inquiry_ID', numericInquiryId)
+      .single();
+
+    if (!currentDeliverable) {
+      return NextResponse.json({ success: false, error: 'Deliverable not found' }, { status: 404 });
+    }
+
     let newNotes = clientNotes;
     if (currentDeliverable?.Client_Notes && clientNotes) {
       newNotes = currentDeliverable.Client_Notes + '\n\n---\n\n' + clientNotes;
@@ -97,7 +118,7 @@ export async function PUT(req: NextRequest) {
     const { error } = await supabase.from('Deliverables').update({
       Client_Status: clientStatus,
       Client_Notes: newNotes
-    }).eq('Deliverable_ID', id);
+    }).eq('Deliverable_ID', id).eq('Inquiry_ID', numericInquiryId);
 
     if (error) throw error;
 
@@ -137,12 +158,15 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
     if (!id) return NextResponse.json({ success: false, error: 'Missing ID' }, { status: 400 });
 
-    const { error } = await supabase.from('Deliverables').delete().eq('Deliverable_ID', id);
+    const { error } = await supabase.from('Deliverables').delete().eq('Deliverable_ID', id).eq('user_id', user.id);
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error: any) {

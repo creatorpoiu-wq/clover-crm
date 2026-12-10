@@ -5,11 +5,15 @@ import { createClient } from '@/utils/supabase/server';
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     
-    // We only need to query without filters because RLS handles user isolation
     const { data: config, error } = await supabase
       .from('AppConfig')
       .select('*')
+      .eq('user_id', user.id)
       .limit(1)
       .single();
 
@@ -66,7 +70,12 @@ export async function POST(req: NextRequest) {
     const { data: userAuth } = await supabase.auth.getUser();
     if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
-    const { data: existing } = await supabase.from('AppConfig').select('Config_ID').single();
+    const { data: existing } = await supabase
+      .from('AppConfig')
+      .select('Config_ID')
+      .eq('user_id', userAuth.user.id)
+      .limit(1)
+      .single();
 
     const payload: any = {
       user_id: userAuth.user.id,
@@ -100,7 +109,11 @@ export async function POST(req: NextRequest) {
 
     let error;
     if (existing) {
-      ({ error } = await supabase.from('AppConfig').update(payload).eq('Config_ID', existing.Config_ID));
+      ({ error } = await supabase
+        .from('AppConfig')
+        .update(payload)
+        .eq('Config_ID', existing.Config_ID)
+        .eq('user_id', userAuth.user.id));
     } else {
       ({ error } = await supabase.from('AppConfig').insert(payload));
     }

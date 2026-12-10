@@ -91,6 +91,9 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const body = await req.json();
     const { id, Contact_ID, Package_ID, Service_Type, Pipeline_Stage, Estimated_Value, Event_Date, Deliverable_Milestones } = body;
     
@@ -108,6 +111,7 @@ export async function PUT(req: NextRequest) {
       .from('Inquiries')
       .select('Pipeline_Stage, Questionnaire_Data')
       .eq('Inquiry_ID', id)
+      .eq('user_id', user.id)
       .single();
 
     if (Deliverable_Milestones !== undefined) {
@@ -120,7 +124,8 @@ export async function PUT(req: NextRequest) {
     const { error } = await supabase
       .from('Inquiries')
       .update(updatePayload)
-      .eq('Inquiry_ID', id);
+      .eq('Inquiry_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
 
@@ -129,7 +134,8 @@ export async function PUT(req: NextRequest) {
       const { error: contactError } = await supabase
         .from('Contacts')
         .update({ Package_ID: Package_ID })
-        .eq('Contact_ID', Contact_ID);
+        .eq('Contact_ID', Contact_ID)
+        .eq('user_id', user.id);
         
       if (contactError) throw contactError;
     }
@@ -191,6 +197,9 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     
@@ -199,7 +208,8 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase
       .from('Inquiries')
       .delete()
-      .eq('Inquiry_ID', id);
+      .eq('Inquiry_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     

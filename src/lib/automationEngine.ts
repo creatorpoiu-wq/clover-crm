@@ -9,18 +9,7 @@ export async function runAutomations(triggerEvent: string, payload: AutomationPa
   try {
     const supabase = await createClient();
 
-    // 1. Fetch active automations for this trigger
-    const { data: automations, error: autoError } = await supabase
-      .from('Automations')
-      .select('*, EmailTemplates(*)')
-      .eq('Trigger_Event', triggerEvent)
-      .eq('Is_Active', true);
-
-    if (autoError || !automations || automations.length === 0) {
-      return; // No active automations for this event
-    }
-
-    // 2. Fetch required context (Inquiry, Contact, AppConfig)
+    // 1. Fetch required context (Inquiry, Contact) first to know the owning user_id
     const { data: inquiry } = await supabase
       .from('Inquiries')
       .select(`
@@ -34,6 +23,18 @@ export async function runAutomations(triggerEvent: string, payload: AutomationPa
 
     // Get user_id from inquiry
     const userId = inquiry.user_id;
+
+    // 2. Fetch active automations scoped to this user for this trigger
+    const { data: automations, error: autoError } = await supabase
+      .from('Automations')
+      .select('*, EmailTemplates(*)')
+      .eq('user_id', userId)
+      .eq('Trigger_Event', triggerEvent)
+      .eq('Is_Active', true);
+
+    if (autoError || !automations || automations.length === 0) {
+      return; // No active automations for this event
+    }
 
     // 3. Process each automation rule
     for (const auto of automations) {

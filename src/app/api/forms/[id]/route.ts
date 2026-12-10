@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const isPublic = url.searchParams.get('public') === 'true';
 
     let supabase;
+    let userId: string | null = null;
 
     // If not public, enforce auth
     if (!isPublic) {
@@ -25,15 +26,21 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       if (!userAuth.user) {
         return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
       }
+      userId = userAuth.user.id;
     } else {
       supabase = getServiceClient();
     }
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('Forms')
       .select('*')
-      .eq('id', params.id)
-      .single();
+      .eq('id', params.id);
+
+    if (!isPublic && userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data, error } = await query.single();
 
     if (error) throw error;
     if (!data) return NextResponse.json({ success: false, error: 'Not found' }, { status: 404 });

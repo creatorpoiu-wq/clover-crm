@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { randomUUID } from 'crypto';
@@ -7,9 +9,13 @@ import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { data: drafts, error } = await supabase
       .from('Contract_Drafts')
       .select('*')
+      .eq('user_id', user.id)
       .order('Updated_At', { ascending: false });
 
     if (error) throw error;
@@ -43,7 +49,8 @@ export async function POST(req: NextRequest) {
             Type: type || 'Contract',
             Updated_At: new Date().toISOString()
           })
-          .eq('Draft_ID', draftId);
+          .eq('Draft_ID', draftId)
+          .eq('user_id', userId);
         
         if (error) throw error;
         return NextResponse.json({ success: true, draftId });
@@ -146,7 +153,9 @@ export async function POST(req: NextRequest) {
         const { data: contact } = await supabase
           .from('Contacts')
           .select('Contact_ID')
+          .eq('user_id', userId)
           .eq('Email', clientEmail)
+          .limit(1)
           .single();
 
         if (contact) {
@@ -164,6 +173,7 @@ export async function POST(req: NextRequest) {
           const { data: latestInq } = await supabase
             .from('Inquiries')
             .select('Inquiry_ID')
+            .eq('user_id', userId)
             .eq('Contact_ID', contactId)
             .order('Inquiry_ID', { ascending: false })
             .limit(1)
@@ -175,7 +185,8 @@ export async function POST(req: NextRequest) {
             await supabase
               .from('Inquiries')
               .update({ Pipeline_Stage: 'Sent Contract' })
-              .eq('Inquiry_ID', actualInquiryId);
+              .eq('Inquiry_ID', actualInquiryId)
+              .eq('user_id', userId);
           } else {
             const { data: iRes } = await supabase
               .from('Inquiries')
@@ -297,7 +308,8 @@ export async function POST(req: NextRequest) {
         await supabase
           .from('Contract_Drafts')
           .update({ Status: 'Sent', Updated_At: new Date().toISOString() })
-          .eq('Draft_ID', draftId);
+          .eq('Draft_ID', draftId)
+          .eq('user_id', userId);
       }
 
       return NextResponse.json({ success: true, sentTo: recipientEmails, signUrl });
@@ -308,7 +320,12 @@ export async function POST(req: NextRequest) {
       const { contractId } = body;
       if (!contractId) return NextResponse.json({ success: false, error: 'Missing contractId' }, { status: 400 });
 
-      const { data: contract } = await supabase.from('Contracts').select('*').eq('Contract_ID', contractId).single();
+      const { data: contract } = await supabase
+        .from('Contracts')
+        .select('*')
+        .eq('Contract_ID', contractId)
+        .eq('user_id', userId)
+        .single();
       if (!contract) return NextResponse.json({ success: false, error: 'Contract not found' }, { status: 404 });
 
       const signersArr = JSON.parse(contract.Signers || '[]');
@@ -331,7 +348,7 @@ export async function POST(req: NextRequest) {
       const { data: config } = await supabase
         .from('AppConfig')
         .select('Email_User, Email_Pass, Company_Name, Custom_Domain')
-        .eq('user_id', contract.user_id)
+        .eq('user_id', userId)
         .single();
 
       if (config) {
@@ -451,6 +468,9 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) return NextResponse.json({ success: false, error: 'Missing ID' }, { status: 400 });
@@ -458,7 +478,8 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase
       .from('Contract_Drafts')
       .delete()
-      .eq('Draft_ID', id);
+      .eq('Draft_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     return NextResponse.json({ success: true });

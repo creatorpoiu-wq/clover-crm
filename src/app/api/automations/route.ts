@@ -1,15 +1,21 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
 export async function GET() {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { data: automations, error } = await supabase
       .from('Automations')
       .select(`
         *,
         EmailTemplates ( Title, Subject )
       `)
+      .eq('user_id', user.id)
       .order('Created_At', { ascending: false });
 
     // If table doesn't exist yet, we'll return empty instead of 500
@@ -28,6 +34,9 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { Trigger_Event, Action, Template_ID, Action_Payload } = await req.json();
 
     if (!Trigger_Event || !Action) {
@@ -41,6 +50,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await supabase
       .from('Automations')
       .insert({ 
+        user_id: user.id,
         Trigger_Event, 
         Action, 
         Template_ID: Template_ID || null,
@@ -60,6 +70,9 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { id, Is_Active } = await req.json();
 
     if (!id || typeof Is_Active !== 'boolean') {
@@ -69,7 +82,8 @@ export async function PUT(req: NextRequest) {
     const { error } = await supabase
       .from('Automations')
       .update({ Is_Active })
-      .eq('Automation_ID', id);
+      .eq('Automation_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     return NextResponse.json({ success: true });
@@ -82,6 +96,9 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
@@ -90,7 +107,8 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase
       .from('Automations')
       .delete()
-      .eq('Automation_ID', id);
+      .eq('Automation_ID', id)
+      .eq('user_id', user.id);
 
     if (error) throw error;
     return NextResponse.json({ success: true });
