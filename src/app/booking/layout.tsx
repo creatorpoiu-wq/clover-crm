@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Book Now | Clover CRM",
+  title: "Book Your Session",
   description: "Secure your spot effortlessly using our streamlined booking funnel.",
   openGraph: {
     title: "Book Your Session",
     description: "Choose a package, schedule a time, and secure your booking in minutes.",
-    url: "https://pipeline-crm-react.vercel.app/booking",
+    url: "/booking",
     type: "website",
   },
   twitter: {

@@ -7,10 +7,8 @@ export const metadata: Metadata = {
 
 export default function BookLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body style={{ margin: 0, fontFamily: "'Inter', sans-serif", backgroundColor: '#f8fafc', minHeight: '100vh' }}>
-        {children}
-      </body>
-    </html>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] text-slate-900">
+      {children}
+    </div>
   );
 }

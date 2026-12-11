@@ -57,19 +57,41 @@ export default function PortraitContract({
   useEffect(() => {
     if (!showSigPad || !sigCanvasRef.current) return;
     const canvas = sigCanvasRef.current;
-    const ratio = Math.max(window.devicePixelRatio || 1, 1);
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.offsetHeight * ratio;
-    const ctx = canvas.getContext("2d");
-    if (ctx) ctx.scale(ratio, ratio);
+
+    const resizeCanvas = () => {
+      const existingData = sigPadRef.current && !sigPadRef.current.isEmpty()
+        ? sigPadRef.current.toData()
+        : null;
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.scale(ratio, ratio);
+      if (sigPadRef.current) {
+        sigPadRef.current.clear();
+        if (existingData) sigPadRef.current.fromData(existingData);
+      }
+    };
 
     if (sigPadRef.current) {
       sigPadRef.current.off();
     }
 
     sigPadRef.current = new SignaturePad(canvas, {
-      minWidth: 1, maxWidth: 2.5, penColor: "rgb(15, 23, 42)"
+      minWidth: 1,
+      maxWidth: 2.5,
+      penColor: 'rgb(15, 23, 42)',
     });
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    return () => {
+      window.removeEventListener('resize', resizeCanvas);
+      if (sigPadRef.current) {
+        sigPadRef.current.off();
+      }
+    };
   }, [showSigPad]);
 
   const syncAndSaveDOM = () => {
@@ -140,23 +162,24 @@ export default function PortraitContract({
   const subtitle = stepInfo?.subtitle || 'Please review the terms for your session on';
 
   return (
-    <div className="glass-panel funnel-pad" style={{ borderRadius: '1.5rem', border: '1px solid #e2e8f0', backgroundColor: 'white' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2rem', flexWrap: 'wrap', gap: '1.5rem' }}>
+    <div className="crm-card p-5 sm:p-8 md:p-10">
+      <div className="flex items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h2 style={{ fontSize: '1.875rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.5rem' }}>{title}</h2>
-          <p style={{ color: '#64748b' }}>{subtitle} <strong style={{ color: '#1e293b' }}>{formattedDate}</strong> at <strong style={{ color: '#1e293b' }}>{selectedTime}</strong>.</p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mb-1.5">{title}</h2>
+          <p className="text-sm sm:text-base text-slate-500">
+            {subtitle} <strong className="text-slate-900">{formattedDate}</strong> at <strong className="text-slate-900">{selectedTime}</strong>.
+          </p>
         </div>
-        <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <FileText size={32} color="#94a3b8" />
+        <div className="hidden sm:flex p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl items-center justify-center shrink-0">
+          <FileText size={26} className="text-slate-400" />
         </div>
       </div>
 
-      <div 
+      <div
         ref={containerRef}
         onChange={syncAndSaveDOM}
         onInput={() => syncContractFormDOM(containerRef.current)}
-        className="custom-scrollbar" 
-        style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '1.5rem', borderRadius: '1rem', height: '24rem', overflowY: 'auto', fontSize: '0.875rem', color: '#475569', lineHeight: 1.6, marginBottom: '2rem' }}
+        className="custom-scrollbar bg-slate-50/80 border border-slate-200 p-4 sm:p-6 rounded-xl max-h-[26rem] overflow-y-auto text-sm text-slate-600 leading-relaxed mb-6 sm:mb-8"
       >
         {loading ? (
           <div style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>Loading contract details...</div>
@@ -205,28 +228,34 @@ export default function PortraitContract({
           </div>
         )}
 
-        <div style={{ backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', borderRadius: '1rem', padding: '2rem', textAlign: 'center', position: 'relative' }}>
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-6 text-center relative">
           {signature && !showSigPad ? (
-             <div style={{ padding: '1rem', position: 'relative' }}>
-               <img src={signature} alt="Signature" style={{ height: '10rem', margin: '0 auto', display: 'block' }} />
-               <button 
+             <div className="p-3 sm:p-4 relative">
+               <img src={signature} alt="Signature" className="max-h-36 mx-auto block object-contain" />
+               <button
+                 type="button"
                  onClick={() => {
                    syncAndSaveDOM();
                    setSignature('');
                    setShowSigPad(true);
-                 }} 
-                 style={{ position: 'absolute', top: '1rem', right: '1rem', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', backgroundColor: '#f1f5f9', padding: '0.375rem 0.75rem', borderRadius: '0.5rem', cursor: 'pointer', border: 'none' }}>
+                 }}
+                 className="mt-3 sm:mt-0 sm:absolute sm:top-3 sm:right-3 text-xs font-bold text-slate-600 bg-slate-200/80 hover:bg-slate-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+               >
                  Re-sign
                </button>
              </div>
           ) : (
-            <div style={{ padding: '1rem' }}>
-              <div style={{ border: '2px dashed #d1d5db', borderRadius: 8, height: 160, position: 'relative', background: '#fff', cursor: 'crosshair' }}>
-                <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', fontSize: 14, color: '#9ca3af', pointerEvents: 'none' }}>Draw your signature here</span>
-                <canvas ref={sigCanvasRef} style={{ width: '100%', height: '100%', borderRadius: 8, display: 'block' }} />
+            <div className="p-1 sm:p-2">
+              <div className="border-2 border-dashed border-slate-300 rounded-lg h-40 relative bg-white cursor-crosshair touch-none">
+                <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none select-none">Draw your signature here</span>
+                <canvas ref={sigCanvasRef} className="w-full h-full rounded-lg block" />
               </div>
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-                <button type="button" onClick={clearSignature} style={{ padding: '0.5rem 1rem', backgroundColor: '#f1f5f9', color: '#475569', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', borderRadius: '0.5rem', cursor: 'pointer', border: 'none' }}>
+              <div className="flex justify-end mt-3">
+                <button
+                  type="button"
+                  onClick={clearSignature}
+                  className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-bold uppercase rounded-lg cursor-pointer transition-colors"
+                >
                   Clear
                 </button>
               </div>
@@ -235,20 +264,21 @@ export default function PortraitContract({
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '2rem', borderTop: '1px solid #f1f5f9' }}>
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-3 pt-6 mt-6 border-t border-slate-100">
         <button
+          type="button"
           onClick={onBack}
-          className="btn btn-secondary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '1rem 1.5rem', borderRadius: '0.75rem', color: '#475569', fontWeight: 700, letterSpacing: '0.025em', textTransform: 'uppercase', transition: 'all 0.2s', backgroundColor: 'transparent', border: 'none', cursor: 'pointer' }}
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-slate-600 hover:bg-slate-100 text-sm font-bold uppercase tracking-wide transition-colors cursor-pointer"
         >
-          <ArrowLeft size={18} /> Back
+          <ArrowLeft size={17} /> Back
         </button>
         <button
+          type="button"
           onClick={handleProceed}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '1rem 2rem', borderRadius: '0.75rem', color: 'white', fontWeight: 700, letterSpacing: '0.025em', textTransform: 'uppercase', transition: 'all 0.2s', cursor: 'pointer', backgroundColor: themeColor, border: 'none' }}
+          className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-white text-sm font-bold uppercase tracking-wide transition-opacity hover:opacity-95 cursor-pointer"
+          style={{ backgroundColor: themeColor }}
         >
-          Agree & Proceed <ArrowRight size={18} />
+          Agree &amp; Proceed <ArrowRight size={17} />
         </button>
       </div>
     </div>

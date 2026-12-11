@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, use } from 'react';
 import { DatePicker } from '@/components/ui/DatePicker';
-import { Calendar, Clock, Video, User, CheckCircle2, MapPin } from 'lucide-react';
+import { Calendar, Clock, Video, User, CheckCircle2, MapPin, AlertCircle } from 'lucide-react';
 
 export default function PublicSchedulingPage({ params }: { params: Promise<{ userId: string }> }) {
   const unwrappedParams = use(params);
@@ -11,6 +11,7 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
   const [vendorInfo, setVendorInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [hpValue, setHpValue] = useState('');
@@ -54,8 +55,9 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!formData.name || !formData.email || !formData.date || !formData.time) {
-      alert('Please fill out all required fields.');
+      setFormError('Please fill out all required fields.');
       return;
     }
 
@@ -71,10 +73,10 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
       if (data.success) {
         setSuccess(true);
       } else {
-        alert(data.error || 'Failed to schedule meeting.');
+        setFormError(data.error || 'Failed to schedule meeting.');
       }
     } catch (err) {
-      alert('Network error occurred.');
+      setFormError('Network error occurred. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -82,10 +84,10 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse flex flex-col items-center">
-          <div className="w-16 h-16 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin mb-4"></div>
-          <p className="text-slate-500 font-medium">Loading scheduler...</p>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 border-[3px] border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+          <p className="text-sm text-slate-500 font-medium">Loading scheduler...</p>
         </div>
       </div>
     );
@@ -93,36 +95,41 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
 
   if (error || !userId) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="bg-white p-8 rounded-2xl shadow-sm text-center max-w-md w-full mx-4">
-          <div className="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
-            <CheckCircle2 size={32} />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="crm-card p-8 text-center max-w-md w-full">
+          <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <AlertCircle size={28} />
           </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">Oops!</h2>
-          <p className="text-slate-600">{error || 'This booking link is incomplete.'}</p>
+          <h2 className="text-xl font-bold text-slate-900 mb-2">Scheduling Unavailable</h2>
+          <p className="text-sm text-slate-500">{error || 'This booking link is incomplete.'}</p>
         </div>
       </div>
     );
   }
 
-  const themeColor = vendorInfo?.brandColor || '#0f172a';
+  const themeColor = vendorInfo?.brandColor || '#0f766e';
   const companyName = vendorInfo?.companyName || 'Our Team';
   const logo = vendorInfo?.businessLogo;
 
   if (success) {
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-        <div className="glass-panel" style={{ backgroundColor: 'white', padding: '3rem', borderRadius: '1.5rem', textAlign: 'center', maxWidth: '500px', width: '100%', boxShadow: '0 20px 40px -20px rgba(0,0,0,0.1)' }}>
-          <div style={{ width: '80px', height: '80px', backgroundColor: `${themeColor}15`, color: themeColor, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
+      <div className="min-h-[100dvh] bg-[#f8f9fb] flex items-center justify-center p-4 sm:p-6">
+        <div className="crm-card p-7 sm:p-10 text-center max-w-[500px] w-full">
+          <div
+            className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6"
+            style={{ backgroundColor: `${themeColor}15`, color: themeColor }}
+          >
             <CheckCircle2 size={40} />
           </div>
-          <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, color: '#0f172a', marginBottom: '1rem' }}>Meeting Scheduled!</h2>
-          <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '2rem' }}>
-            Thanks for booking time with {companyName}. We've sent a calendar invitation to {formData.email}.
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">Meeting Scheduled!</h2>
+          <p className="text-slate-500 text-base sm:text-lg mb-7 leading-relaxed">
+            Thanks for booking time with {companyName}. We&apos;ve sent a calendar invitation to <strong className="text-slate-800">{formData.email}</strong>.
           </p>
-          <button 
+          <button
+            type="button"
             onClick={() => window.location.reload()}
-            style={{ backgroundColor: themeColor, color: 'white', padding: '0.875rem 2rem', borderRadius: '999px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+            className="text-white px-7 py-3 rounded-full font-bold text-sm cursor-pointer transition-opacity hover:opacity-95"
+            style={{ backgroundColor: themeColor }}
           >
             Schedule Another
           </button>
@@ -132,60 +139,53 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
   }
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', fontFamily: 'inherit', display: 'flex', flexDirection: 'column' }}>
-      <style dangerouslySetInnerHTML={{__html: `
-        .schedule-main { padding: 1.5rem 1rem; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
-        .schedule-panel { display: flex; flex-direction: column; width: 100%; max-width: 900px; background-color: white; border-radius: 1.5rem; overflow: hidden; box-shadow: 0 10px 40px -10px rgba(0,0,0,0.08); border: 1px solid #f1f5f9; }
-        .schedule-left { flex: 1; padding: 2rem; border-bottom: 1px solid #f1f5f9; border-right: none; }
-        .schedule-right { flex: 1.5; padding: 2rem; }
-        .schedule-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
-        
-        @media (min-width: 768px) {
-          .schedule-main { padding: 3rem 2rem; }
-          .schedule-panel { flex-direction: row; }
-          .schedule-left { padding: 3rem; border-bottom: none; border-right: 1px solid #f1f5f9; }
-          .schedule-right { padding: 3rem; }
-          .schedule-grid { grid-template-columns: 1fr 1fr; }
-        }
-      `}} />
-
+    <div className="min-h-[100dvh] bg-[#f8f9fb] flex flex-col overflow-x-hidden">
       {/* Header */}
-      <header style={{ backgroundColor: 'white', padding: '1.5rem 2rem', display: 'flex', justifyContent: 'center', alignItems: 'center', borderBottom: '1px solid #e2e8f0' }}>
+      <header className="bg-white/95 backdrop-blur px-4 sm:px-8 py-4 pt-[calc(1rem+env(safe-area-inset-top))] flex justify-center items-center border-b border-slate-200/80 sticky top-0 z-20">
         {logo ? (
-          <img src={logo} alt={companyName} style={{ height: '40px', objectFit: 'contain' }} />
+          <img src={logo} alt={companyName} className="h-9 sm:h-10 object-contain" />
         ) : (
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>{companyName}</h1>
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 m-0 tracking-tight">{companyName}</h1>
         )}
       </header>
 
-      <main className="schedule-main">
-        <div className="glass-panel schedule-panel">
+      <main className="flex-1 py-6 sm:py-10 px-4 sm:px-6 flex justify-center items-start">
+        <div className="crm-card flex flex-col md:flex-row w-full max-w-[920px] overflow-hidden p-0">
           
           {/* Left Side: Info */}
-          <div className="schedule-left" style={{ backgroundColor: `${themeColor}05` }}>
-            <h2 style={{ fontSize: '1rem', fontWeight: 700, color: themeColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '1rem' }}>Book a Meeting</h2>
-            <h1 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: 800, color: '#0f172a', lineHeight: 1.2, marginBottom: '1.5rem' }}>
+          <div
+            className="md:w-[340px] lg:w-[360px] shrink-0 p-6 sm:p-8 border-b md:border-b-0 md:border-r border-slate-200/80"
+            style={{ backgroundColor: `${themeColor}08` }}
+          >
+            <h2 className="text-xs font-extrabold uppercase tracking-wider mb-3" style={{ color: themeColor }}>Book a Meeting</h2>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-tight tracking-tight mb-4 text-balance">
               Schedule Time with {companyName}
             </h1>
-            <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '2rem' }}>
+            <p className="text-slate-500 text-sm sm:text-base mb-6 leading-relaxed">
               Please select a date and time that works best for you. If you have any specific topics to cover, let us know!
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: '#475569', fontWeight: 500 }}>
-                <Clock size={20} color={themeColor} />
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-3 text-slate-700 text-sm font-semibold">
+                <Clock size={18} color={themeColor} className="shrink-0" />
                 <span>{formData.durationMinutes} Minutes</span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: '#475569', fontWeight: 500 }}>
-                <Video size={20} color={themeColor} />
+              <div className="flex items-center gap-3 text-slate-700 text-sm font-semibold">
+                <Video size={18} color={themeColor} className="shrink-0" />
                 <span>{formData.meetingType}</span>
               </div>
             </div>
           </div>
 
           {/* Right Side: Form */}
-          <div className="schedule-right">
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div className="flex-1 p-6 sm:p-8 md:p-10 bg-white">
+            {formError && (
+              <div className="flex items-center gap-2 p-3.5 mb-5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
               
               {/* Honeypot Spam Protection */}
               <input 
@@ -198,54 +198,50 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
                 onChange={(e) => setHpValue(e.target.value)} 
               />
 
-              <div className="schedule-grid">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Date *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Date *</label>
                   <DatePicker 
                     value={formData.date}
                     onChange={(val) => setFormData({ ...formData, date: val })}
                     userId={userId}
-                    className="input-field"
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                     required
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Time *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Time *</label>
                   <input 
                     type="time" 
                     name="time"
                     value={formData.time}
                     onChange={handleChange}
-                    className="input-field" 
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                     required
                   />
                 </div>
               </div>
 
-              <div className="schedule-grid">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Full Name *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Full Name *</label>
                   <input 
                     type="text" 
                     name="name"
                     value={formData.name}
                     onChange={handleChange}
                     placeholder="Jane Doe"
-                    className="input-field" 
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                     required
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Meeting Method *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Meeting Method *</label>
                   <select 
                     name="meetingType"
                     value={formData.meetingType}
                     onChange={handleChange}
-                    className="input-field" 
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300 bg-white"
                     required
                   >
                     <option value="Google Meet">Google Meet</option>
@@ -259,73 +255,61 @@ export default function PublicSchedulingPage({ params }: { params: Promise<{ use
                 </div>
               </div>
 
-              <div className="schedule-grid">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Email *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Email *</label>
                   <input 
                     type="email" 
                     name="email"
                     value={formData.email}
                     onChange={handleChange}
                     placeholder="jane@example.com"
-                    className="input-field" 
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                     required
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Phone</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Phone</label>
                   <input 
                     type="tel" 
                     name="phone"
                     value={formData.phone}
                     onChange={handleChange}
                     placeholder="(555) 123-4567"
-                    className="input-field" 
-                    style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                    className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                   />
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Meeting Topic</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1.5">Meeting Topic</label>
                 <input 
                   type="text" 
                   name="title"
                   value={formData.title}
                   onChange={handleChange}
                   placeholder="e.g. Consultation, Check-in"
-                  className="input-field" 
-                  style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%' }}
+                  className="input-field w-full text-base p-3 rounded-xl border border-slate-300"
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem' }}>Additional Notes</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1.5">Additional Notes</label>
                 <textarea 
                   name="notes"
                   value={formData.notes}
                   onChange={handleChange}
                   placeholder="Anything we should know beforehand?"
-                  className="input-field" 
-                  style={{ fontSize: '1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', width: '100%', minHeight: '100px', resize: 'vertical' }}
+                  className="input-field w-full text-base p-3 rounded-xl border border-slate-300 min-h-[100px] resize-y"
                 />
               </div>
 
               <button 
                 type="submit"
                 disabled={isSubmitting}
+                className="mt-2 w-full text-white py-3.5 px-6 rounded-xl text-base font-bold cursor-pointer transition-opacity hover:opacity-95 disabled:opacity-65 disabled:cursor-not-allowed"
                 style={{ 
-                  marginTop: '1rem',
-                  backgroundColor: themeColor, 
-                  color: 'white', 
-                  padding: '1rem', 
-                  borderRadius: '0.75rem', 
-                  fontSize: '1.125rem', 
-                  fontWeight: 700, 
-                  border: 'none', 
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  opacity: isSubmitting ? 0.7 : 1,
+                  backgroundColor: themeColor,
                   boxShadow: `0 10px 20px -10px ${themeColor}80`
                 }}
               >

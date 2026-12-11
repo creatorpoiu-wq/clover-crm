@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { ArrowRight, ArrowLeft, Camera, Calendar, MapPin, Users, CheckCircle2, ChevronRight, DollarSign } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Camera, Calendar, MapPin, Users, CheckCircle2, ChevronRight, DollarSign, AlertCircle } from 'lucide-react';
 import { DatePicker } from '@/components/ui/DatePicker';
 
 function PortraitBookingContent() {
@@ -13,6 +13,7 @@ function PortraitBookingContent() {
   const [resolvedUserId, setResolvedUserId] = useState<string | null>(urlUserId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [stepError, setStepError] = useState('');
 
   // Form State
   const [step, setStep] = useState(1);
@@ -86,36 +87,39 @@ function PortraitBookingContent() {
   };
 
   const handleNext = () => {
+    setStepError('');
     if (step === 1 && (!formData.name || !formData.email)) {
-      alert("Please fill in your name and email to continue.");
+      setStepError('Please fill in your name and email to continue.');
       return;
     }
     if (step === 2 && !formData.sessionType) {
-      alert("Please select a session type to continue.");
+      setStepError('Please select a session type to continue.');
       return;
     }
     // Simple validation for required custom questions in step 3
     if (step === 3 && vendorInfo?.customQuestions) {
-        const requiredQuestions = vendorInfo.customQuestions.filter((q: any) => q.required);
-        const missing = requiredQuestions.find((q: any) => !formData.customAnswers[q.label]);
-        if (missing) {
-            alert(`Please answer the required question: "${missing.label}"`);
-            return;
-        }
+      const requiredQuestions = vendorInfo.customQuestions.filter((q: any) => q.required);
+      const missing = requiredQuestions.find((q: any) => !formData.customAnswers[q.label]);
+      if (missing) {
+        setStepError(`Please answer the required question: "${missing.label}"`);
+        return;
+      }
     }
     setStep(prev => prev + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBack = () => {
+    setStepError('');
     setStep(prev => prev - 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setStepError('');
     if (!formData.name || !formData.email || !formData.sessionType) {
-      alert('Please fill in your name, email, and session type.');
+      setStepError('Please fill in your name, email, and session type.');
       return;
     }
 
@@ -139,21 +143,21 @@ function PortraitBookingContent() {
           router.push(`/portrait/welcome?inquiryId=${data.inquiryId}${resolvedUserId ? `&userId=${resolvedUserId}` : ''}`);
         }
       } else {
-        alert(data.error || 'Failed to submit booking inquiry.');
+        setStepError(data.error || 'Failed to submit booking inquiry.');
         setIsSubmitting(false);
       }
     } catch (err: any) {
-      alert('Network error occurred.');
+      setStepError('Network error occurred. Please try again.');
       setIsSubmitting(false);
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse flex flex-col items-center">
-          <div className="w-16 h-16 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin mb-4"></div>
-          <p className="text-slate-500 font-medium">Loading booking page...</p>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 border-[3px] border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+          <p className="text-sm text-slate-500 font-medium">Loading booking page...</p>
         </div>
       </div>
     );
@@ -161,13 +165,13 @@ function PortraitBookingContent() {
 
   if (error || !resolvedUserId) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="bg-white p-8 rounded-2xl shadow-sm text-center max-w-md w-full mx-4">
-          <div className="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
-            <CheckCircle2 size={32} />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="crm-card p-8 text-center max-w-md w-full">
+          <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <AlertCircle size={28} />
           </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">Oops!</h2>
-          <p className="text-slate-600">{error || 'This booking link is incomplete.'}</p>
+          <h2 className="text-xl font-bold text-slate-900 mb-2">Link Unavailable</h2>
+          <p className="text-sm text-slate-500">{error || 'This booking link is incomplete.'}</p>
         </div>
       </div>
     );
@@ -175,13 +179,13 @@ function PortraitBookingContent() {
 
   if (isSubmitted) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backgroundColor: '#f8fafc' }}>
-        <div style={{ background: '#fff', padding: '3rem 2rem', borderRadius: '24px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)', textAlign: 'center', maxWidth: '540px', width: '100%' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: '50%', backgroundColor: '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
-            <CheckCircle2 size={48} />
+      <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-8 bg-[#f8f9fb]">
+        <div className="crm-card p-7 sm:p-12 text-center max-w-[540px] w-full">
+          <div className="w-20 h-20 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-6">
+            <CheckCircle2 size={44} />
           </div>
-          <h2 style={{ fontSize: '2rem', fontWeight: 900, color: '#0f172a', marginBottom: '1rem' }}>{vendorInfo?.confirmationTitle || 'Booking Confirmed!'}</h2>
-          <p style={{ fontSize: '1.125rem', color: '#64748b', lineHeight: 1.6, whiteSpace: 'pre-line' }}>{vendorInfo?.confirmationMessage || "Your deposit has been received and your session is securely booked. We look forward to working with you!"}</p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">{vendorInfo?.confirmationTitle || 'Booking Confirmed!'}</h2>
+          <p className="text-base sm:text-lg text-slate-500 leading-relaxed whitespace-pre-line">{vendorInfo?.confirmationMessage || "Your deposit has been received and your session is securely booked. We look forward to working with you!"}</p>
         </div>
       </div>
     );
@@ -201,51 +205,60 @@ function PortraitBookingContent() {
   const progress = (step / totalSteps) * 100;
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', fontFamily: 'inherit', display: 'flex', flexDirection: 'column' }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] flex flex-col overflow-x-hidden">
       
       {/* Header */}
-      <header style={{ backgroundColor: 'white', padding: '1rem 2rem', display: 'flex', justifyContent: 'center', alignItems: 'center', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, zIndex: 50 }}>
+      <header className="bg-white/95 backdrop-blur px-4 sm:px-8 py-3.5 pt-[calc(0.875rem+env(safe-area-inset-top))] flex justify-center items-center border-b border-slate-200/80 sticky top-0 z-30">
         {logo ? (
-          <img src={logo} alt={companyName} style={{ height: '40px', objectFit: 'contain' }} />
+          <img src={logo} alt={companyName} className="h-9 sm:h-10 object-contain" />
         ) : (
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>{companyName}</h1>
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 m-0 tracking-tight">{companyName}</h1>
         )}
       </header>
 
       {/* Progress Bar */}
-      <div style={{ width: '100%', height: '4px', backgroundColor: '#e2e8f0' }}>
-        <div style={{ width: `${progress}%`, height: '100%', backgroundColor: themeColor, transition: 'width 0.3s ease' }}></div>
+      <div className="w-full h-1 bg-slate-200">
+        <div className="h-full transition-all duration-300" style={{ width: `${progress}%`, backgroundColor: themeColor }} />
       </div>
 
-      <main style={{ flex: 1, padding: '3rem 1rem', display: 'flex', justifyContent: 'center' }}>
-        <div style={{ width: '100%', maxWidth: '700px' }}>
+      <main className="flex-1 py-7 sm:py-12 px-4 flex justify-center">
+        <div className="w-full max-w-[700px]">
           
-          <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
-            <h2 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: 900, color: '#0f172a', letterSpacing: '-0.025em', marginBottom: '1rem', lineHeight: 1.1 }}>
+          <div className="text-center mb-6 sm:mb-10">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+              Step {step} of {totalSteps}
+            </p>
+            <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-2.5 leading-tight text-balance">
               {step === 1 ? "Let's get your details." : step === 2 ? headline : "Tell us about the session."}
             </h2>
-            <p style={{ fontSize: '1.125rem', color: '#64748b' }}>
+            <p className="text-sm sm:text-base text-slate-500">
               {step === 1 ? "Just a few details so we can reach you." : step === 2 ? subheadline : "We'd love to know what you have in mind."}
             </p>
           </div>
 
-          <div className="glass-panel" style={{ backgroundColor: 'white', padding: '2.5rem', borderRadius: '1.5rem', boxShadow: '0 10px 40px -10px rgba(0,0,0,0.08)', border: '1px solid #f1f5f9' }}>
+          <div className="crm-card p-5 sm:p-8 md:p-10">
+            {stepError && (
+              <div className="flex items-center gap-2 p-3.5 mb-5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{stepError}</span>
+              </div>
+            )}
             
             {/* STEP 1: Client Info */}
             {step === 1 && (
-              <form className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <label style={{ fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem', display: 'block' }}>Full Name *</label>
-                    <input required name="name" value={formData.name} onChange={handleChange} type="text" className="input-field" placeholder="Jane Doe" style={{ fontSize: '1rem', padding: '1rem', borderRadius: '0.75rem' }} />
+              <form className="animate-fade-in flex flex-col gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+                  <div className="sm:col-span-2">
+                    <label className="text-sm font-bold text-slate-600 mb-1.5 block">Full Name *</label>
+                    <input required name="name" value={formData.name} onChange={handleChange} type="text" className="input-field w-full text-base p-3.5 rounded-xl" placeholder="Jane Doe" />
                   </div>
-                  <div style={{ gridColumn: '1' }}>
-                    <label style={{ fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem', display: 'block' }}>Email Address *</label>
-                    <input required name="email" value={formData.email} onChange={handleChange} type="email" className="input-field" placeholder="jane@example.com" style={{ fontSize: '1rem', padding: '1rem', borderRadius: '0.75rem' }} />
+                  <div>
+                    <label className="text-sm font-bold text-slate-600 mb-1.5 block">Email Address *</label>
+                    <input required name="email" value={formData.email} onChange={handleChange} type="email" className="input-field w-full text-base p-3.5 rounded-xl" placeholder="jane@example.com" />
                   </div>
-                  <div style={{ gridColumn: '2' }}>
-                    <label style={{ fontSize: '0.875rem', fontWeight: 700, color: '#475569', marginBottom: '0.5rem', display: 'block' }}>Phone Number</label>
-                    <input name="phone" value={formData.phone} onChange={handleChange} type="tel" className="input-field" placeholder="(555) 123-4567" style={{ fontSize: '1rem', padding: '1rem', borderRadius: '0.75rem' }} />
+                  <div>
+                    <label className="text-sm font-bold text-slate-600 mb-1.5 block">Phone Number</label>
+                    <input name="phone" value={formData.phone} onChange={handleChange} type="tel" className="input-field w-full text-base p-3.5 rounded-xl" placeholder="(555) 123-4567" />
                   </div>
                 </div>
 

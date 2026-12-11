@@ -130,62 +130,62 @@ export default function BookingFunnel() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc' }}>
-        <div style={{ width: 40, height: 40, borderRadius: '50%', border: '3px solid #e2e8f0', borderTopColor: '#0f172a', animation: 'spin 1s linear infinite' }} />
-        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb]">
+        <div className="w-9 h-9 rounded-full border-[3px] border-slate-200 border-t-teal-700 animate-spin" />
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f9fafb', fontFamily: "'Inter', sans-serif", paddingBottom: 60 }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] pb-16 overflow-x-hidden">
       {/* Top Progress Bar */}
       {currentStep > 0 && (
-        <div style={{ background: '#fff', borderBottom: '1px solid #e5e7eb', position: 'sticky', top: 0, zIndex: 10 }}>
-
-          <div style={{ maxWidth: 900, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px' }}>
+        <div className="bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
+          <div className="max-w-[900px] mx-auto flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5">
             {steps.map((label, idx) => {
               const stepNum = idx + 1;
               const isActive = currentStep === stepNum;
               const isPast = currentStep > stepNum;
-              
+
               return (
-                <div key={label} style={{ display: 'flex', alignItems: 'center', opacity: isActive || isPast ? 1 : 0.4 }}>
-                  <div style={{ 
-                    width: 28, height: 28, borderRadius: '50%', 
-                    background: isPast ? '#0d9488' : isActive ? '#111827' : '#e5e7eb',
-                    color: isPast ? '#fff' : isActive ? '#fff' : '#6b7280',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 12, fontWeight: 800
-                  }}>
+                <div
+                  key={label}
+                  className={`flex items-center ${isActive || isPast ? 'opacity-100' : 'opacity-45'} ${idx < steps.length - 1 ? 'flex-1 sm:flex-initial' : ''}`}
+                >
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 transition-colors ${
+                      isPast
+                        ? 'bg-teal-700 text-white'
+                        : isActive
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
                     {isPast ? <Check size={14} /> : stepNum}
                   </div>
-                  <span style={{ marginLeft: 10, fontSize: 13, fontWeight: 700, color: '#111827', display: typeof window !== 'undefined' && window.innerWidth > 600 ? 'block' : 'none' }}>
+                  <span className="hidden sm:inline ml-2.5 text-[13px] font-bold text-slate-900 whitespace-nowrap">
                     {label}
                   </span>
                   {idx < steps.length - 1 && (
-                    <div style={{ width: 40, height: 2, background: isPast ? '#0d9488' : '#e5e7eb', margin: '0 16px', display: typeof window !== 'undefined' && window.innerWidth > 600 ? 'block' : 'none' }} />
+                    <div
+                      className={`h-0.5 flex-1 sm:w-10 sm:flex-none mx-2 sm:mx-4 rounded-full transition-colors ${
+                        isPast ? 'bg-teal-700' : 'bg-slate-200'
+                      }`}
+                    />
                   )}
                 </div>
               );
             })}
           </div>
+          <div className="sm:hidden text-center pb-2.5 px-4 text-xs font-semibold text-slate-600">
+            Step {currentStep} of {steps.length}: <span className="text-slate-900">{steps[currentStep - 1]}</span>
+          </div>
         </div>
       )}
 
       {currentStep === 0 ? (
-        <div style={{ backgroundColor: '#f8fafc', minHeight: '100vh', margin: '-3rem -1rem 0 -1rem', width: 'calc(100% + 2rem)' }}>
-          <header style={{
-            position: 'relative',
-            width: '100%',
-            minHeight: '100vh',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-            backgroundColor: '#0f172a',
-            zIndex: 50
-          }}>
+        <div className="bg-[#f8f9fb] min-h-[100dvh] w-full">
+          <header className="relative w-full min-h-[88dvh] sm:min-h-[100dvh] flex items-center justify-center overflow-hidden bg-slate-900 z-10">
             {funnelSettings?.coverImage && (
               <img
                 src={funnelSettings.coverImage}
@@ -507,7 +507,7 @@ export default function BookingFunnel() {
           </section>
         </div>
       ) : (
-        <div style={{ maxWidth: 900, margin: '40px auto 0', padding: '0 20px' }}>
+        <div className="max-w-[900px] mx-auto mt-6 sm:mt-10 px-4 sm:px-6">
           {loading ? (
             <div style={{ textAlign: 'center', padding: '100px 0', color: '#6b7280' }}>Loading proposal...</div>
           ) : (

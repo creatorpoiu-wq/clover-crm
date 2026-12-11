@@ -158,21 +158,36 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
   useEffect(() => {
     if (!showSigPad || !sigCanvasRef.current) return;
     const canvas = sigCanvasRef.current;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.offsetHeight * ratio;
-    const ctx = canvas.getContext('2d');
-    if (ctx) ctx.scale(ratio, ratio);
-    
+
+    const resizeCanvas = () => {
+      const existingData = sigPadRef.current && !sigPadRef.current.isEmpty()
+        ? sigPadRef.current.toData()
+        : null;
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.scale(ratio, ratio);
+      if (sigPadRef.current) {
+        sigPadRef.current.clear();
+        if (existingData) sigPadRef.current.fromData(existingData);
+      }
+    };
+
     if (sigPadRef.current) sigPadRef.current.off();
     sigPadRef.current = new SignaturePad(canvas, { penColor: '#0f172a' });
-    
-    return () => { if (sigPadRef.current) sigPadRef.current.off(); };
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    return () => {
+      window.removeEventListener('resize', resizeCanvas);
+      if (sigPadRef.current) sigPadRef.current.off();
+    };
   }, [showSigPad]);
 
   const isDayAvailable = (date: Date) => {
     const dayOfWeek = date.getDay();
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     const today = new Date();
     today.setHours(0,0,0,0);
     if (date < today) return false;
@@ -424,13 +439,13 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
   const activeMethod = rawMethods.find(m => m.id === activeMethodId) || rawMethods[0];
   const isCardMethod = activeMethodId === 'card' || activeMethod?.type === 'card' || (!activeMethod?.details && activeMethodId !== 'zelle' && activeMethodId !== 'bank');
 
-  if (loading) return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}><p style={{ color: '#64748b', fontWeight: 600 }}>Loading session details...</p></div>;
-  if (notFound || !session) return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}><p style={{ color: '#ef4444', fontWeight: 600 }}>Session not found or unavailable.</p></div>;
+  if (loading) return <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb]"><p className="text-slate-500 font-semibold">Loading session details...</p></div>;
+  if (notFound || !session) return <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb]"><p className="text-red-500 font-semibold">Session not found or unavailable.</p></div>;
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', padding: '3rem 1rem', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] py-8 sm:py-12 px-4">
       
-        <div style={{ maxWidth: '600px', margin: '0 auto' }}>
+        <div className="max-w-[640px] mx-auto">
 
         {/* Header Header */}
         <div style={{ marginBottom: '2rem', textAlign: 'center' }}>
@@ -459,9 +474,9 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>Select Date & Time</h3>
             </div>
             
-            <div style={{ display: 'flex', flexDirection: typeof window !== 'undefined' && window.innerWidth > 600 ? 'row' : 'column' }}>
+            <div className="flex flex-col sm:flex-row">
               {/* Calendar Column */}
-              <div style={{ flex: 1, padding: '1.5rem', borderRight: typeof window !== 'undefined' && window.innerWidth > 600 ? '1px solid #e2e8f0' : 'none', borderBottom: typeof window !== 'undefined' && window.innerWidth <= 600 ? '1px solid #e2e8f0' : 'none' }}>
+              <div className="flex-1 p-4 sm:p-6 border-b sm:border-b-0 sm:border-r border-slate-200">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                   <button onClick={() => setCalMonth(new Date(year, month - 1, 1))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><ChevronLeft size={20} /></button>
                   <span style={{ fontWeight: 700, color: '#0f172a' }}>{MONTHS[month]} {year}</span>
@@ -507,7 +522,7 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
               </div>
 
               {/* Time Slots Column */}
-              <div style={{ width: typeof window !== 'undefined' && window.innerWidth > 600 ? '240px' : '100%', padding: '1.5rem', backgroundColor: '#fafaf9' }}>
+              <div className="w-full sm:w-[240px] p-4 sm:p-6 bg-stone-50">
                 {selectedDate ? (
                   <>
                     <h3 style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 700, color: '#0f172a' }}>{formatDisplayDate(selectedDate)}</h3>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowLeft, CheckCircle2, FileText, CreditCard, Landmark, Wallet, AlertCircle } from 'lucide-react';
 import PayPalCheckoutButton from '../PayPalCheckoutButton';
 import SquareCheckoutButton from '../SquareCheckoutButton';
@@ -113,10 +113,14 @@ export default function RetainerCheckout({
     });
   }
 
-  // Initialize selectedMethod if empty
-  if (!selectedMethod && paymentMethodsList.length > 0) {
-    setSelectedMethod(paymentMethodsList[0].id);
-  }
+  const defaultMethodId = paymentMethodsList[0]?.id || '';
+  const effectiveMethod = selectedMethod || defaultMethodId;
+
+  useEffect(() => {
+    if (!selectedMethod && defaultMethodId) {
+      setSelectedMethod(defaultMethodId);
+    }
+  }, [selectedMethod, defaultMethodId]);
 
   const handleComplete = async (squareToken?: string) => {
     setIsSubmitting(true);
@@ -138,10 +142,10 @@ export default function RetainerCheckout({
         totalAmount: packageTotal || retainerAmount,
         depositAmount: amountToPayToday,
         paymentChoice,
-        paymentMethod: selectedMethod
+        paymentMethod: effectiveMethod
       };
 
-      if (selectedMethod === 'square' && squareToken) {
+      if (effectiveMethod === 'square' && squareToken) {
         paymentPayload.squareToken = squareToken;
       }
 
@@ -174,57 +178,47 @@ export default function RetainerCheckout({
 
   if (success) {
     return (
-      <div className="glass-panel" style={{ padding: '3rem 4rem', borderRadius: '1.5rem', border: '1px solid #e2e8f0', backgroundColor: 'white', textAlign: 'center' }}>
-        <div style={{ width: '6rem', height: '6rem', borderRadius: '9999px', margin: '0 auto 2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ecfdf5', color: '#10b981' }}>
-          <CheckCircle2 size={48} />
+      <div className="crm-card p-6 sm:p-12 text-center">
+        <div className="w-20 h-20 rounded-full mx-auto mb-6 flex items-center justify-center bg-emerald-50 text-emerald-600">
+          <CheckCircle2 size={40} />
         </div>
-        <h2 style={{ fontSize: '2.25rem', fontWeight: 900, color: '#1e293b', marginBottom: '1rem', letterSpacing: '-0.025em' }}>You're officially booked!</h2>
-        <p style={{ color: '#64748b', fontSize: '1.125rem', maxWidth: '32rem', margin: '0 auto 2.5rem', lineHeight: 1.6 }}>
-          Your session on <strong style={{ color: '#1e293b' }}>{new Date(selectedDate + 'T00:00:00').toLocaleDateString()}</strong> at <strong style={{ color: '#1e293b' }}>{selectedTime}</strong> is securely locked in. A copy of your contract and the receipt have been sent to your email.
+        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">You&apos;re officially booked!</h2>
+        <p className="text-slate-500 text-base sm:text-lg max-w-lg mx-auto leading-relaxed">
+          Your session on <strong className="text-slate-900">{new Date(selectedDate + 'T00:00:00').toLocaleDateString()}</strong> at <strong className="text-slate-900">{selectedTime}</strong> is securely locked in. A copy of your contract and the receipt have been sent to your email.
         </p>
-
       </div>
     );
   }
 
   return (
-    <div className="glass-panel funnel-pad">
-      <div className="funnel-flex-responsive" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: '2rem' }}>
+    <div className="crm-card p-5 sm:p-8 md:p-10">
+      <div className="flex items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h2 style={{ fontSize: '1.875rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.5rem' }}>Secure Your Date</h2>
-          <p style={{ color: '#64748b' }}>Submit the non-refundable retainer to permanently lock your calendar slot.</p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-1.5 tracking-tight">Secure Your Date</h2>
+          <p className="text-sm sm:text-base text-slate-500">Submit the non-refundable retainer to permanently lock your calendar slot.</p>
         </div>
-        <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <FileText size={32} color="#94a3b8" />
+        <div className="hidden sm:flex p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl items-center justify-center shrink-0">
+          <FileText size={26} className="text-slate-400" />
         </div>
       </div>
 
       {showPaymentChoice && (
-        <div style={{ marginBottom: '2.5rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '2.5rem' }}>
-          <h3 style={{ fontSize: '0.875rem', fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '1.25rem' }}>
+        <div className="mb-8 border-b border-slate-100 pb-8">
+          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-4">
             Choose Payment Option
           </h3>
-          <div style={{ display: 'flex', gap: '1.25rem', flexDirection: 'row', flexWrap: 'wrap' }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Pay Retainer Option */}
             <div 
               role="button"
               tabIndex={0}
               onClick={() => setPaymentChoice('retainer')}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setPaymentChoice('retainer'); }}
+              className="p-5 sm:p-6 rounded-2xl border-2 cursor-pointer transition-all text-left outline-none"
               style={{
-                flex: 1, 
-                minWidth: '260px',
-                padding: '1.75rem 1.5rem', 
-                borderRadius: '1rem', 
-                border: '2px solid', 
-                cursor: 'pointer', 
-                transition: 'all 0.25s ease',
-                textAlign: 'left',
                 backgroundColor: paymentChoice === 'retainer' ? '#ffffff' : '#f8fafc',
                 borderColor: paymentChoice === 'retainer' ? themeColor : '#e2e8f0',
-                boxShadow: paymentChoice === 'retainer' ? '0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05)' : 'none',
-                transform: paymentChoice === 'retainer' ? 'translateY(-2px)' : 'none',
-                outline: 'none'
+                boxShadow: paymentChoice === 'retainer' ? '0 10px 25px -5px rgba(0, 0, 0, 0.06)' : 'none',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
@@ -251,20 +245,11 @@ export default function RetainerCheckout({
               tabIndex={0}
               onClick={() => setPaymentChoice('full')}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setPaymentChoice('full'); }}
+              className="p-5 sm:p-6 rounded-2xl border-2 cursor-pointer transition-all text-left outline-none"
               style={{
-                flex: 1, 
-                minWidth: '260px',
-                padding: '1.75rem 1.5rem', 
-                borderRadius: '1rem', 
-                border: '2px solid', 
-                cursor: 'pointer', 
-                transition: 'all 0.25s ease',
-                textAlign: 'left',
                 backgroundColor: paymentChoice === 'full' ? '#ffffff' : '#f8fafc',
                 borderColor: paymentChoice === 'full' ? themeColor : '#e2e8f0',
-                boxShadow: paymentChoice === 'full' ? '0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05)' : 'none',
-                transform: paymentChoice === 'full' ? 'translateY(-2px)' : 'none',
-                outline: 'none'
+                boxShadow: paymentChoice === 'full' ? '0 10px 25px -5px rgba(0, 0, 0, 0.06)' : 'none',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
@@ -295,10 +280,10 @@ export default function RetainerCheckout({
           <p style={{ fontSize: '0.875rem', maxWidth: '24rem', margin: '0 auto', lineHeight: 1.5 }}>Choose whether you want to pay the retainer or the full amount to see the available payment methods.</p>
         </div>
       ) : (
-        <div className="funnel-grid funnel-grid-2" style={{ marginBottom: '2.5rem' }}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
           
           {/* Invoice Summary */}
-          <div style={{ backgroundColor: '#f8fafc', padding: '2rem', borderRadius: '1rem', border: '1px solid #e2e8f0' }}>
+          <div className="bg-slate-50 p-5 sm:p-6 rounded-2xl border border-slate-200">
             <h3 style={{ fontSize: '0.875rem', fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '1.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '1rem' }}>Invoice Summary</h3>
             
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', color: '#475569', fontWeight: 500 }}>
@@ -335,19 +320,17 @@ export default function RetainerCheckout({
                 <div 
                   key={method.id}
                   onClick={() => setSelectedMethod(method.id)}
-                  style={{
-                    padding: '1rem', borderRadius: '0.75rem', border: '2px solid', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column',
-                    ...(selectedMethod === method.id ? { backgroundColor: '#f8fafc', borderColor: themeColor, boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)' } : { borderColor: '#f1f5f9', backgroundColor: 'transparent' })
-                  }}
+                  className="p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col"
+                  style={effectiveMethod === method.id ? { backgroundColor: '#f8fafc', borderColor: themeColor } : { borderColor: '#f1f5f9', backgroundColor: 'transparent' }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontWeight: 700, color: '#1e293b', marginBottom: selectedMethod === method.id ? '0.5rem' : 0 }}>
-                    <div style={{ padding: '0.5rem', backgroundColor: 'white', borderRadius: '0.5rem', border: '1px solid #f1f5f9', boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)', color: themeColor, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div className={`flex items-center gap-3 font-bold text-slate-900 ${effectiveMethod === method.id ? 'mb-2' : ''}`}>
+                    <div className="p-2 bg-white rounded-lg border border-slate-100 shadow-xs flex items-center justify-center shrink-0" style={{ color: themeColor }}>
                       {method.icon}
                     </div>
-                    {method.name}
+                    <span className="text-sm sm:text-base">{method.name}</span>
                   </div>
-                  {selectedMethod === method.id && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#475569', whiteSpace: 'pre-wrap', paddingLeft: '3rem', backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #f1f5f9' }}>
+                  {effectiveMethod === method.id && (
+                    <div className="mt-1 text-sm text-slate-600 whitespace-pre-wrap bg-white p-3.5 rounded-lg border border-slate-100">
                       {method.details}
                     </div>
                   )}
@@ -365,65 +348,49 @@ export default function RetainerCheckout({
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '2rem', borderTop: '1px solid #f1f5f9' }}>
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-4 pt-6 border-t border-slate-100">
         <button
+          type="button"
           onClick={onBack}
           disabled={isSubmitting}
-          className="btn btn-secondary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '1rem 1.5rem', borderRadius: '0.75rem', color: '#475569', fontWeight: 700, letterSpacing: '0.025em', textTransform: 'uppercase', transition: 'all 0.2s', backgroundColor: 'transparent', border: 'none', cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1 }}
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-slate-600 hover:bg-slate-100 text-sm font-bold uppercase tracking-wide transition-colors cursor-pointer disabled:opacity-50"
         >
-          <ArrowLeft size={18} /> Back
+          <ArrowLeft size={17} /> Back
         </button>
-        
+
         {paymentChoice !== null && (
-            selectedMethod === 'paypal' ? (
-              <div style={{ marginTop: 24 }}>
-                <PayPalCheckoutButton 
-                  clientId={vendorInfo?.paypalClientId} 
-                  amount={amountToPayToday}
-                  description={`Retainer for ${selectedPackageName || 'Portrait Session'}`}
-                  onSuccess={() => handleComplete()}
-                  onError={() => setError('PayPal payment failed.')}
-                />
-              </div>
-            ) : selectedMethod === 'square' ? (
-              <div style={{ marginTop: 24 }}>
-                <SquareCheckoutButton 
-                  appId={vendorInfo?.squareAppId}
-                  locationId={vendorInfo?.squareLocationId}
-                  amount={amountToPayToday}
-                  onSuccess={async (token) => {
-                    await handleComplete(token);
-                  }}
-                  onError={(err) => setError(err.message || 'Square payment failed.')}
-                />
-              </div>
+          <div className="w-full sm:w-auto sm:min-w-[240px]">
+            {effectiveMethod === 'paypal' ? (
+              <PayPalCheckoutButton
+                clientId={vendorInfo?.paypalClientId}
+                amount={amountToPayToday}
+                description={`Retainer for ${selectedPackageName || 'Portrait Session'}`}
+                onSuccess={() => handleComplete()}
+                onError={() => setError('PayPal payment failed.')}
+              />
+            ) : effectiveMethod === 'square' ? (
+              <SquareCheckoutButton
+                appId={vendorInfo?.squareAppId}
+                locationId={vendorInfo?.squareLocationId}
+                amount={amountToPayToday}
+                onSuccess={async (token) => {
+                  await handleComplete(token);
+                }}
+                onError={(err) => setError(err.message || 'Square payment failed.')}
+              />
             ) : (
-              <button 
+              <button
+                type="button"
                 onClick={() => handleComplete()}
                 disabled={isSubmitting}
-                style={{
-                  width: '100%',
-                  marginTop: 24,
-                  padding: '16px',
-                  backgroundColor: themeColor,
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 12,
-                  fontSize: 16,
-                  fontWeight: 700,
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  opacity: isSubmitting ? 0.7 : 1
-                }}
+                className="w-full px-6 py-3.5 rounded-xl text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-95 disabled:opacity-65 disabled:cursor-not-allowed"
+                style={{ backgroundColor: themeColor }}
               >
-                {isSubmitting ? 'Processing...' : `Confirm & Book Session`}
-                {!isSubmitting && <CheckCircle2 size={20} />}
+                {isSubmitting ? 'Processing...' : 'Confirm & Book Session'}
+                {!isSubmitting && <CheckCircle2 size={19} />}
               </button>
-            )
+            )}
+          </div>
         )}
       </div>
     </div>

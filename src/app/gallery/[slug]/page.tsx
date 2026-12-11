@@ -57,6 +57,31 @@ export default function PublicGallery() {
   const hasPhotos = media.some(m => m.Media_Type === 'photo');
 
   useEffect(() => {
+    if (lightboxIndex === null && !playingVideoUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxIndex(null);
+        setIsSlideshowPlaying(false);
+        setPlayingVideoUrl(null);
+      } else if (lightboxIndex !== null && photos.length > 0) {
+        if (e.key === "ArrowLeft") {
+          setLightboxIndex((prev) =>
+            prev === null ? 0 : prev > 0 ? prev - 1 : photos.length - 1
+          );
+          setIsSlideshowPlaying(false);
+        } else if (e.key === "ArrowRight") {
+          setLightboxIndex((prev) =>
+            prev === null ? 0 : prev < photos.length - 1 ? prev + 1 : 0
+          );
+          setIsSlideshowPlaying(false);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [lightboxIndex, playingVideoUrl, photos.length]);
+
+  useEffect(() => {
     let interval: NodeJS.Timeout;
     if (isSlideshowPlaying && lightboxIndex !== null && photos.length > 0) {
       interval = setInterval(() => {
@@ -388,52 +413,111 @@ export default function PublicGallery() {
         </div>
 
         <div style={{ position: "absolute", bottom: "2rem", left: 0, right: 0, textAlign: "center", zIndex: 10 }}>
-          <p style={{ color: "white", fontSize: "0.7rem", letterSpacing: "0.3em", textTransform: "uppercase", margin: 0, opacity: 0.9 }}>
-            {companyName || "C. R MARK PHOTOGRAPHY"}
-          </p>
+          {companyName && (
+            <p style={{ color: "white", fontSize: "0.7rem", letterSpacing: "0.3em", textTransform: "uppercase", margin: 0, opacity: 0.9 }}>
+              {companyName}
+            </p>
+          )}
         </div>
       </div>
 
       {/* Main Navigation Bar */}
-      <div id="gallery-content" style={{ position: "sticky", top: 0, zIndex: 40, backgroundColor: "white", padding: "1.25rem 2rem", display: "flex", justifyContent: "space-between", alignItems: "center", boxShadow: "0 2px 10px rgba(0,0,0,0.05)" }}>
-        
+      <header
+        id="gallery-content"
+        className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3"
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 0px))" }}
+      >
         {/* Left: Branding */}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <span style={{ fontWeight: 800, fontSize: "1.125rem", letterSpacing: "0.05em", color: "#111", textTransform: "uppercase" }}>
+        <div className="flex flex-col min-w-0">
+          <span className="font-bold text-sm sm:text-base tracking-wide text-slate-900 uppercase truncate">
             {gallery.Client_Name || gallery.Title}
           </span>
-          <span style={{ fontSize: "0.6rem", letterSpacing: "0.25em", color: "#a3a3a3", textTransform: "uppercase", marginTop: "4px" }}>
-            {companyName || "C. R MARK PHOTOGRAPHY"}
-          </span>
+          {companyName && (
+            <span className="text-[10px] tracking-[0.2em] text-slate-400 uppercase mt-0.5 truncate">
+              {companyName}
+            </span>
+          )}
         </div>
 
         {/* Right: Actions */}
-        <div style={{ display: "flex", alignItems: "center", gap: "2rem" }}>
-          <button onClick={() => window.location.href = `/gallery/${slug}/store`} style={{ background: "none", border: "none", fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.1em", color: "#a3a3a3", cursor: "pointer", textTransform: "uppercase", transition: "color 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"}>
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => (window.location.href = `/gallery/${slug}/store`)}
+            className="hidden sm:inline-flex text-xs font-semibold tracking-wider uppercase text-slate-500 hover:text-slate-900 bg-transparent border-0 cursor-pointer transition-colors"
+          >
             Print Store
           </button>
-          
-          <div style={{ display: "flex", alignItems: "center", gap: "1.25rem", color: "#a3a3a3" }}>
-            <ShoppingCart size={20} style={{ cursor: "pointer", transition: "color 0.2s" }} onClick={() => window.location.href = `/gallery/${slug}/store`} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"} />
-            <Heart size={20} style={{ cursor: "pointer", transition: "color 0.2s" }} onClick={() => setShowFavoritesOnly(!showFavoritesOnly)} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"} />
-            <Download size={20} style={{ cursor: "pointer", transition: "color 0.2s" }} onClick={handleDownloadAll} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"} />
-            <Share2 size={20} style={{ cursor: "pointer", transition: "color 0.2s" }} onClick={() => setIsShareModalOpen(true)} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"} />
-            <div title="Slideshow">
-              <MonitorPlay size={20} style={{ cursor: "pointer", transition: "color 0.2s" }} onClick={() => { if(photos.length > 0) { setLightboxIndex(0); setIsSlideshowPlaying(true); } }} onMouseEnter={(e) => e.currentTarget.style.color = "#111"} onMouseLeave={(e) => e.currentTarget.style.color = "#a3a3a3"} />
-            </div>
+
+          <div className="flex items-center gap-1 sm:gap-2 text-slate-500">
+            <button
+              type="button"
+              onClick={() => (window.location.href = `/gallery/${slug}/store`)}
+              aria-label="Open print store"
+              title="Print Store"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 hover:text-slate-900 bg-transparent border-0 cursor-pointer transition-colors"
+            >
+              <ShoppingCart size={18} />
+            </button>
+            {gallery.Enable_Proofing && (
+              <button
+                type="button"
+                onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+                aria-label="Filter favorites"
+                title="Favorites"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 bg-transparent border-0 cursor-pointer transition-colors ${showFavoritesOnly ? "text-red-500 bg-red-50" : "hover:text-slate-900"}`}
+              >
+                <Heart size={18} fill={showFavoritesOnly ? "#ef4444" : "none"} />
+              </button>
+            )}
+            {gallery.Allow_Download !== false && (
+              <button
+                type="button"
+                onClick={handleDownloadAll}
+                aria-label="Download gallery"
+                title="Download Gallery"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 hover:text-slate-900 bg-transparent border-0 cursor-pointer transition-colors"
+              >
+                <Download size={18} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsShareModalOpen(true)}
+              aria-label="Share gallery"
+              title="Share"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 hover:text-slate-900 bg-transparent border-0 cursor-pointer transition-colors"
+            >
+              <Share2 size={18} />
+            </button>
+            {photos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLightboxIndex(0);
+                  setIsSlideshowPlaying(true);
+                }}
+                aria-label="Play slideshow"
+                title="Slideshow"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 hover:text-slate-900 bg-transparent border-0 cursor-pointer transition-colors"
+              >
+                <MonitorPlay size={18} />
+              </button>
+            )}
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Album Navigation (Secondary) */}
       {visibleAlbums.length > 1 && (
-        <div id="gallery-album-nav" style={{ backgroundColor: "#fafafa", borderBottom: "1px solid #e5e5e5", padding: "1rem 2rem", display: "flex", justifyContent: "center", alignItems: "center" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "2rem", overflowX: "auto" }}>
+        <div id="gallery-album-nav" className="bg-slate-50/80 border-b border-slate-200 px-4 sm:px-6">
+          <div className="tabs-scroll border-b-0 justify-start sm:justify-center gap-6 py-3">
             {visibleAlbums.map(album => (
               <button
                 key={album.Album_ID}
+                type="button"
                 onClick={() => handleAlbumChange(album.Album_ID)}
-                style={{ background: "none", border: "none", padding: 0, fontSize: "0.75rem", fontWeight: activeAlbumId === album.Album_ID ? 600 : 400, color: activeAlbumId === album.Album_ID ? "#000" : "#737373", textTransform: "uppercase", letterSpacing: "0.1em", cursor: "pointer", position: "relative", whiteSpace: "nowrap", transition: "color 0.2s" }}
+                className={`bg-transparent border-0 text-xs uppercase tracking-widest cursor-pointer whitespace-nowrap transition-colors ${activeAlbumId === album.Album_ID ? "font-semibold text-slate-900" : "font-normal text-slate-500 hover:text-slate-900"}`}
               >
                 {album.Name}
               </button>
@@ -443,77 +527,61 @@ export default function PublicGallery() {
       )}
 
       {/* Content Area */}
-      <div ref={contentRef} style={{ padding: "0.5rem", maxWidth: "2400px", margin: "0 auto", minHeight: "100vh", opacity: isTransitioning ? 0 : 1, transition: "opacity 0.2s ease-in-out" }}>
+      <div ref={contentRef} className="p-2 sm:p-4 max-w-[2200px] mx-auto min-h-[100dvh] transition-opacity duration-200" style={{ opacity: isTransitioning ? 0 : 1 }}>
         
         {viewMode === 'photos' ? (
-          <div style={{ columnCount: 3, columnGap: "0.5rem" }}>
+          <div className="columns-1 sm:columns-2 lg:columns-3 gap-2 sm:gap-3">
             {photos.map((photo, index) => (
               <div 
                 key={photo.Media_ID} 
-                className="group"
+                className="group mb-2 sm:mb-3 relative break-inside-avoid cursor-pointer overflow-hidden rounded-sm bg-slate-100"
                 onClick={() => setLightboxIndex(index)}
-                style={{ marginBottom: "0.5rem", position: "relative", breakInside: "avoid", cursor: "pointer", overflow: "hidden" }}
               >
-                <img src={photo.Url} alt="" style={{ width: "100%", display: "block", backgroundColor: "#f3f4f6" }} />
+                <img src={photo.Url} alt="" loading="lazy" className="w-full block bg-slate-100" />
                 {gallery.Enable_Proofing && (
                   <button
+                    type="button"
+                    aria-label={favorites.includes(photo.Media_ID) ? "Remove favorite" : "Add favorite"}
                     onClick={(e) => handleToggleFavorite(photo.Media_ID, e)}
-                    style={{
-                      position: "absolute",
-                      top: "1rem",
-                      left: "1rem",
-                      backgroundColor: "rgba(255, 255, 255, 0.9)",
-                      border: "none",
-                      borderRadius: "50%",
-                      width: "36px",
-                      height: "36px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      cursor: "pointer",
-                      boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
-                      zIndex: 10,
-                      transition: "transform 0.2s"
-                    }}
-                    className="hover:scale-105"
+                    className="absolute top-3 left-3 w-9 h-9 rounded-full bg-white/90 hover:bg-white border-0 flex items-center justify-center cursor-pointer shadow-sm z-10 transition-transform hover:scale-105"
                   >
                     <Heart size={16} fill={favorites.includes(photo.Media_ID) ? "#ef4444" : "none"} color={favorites.includes(photo.Media_ID) ? "#ef4444" : "#475569"} />
                   </button>
                 )}
                 {gallery.Allow_Download !== false && (
                   <button 
+                    type="button"
+                    aria-label="Download photo"
                     onClick={(e) => handleDownloadSingle(photo.Url, e)}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    style={{ position: "absolute", bottom: "1rem", right: "1rem", backgroundColor: "rgba(255,255,255,0.9)", border: "none", borderRadius: "50%", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }}
+                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity absolute bottom-3 right-3 w-9 h-9 rounded-full bg-white/90 hover:bg-white border-0 flex items-center justify-center cursor-pointer shadow-sm"
                   >
-                    <Download size={16} color="#000" />
+                    <Download size={16} color="#0f172a" />
                   </button>
                 )}
               </div>
             ))}
             {photos.length === 0 && (
-              <div style={{ textAlign: "center", padding: "4rem", color: "#a3a3a3", width: "100%" }}>No photos available.</div>
+              <div className="text-center py-16 text-slate-400 text-sm col-span-full">No photos available.</div>
             )}
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))", gap: "1rem", padding: "1rem" }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-2 sm:p-4">
             {videos.map(video => (
               <div 
                 key={video.Media_ID} 
-                className="group"
+                className="group cursor-pointer relative overflow-hidden aspect-video rounded-lg bg-slate-900"
                 onClick={() => setPlayingVideoUrl(video.Url)}
-                style={{ cursor: "pointer", position: "relative", overflow: "hidden", aspectRatio: "16/9" }}
               >
-                <img src={video.Thumbnail_Url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform 0.5s ease" }} className="group-hover:scale-105" />
-                <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(0,0,0,0.2)", display: "flex", alignItems: "center", justifyContent: "center", transition: "background-color 0.3s ease" }} className="group-hover:bg-black/10">
-                  <div style={{ width: "64px", height: "64px", borderRadius: "50%", backgroundColor: "rgba(255,255,255,0.9)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }}>
-                    <Play size={24} fill="black" style={{ marginLeft: "4px" }} />
+                <img src={video.Thumbnail_Url} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                <div className="absolute inset-0 bg-black/25 group-hover:bg-black/15 flex items-center justify-center transition-colors">
+                  <div className="w-14 h-14 rounded-full bg-white/90 flex items-center justify-center shadow-lg">
+                    <Play size={22} fill="black" className="ml-0.5" />
                   </div>
                 </div>
               </div>
             ))}
             {videos.length === 0 && (
-              <div style={{ textAlign: "center", padding: "4rem", color: "#a3a3a3", gridColumn: "1 / -1" }}>No films available.</div>
+              <div className="text-center py-16 text-slate-400 text-sm col-span-full">No films available.</div>
             )}
           </div>
         )}
@@ -521,39 +589,74 @@ export default function PublicGallery() {
 
       {/* Photo Lightbox */}
       {lightboxIndex !== null && photos[lightboxIndex] && (
-        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.95)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", touchAction: "none" }}>
-          <button onClick={() => { setLightboxIndex(null); setIsSlideshowPlaying(false); }} style={{ position: "absolute", top: "1.5rem", right: "1.5rem", background: "none", border: "none", color: "white", cursor: "pointer" }}><X size={32} /></button>
-          
-          <button 
-            onClick={() => { setLightboxIndex(lightboxIndex > 0 ? lightboxIndex - 1 : photos.length - 1); setIsSlideshowPlaying(false); }}
-            style={{ position: "absolute", left: "1.5rem", background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "50%", width: "48px", height: "48px", color: "white", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-          ><ChevronLeft size={24} /></button>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo lightbox"
+          className="fixed inset-0 bg-black/95 z-[100] flex flex-col overflow-hidden"
+        >
+          {/* Responsive Top Bar */}
+          <div
+            className="flex items-center justify-between gap-2 px-4 py-3 text-white shrink-0"
+            style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 0px))" }}
+          >
+            <span className="text-xs font-medium text-white/70 tabular-nums">
+              {lightboxIndex + 1} / {photos.length}
+            </span>
+            <div className="flex items-center gap-2">
+              {gallery.Enable_Proofing && (
+                <button
+                  type="button"
+                  onClick={(e) => handleToggleFavorite(photos[lightboxIndex].Media_ID, e)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/30 bg-transparent text-white text-xs font-medium cursor-pointer hover:bg-white/10"
+                >
+                  <Heart size={14} fill={favorites.includes(photos[lightboxIndex].Media_ID) ? "#ef4444" : "none"} color={favorites.includes(photos[lightboxIndex].Media_ID) ? "#ef4444" : "white"} />
+                  <span className="hidden sm:inline">{favorites.includes(photos[lightboxIndex].Media_ID) ? "Favorited" : "Favorite"}</span>
+                </button>
+              )}
+              {gallery.Allow_Download !== false && (
+                <button
+                  type="button"
+                  onClick={(e) => handleDownloadSingle(photos[lightboxIndex].Url, e)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/30 bg-transparent text-white text-xs font-medium cursor-pointer hover:bg-white/10"
+                >
+                  <Download size={14} />
+                  <span className="hidden sm:inline">Download</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Close lightbox"
+                onClick={() => { setLightboxIndex(null); setIsSlideshowPlaying(false); }}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border-0 text-white cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          </div>
 
-          <img src={photos[lightboxIndex].Url} alt="" style={{ maxHeight: "90vh", maxWidth: "90vw", objectFit: "contain" }} />
-          
-          <button 
-            onClick={() => { setLightboxIndex(lightboxIndex < photos.length - 1 ? lightboxIndex + 1 : 0); setIsSlideshowPlaying(false); }}
-            style={{ position: "absolute", right: "1.5rem", background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "50%", width: "48px", height: "48px", color: "white", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-          ><ChevronRight size={24} /></button>
-
-          {gallery.Enable_Proofing && (
-            <button 
-              onClick={(e) => handleToggleFavorite(photos[lightboxIndex].Media_ID, e)}
-              style={{ position: "absolute", top: "1.5rem", right: "14rem", background: "none", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "2rem", padding: "0.5rem 1.5rem", color: "white", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}
+          {/* Image + Prev/Next */}
+          <div className="relative flex-1 min-h-0 flex items-center justify-center px-3 sm:px-16 pb-6">
+            <button
+              type="button"
+              aria-label="Previous photo"
+              onClick={() => { setLightboxIndex(lightboxIndex > 0 ? lightboxIndex - 1 : photos.length - 1); setIsSlideshowPlaying(false); }}
+              className="absolute left-2 sm:left-4 z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/15 hover:bg-white/25 border-0 text-white flex items-center justify-center cursor-pointer"
             >
-              <Heart size={16} fill={favorites.includes(photos[lightboxIndex].Media_ID) ? "#ef4444" : "none"} color={favorites.includes(photos[lightboxIndex].Media_ID) ? "#ef4444" : "white"} />
-              {favorites.includes(photos[lightboxIndex].Media_ID) ? "Favorited" : "Favorite"}
+              <ChevronLeft size={22} />
             </button>
-          )}
 
-          {gallery.Allow_Download !== false && (
-            <button 
-              onClick={(e) => handleDownloadSingle(photos[lightboxIndex].Url, e)}
-              style={{ position: "absolute", top: "1.5rem", right: "5rem", background: "none", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "2rem", padding: "0.5rem 1.5rem", color: "white", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}
+            <img src={photos[lightboxIndex].Url} alt="" className="max-h-full max-w-full object-contain select-none" />
+
+            <button
+              type="button"
+              aria-label="Next photo"
+              onClick={() => { setLightboxIndex(lightboxIndex < photos.length - 1 ? lightboxIndex + 1 : 0); setIsSlideshowPlaying(false); }}
+              className="absolute right-2 sm:right-4 z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/15 hover:bg-white/25 border-0 text-white flex items-center justify-center cursor-pointer"
             >
-              <Download size={16} /> Download
+              <ChevronRight size={22} />
             </button>
-          )}
+          </div>
         </div>
       )}
 

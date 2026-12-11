@@ -1,9 +1,24 @@
-'use client';
-import { useEffect, useState, use } from 'react';
-import { useRouter } from 'next/navigation';
-import { CheckCircle2, XCircle, ChevronRight, Star, Clock, Camera, Heart, AlertTriangle } from 'lucide-react';
+"use client";
 
-export default function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
+import { useEffect, useState, use } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  XCircle,
+  Star,
+  Clock,
+  Camera,
+  Heart,
+  AlertTriangle,
+  ArrowRight,
+  X,
+} from "lucide-react";
+
+export default function ProposalPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = use(params);
   const router = useRouter();
 
@@ -14,15 +29,16 @@ export default function ProposalPage({ params }: { params: Promise<{ id: string 
   const [notFound, setNotFound] = useState(false);
 
   const [showDeclineModal, setShowDeclineModal] = useState(false);
-  const [declineReason, setDeclineReason] = useState('');
+  const [declineReason, setDeclineReason] = useState("");
   const [declining, setDeclining] = useState(false);
   const [accepting, setAccepting] = useState(false);
-  const [done, setDone] = useState<'accepted' | 'declined' | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [done, setDone] = useState<"accepted" | "declined" | null>(null);
 
   useEffect(() => {
-    fetch(`/api/proposals/${id}`)
-      .then(r => r.json())
-      .then(data => {
+    fetch(`/api/proposals/${id}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
         if (data.success) {
           setProposal(data.proposal);
           setConfig(data.config || {});
@@ -41,37 +57,69 @@ export default function ProposalPage({ params }: { params: Promise<{ id: string 
     }
   }, [config]);
 
+  useEffect(() => {
+    if (!showDeclineModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowDeclineModal(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showDeclineModal]);
+
+  const bookingUrl = `/booking?proposalId=${id}&skipWelcome=true${
+    proposal?.user_id ? `&userId=${proposal.user_id}` : ""
+  }`;
+
   const handleAccept = async () => {
     setAccepting(true);
-    await fetch(`/api/proposals/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'Accepted' }),
-    });
-    setDone('accepted');
-    // Skip the funnel welcome/package page — go straight to Client Info (step 1)
-    setTimeout(() => router.push(`/booking?proposalId=${id}&skipWelcome=true`), 1500);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/proposals/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "Accepted" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || "Failed to accept proposal.");
+      }
+      setDone("accepted");
+      setTimeout(() => router.push(bookingUrl), 1400);
+    } catch (err: any) {
+      setActionError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setAccepting(false);
+    }
   };
 
   const handleDecline = async () => {
     setDeclining(true);
-    await fetch(`/api/proposals/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'Declined', declineReason }),
-    });
-    setDeclining(false);
-    setShowDeclineModal(false);
-    setDone('declined');
+    setActionError("");
+    try {
+      const res = await fetch(`/api/proposals/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "Declined", declineReason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || "Failed to submit response.");
+      }
+      setShowDeclineModal(false);
+      setDone("declined");
+    } catch (err: any) {
+      setActionError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setDeclining(false);
+    }
   };
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ width: 48, height: 48, borderRadius: '50%', border: '3px solid rgba(255,255,255,0.1)', borderTopColor: 'white', animation: 'spin 1s linear infinite', margin: '0 auto 1rem' }} />
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-          <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14 }}>Loading your proposal…</p>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-slate-950 p-6">
+        <div className="text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-white/15 border-t-white animate-spin mx-auto mb-3" />
+          <p className="text-sm text-white/60 m-0">Loading your proposal...</p>
         </div>
       </div>
     );
@@ -79,59 +127,79 @@ export default function ProposalPage({ params }: { params: Promise<{ id: string 
 
   if (notFound) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a', padding: '2rem' }}>
-        <div style={{ textAlign: 'center', color: 'white' }}>
-          <AlertTriangle size={48} style={{ color: '#f59e0b', marginBottom: '1rem' }} />
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>Proposal Not Found</h1>
-          <p style={{ color: 'rgba(255,255,255,0.5)' }}>This link may have expired or been removed.</p>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-slate-950 p-6">
+        <div className="text-center text-white max-w-sm">
+          <AlertTriangle size={42} className="text-amber-400 mx-auto mb-3" />
+          <h1 className="text-xl font-bold text-white mb-1.5">
+            Proposal Not Found
+          </h1>
+          <p className="text-sm text-white/60 m-0">
+            This link may have expired or been removed.
+          </p>
         </div>
       </div>
     );
   }
 
   const pkg = (() => {
-    // Prefer linked package row; fall back to custom package if set
     if (Array.isArray(proposal.Packages)) return proposal.Packages[0];
     if (proposal.Packages) return proposal.Packages;
-    if (proposal.Custom_Package) return {
-      ...proposal.Custom_Package,
-      Name: proposal.Custom_Package.name,
-      Price: proposal.Custom_Package.price,
-      Duration: proposal.Custom_Package.duration,
-      Items: proposal.Custom_Package.items,
-    };
+    if (proposal.Custom_Package)
+      return {
+        ...proposal.Custom_Package,
+        Name: proposal.Custom_Package.name,
+        Price: proposal.Custom_Package.price,
+        Duration: proposal.Custom_Package.duration,
+        Items: proposal.Custom_Package.items,
+      };
     return null;
   })();
-  const clientName = proposal.Contacts?.Name?.split(' ')[0] || 'there';
-  const companyName = config.Company_Name || 'Your Photographer';
-  const coverImage = proposal.Cover_Image || funnelSettings.Cover_Image || funnelSettings.Style_Photo_Url || '';
+
+  const clientName = proposal.Contacts?.Name?.split(" ")[0] || "there";
+  const companyName = config.Company_Name || "Your Studio";
+  const coverImage =
+    proposal.Cover_Image ||
+    funnelSettings.Cover_Image ||
+    funnelSettings.Style_Photo_Url ||
+    "";
   const addons: any[] = proposal.Addons || [];
-  const totalPrice = pkg ? (Number(pkg.Price) + addons.reduce((s: number, a: any) => s + Number(a.price || 0), 0)) : 0;
+  const totalPrice = pkg
+    ? Number(pkg.Price || 0) +
+      addons.reduce((s: number, a: any) => s + Number(a.price || 0), 0)
+    : 0;
 
-  const isAlreadyResolved = proposal.Status === 'Accepted' || proposal.Status === 'Declined';
+  const isAlreadyResolved =
+    proposal.Status === "Accepted" || proposal.Status === "Declined";
 
-  if (done === 'accepted') {
+  if (done === "accepted") {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #0f172a, #1e3a5f)', padding: '2rem' }}>
-        <div style={{ textAlign: 'center', color: 'white' }}>
-          <div style={{ width: 80, height: 80, background: 'linear-gradient(135deg, #0d9488, #0891b2)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', boxShadow: '0 0 40px rgba(13,148,136,0.4)' }}>
-            <CheckCircle2 size={40} color="white" />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-gradient-to-br from-slate-950 to-teal-950 p-6">
+        <div className="text-center text-white max-w-md">
+          <div className="w-16 h-16 rounded-full bg-teal-600 flex items-center justify-center mx-auto mb-5 shadow-lg shadow-teal-600/30">
+            <CheckCircle2 size={32} color="white" />
           </div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 900, marginBottom: '0.75rem' }}>Proposal Accepted!</h1>
-          <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '1.1rem' }}>Redirecting you to complete your booking…</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-2">
+            Proposal Accepted!
+          </h1>
+          <p className="text-sm sm:text-base text-white/75 m-0">
+            Redirecting you to complete your booking...
+          </p>
         </div>
       </div>
     );
   }
 
-  if (done === 'declined') {
+  if (done === "declined") {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a', padding: '2rem' }}>
-        <div style={{ textAlign: 'center', color: 'white' }}>
-          <Heart size={48} style={{ color: '#f43f5e', marginBottom: '1rem' }} />
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '0.75rem' }}>Thank you for letting us know</h1>
-          <p style={{ color: 'rgba(255,255,255,0.6)', maxWidth: 400, margin: '0 auto' }}>
-            We appreciate you taking the time to review the proposal. If you change your mind or have questions, don't hesitate to reach out.
+      <div className="min-h-[100dvh] flex items-center justify-center bg-slate-950 p-6">
+        <div className="text-center text-white max-w-md">
+          <Heart size={42} className="text-rose-400 mx-auto mb-4" />
+          <h1 className="text-2xl font-bold text-white mb-2">
+            Thank you for letting us know
+          </h1>
+          <p className="text-sm text-white/65 m-0 leading-relaxed">
+            We appreciate you taking the time to review the proposal. If you
+            change your mind or have questions, feel free to reply to our email.
           </p>
         </div>
       </div>
@@ -139,180 +207,296 @@ export default function ProposalPage({ params }: { params: Promise<{ id: string 
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc', fontFamily: "'Inter', -apple-system, sans-serif" }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb]">
       {/* Hero */}
-      <div style={{ position: 'relative', height: '70vh', minHeight: 480, overflow: 'hidden' }}>
+      <div className="relative h-[56dvh] min-h-[380px] sm:h-[64dvh] sm:min-h-[460px] overflow-hidden">
         {coverImage ? (
-          <img src={coverImage} alt="Cover" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+          <img
+            src={coverImage}
+            alt="Proposal cover"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
         ) : (
-          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #0f172a 0%, #1e3a5f 60%, #0f172a 100%)' }} />
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950" />
         )}
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.75) 100%)' }} />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/50 to-black/75" />
 
         {/* Branding */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: '1.5rem 2rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div
+          className="absolute top-0 inset-x-0 px-5 sm:px-8 flex items-center z-10"
+          style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top, 0px))" }}
+        >
           {config.Business_Logo ? (
-            <img src={config.Business_Logo} alt={companyName} style={{ height: 36, objectFit: 'contain', filter: 'brightness(0) invert(1)' }} />
+            <img
+              src={config.Business_Logo}
+              alt={companyName}
+              className="h-8 sm:h-9 object-contain brightness-0 invert"
+            />
           ) : (
-            <span style={{ color: 'rgba(255,255,255,0.9)', fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.02em' }}>{companyName}</span>
+            <span className="text-white/90 font-bold text-sm tracking-wide">
+              {companyName}
+            </span>
           )}
         </div>
 
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem', zIndex: 10 }}>
-          <h1 style={{ fontSize: 'clamp(2rem, 6vw, 3.5rem)', fontWeight: 900, color: 'white', lineHeight: 1.1, marginBottom: '1rem', letterSpacing: '-0.03em' }}>
+        {/* Hero Copy */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-5 sm:px-8 z-10">
+          <h1
+            className="font-bold text-white leading-tight tracking-tight mb-3 max-w-2xl"
+            style={{ fontSize: "clamp(1.75rem, 1.2rem + 2.5vw, 3.25rem)" }}
+          >
             {proposal.Title}
           </h1>
-          <p style={{ fontSize: 'clamp(1rem, 2.5vw, 1.2rem)', color: 'rgba(255,255,255,0.75)', maxWidth: 560, lineHeight: 1.65 }}>
-            Hi {clientName}, we've put together a personalised proposal just for you. Take a look at what's included below.
+          <p className="text-sm sm:text-base text-white/80 max-w-xl leading-relaxed m-0">
+            Hi {clientName}, we&apos;ve put together a tailored proposal just for
+            you. Review everything included below.
           </p>
         </div>
       </div>
 
       {/* Main Content */}
-      <div style={{ maxWidth: 860, margin: '0 auto', padding: 'clamp(2rem, 5vw, 4rem) 1.5rem' }}>
-
-        {/* Already resolved banner */}
+      <main
+        className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12"
+        style={{
+          paddingBottom: "max(3.5rem, env(safe-area-inset-bottom, 0px))",
+        }}
+      >
         {isAlreadyResolved && (
-          <div style={{ background: proposal.Status === 'Accepted' ? '#f0fdf4' : '#fff1f2', border: `1px solid ${proposal.Status === 'Accepted' ? '#bbf7d0' : '#fecdd3'}`, borderRadius: 12, padding: '1rem 1.5rem', marginBottom: '2rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            {proposal.Status === 'Accepted' ? <CheckCircle2 size={20} color="#16a34a" /> : <XCircle size={20} color="#dc2626" />}
-            <span style={{ fontWeight: 700, color: proposal.Status === 'Accepted' ? '#15803d' : '#b91c1c' }}>
-              {proposal.Status === 'Accepted' ? 'You have already accepted this proposal.' : 'You have declined this proposal.'}
-            </span>
+          <div
+            className={`rounded-xl px-4 py-3.5 mb-6 border flex flex-wrap items-center justify-between gap-3 ${
+              proposal.Status === "Accepted"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-red-50 border-red-200 text-red-800"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 text-sm font-semibold">
+              {proposal.Status === "Accepted" ? (
+                <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+              ) : (
+                <XCircle size={18} className="text-red-600 shrink-0" />
+              )}
+              <span>
+                {proposal.Status === "Accepted"
+                  ? "You have accepted this proposal."
+                  : "You have declined this proposal."}
+              </span>
+            </div>
+            {proposal.Status === "Accepted" && (
+              <button
+                type="button"
+                onClick={() => router.push(bookingUrl)}
+                className="btn btn-primary min-h-[34px] text-xs"
+              >
+                Continue to Booking <ArrowRight size={14} />
+              </button>
+            )}
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: '2rem', alignItems: 'start' }}>
-          {/* Left: Package Details */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        {actionError && (
+          <div className="mb-6 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
+            {actionError}
+          </div>
+        )}
 
-            {/* Package Card */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Package & Notes */}
+          <div className="lg:col-span-7 space-y-5 min-w-0">
             {pkg && (
-              <div style={{ background: '#0f172a', borderRadius: '1.5rem', padding: '2rem', color: 'white', boxShadow: '0 20px 40px rgba(15,23,42,0.2)' }}>
-                <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.15em', color: 'rgba(255,255,255,0.5)', marginBottom: '0.75rem' }}>Your Package</div>
-                <h2 style={{ fontSize: '1.6rem', fontWeight: 900, marginBottom: '0.5rem' }}>{pkg.Name}</h2>
-                {pkg.Duration && <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem', fontWeight: 600, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Clock size={14} />{pkg.Duration}</p>}
+              <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-lg">
+                <div className="text-[11px] font-bold uppercase tracking-widest text-teal-400 mb-2">
+                  Your Package
+                </div>
+                <h2 className="text-2xl font-bold text-white m-0 mb-1.5">
+                  {pkg.Name}
+                </h2>
+                {pkg.Duration && (
+                  <p className="text-sm text-white/60 font-medium flex items-center gap-1.5 mt-0 mb-5">
+                    <Clock size={14} /> {pkg.Duration}
+                  </p>
+                )}
 
                 {pkg.Items && (
-                  <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-                    {pkg.Items.split('\n').filter(Boolean).map((item: string, i: number) => (
-                      <li key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.875rem', color: 'rgba(255,255,255,0.8)' }}>
-                        <CheckCircle2 size={16} style={{ color: '#0d9488', flexShrink: 0, marginTop: 2 }} />
-                        {item}
-                      </li>
-                    ))}
+                  <ul className="list-none p-0 m-0 mb-6 space-y-2.5">
+                    {pkg.Items.split("\n")
+                      .filter(Boolean)
+                      .map((item: string, i: number) => (
+                        <li
+                          key={i}
+                          className="flex items-start gap-2.5 text-sm text-white/85"
+                        >
+                          <CheckCircle2
+                            size={16}
+                            className="text-teal-400 shrink-0 mt-0.5"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
                   </ul>
                 )}
 
                 {addons.length > 0 && (
-                  <>
-                    <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '1.25rem', marginBottom: '1rem' }}>
-                      <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: 'rgba(255,255,255,0.4)', marginBottom: '0.75rem' }}>Add-Ons Included</div>
-                      {addons.map((a: any, i: number) => (
-                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', color: 'rgba(255,255,255,0.75)', marginBottom: '0.4rem' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}><Star size={12} color="#facc15" />{a.name}</span>
-                          <span style={{ color: '#0d9488', fontWeight: 700 }}>+${Number(a.price).toLocaleString()}</span>
-                        </div>
-                      ))}
+                  <div className="border-t border-white/10 pt-5 mb-5 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-widest text-white/50 mb-2">
+                      Add-Ons Included
                     </div>
-                  </>
+                    {addons.map((a: any, i: number) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between gap-2 text-sm text-white/85"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Star size={12} className="text-amber-400 shrink-0" />
+                          <span className="truncate">{a.name}</span>
+                        </span>
+                        <span className="text-teal-400 font-semibold tabular-nums shrink-0">
+                          +${Number(a.price).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
 
-                <div style={{ borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ color: 'rgba(255,255,255,0.5)', fontWeight: 600, fontSize: '0.875rem' }}>Total Investment</span>
-                  <span style={{ fontSize: '2rem', fontWeight: 900 }}>${totalPrice.toLocaleString()}</span>
+                <div className="border-t border-white/15 pt-5 flex items-center justify-between gap-4">
+                  <span className="text-sm font-medium text-white/60">
+                    Total Investment
+                  </span>
+                  <span className="text-2xl sm:text-3xl font-bold tabular-nums">
+                    ${totalPrice.toLocaleString()}
+                  </span>
                 </div>
               </div>
             )}
 
-            {/* Photographer Note */}
             {proposal.Custom_Notes && (
-              <div style={{ background: 'white', borderRadius: '1.25rem', padding: '1.75rem', boxShadow: '0 4px 20px rgba(0,0,0,0.06)', border: '1px solid #f1f5f9' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1rem' }}>
-                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'linear-gradient(135deg, #0f172a, #1e3a5f)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Camera size={18} color="white" />
+              <div className="crm-card p-6">
+                <div className="flex items-center gap-2.5 mb-3">
+                  <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center shrink-0">
+                    <Camera size={15} />
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '0.875rem', color: '#0f172a' }}>A Note from {companyName}</div>
+                  <div className="text-sm font-semibold text-slate-900">
+                    A Note from {companyName}
                   </div>
                 </div>
-                <p style={{ color: '#475569', lineHeight: 1.7, fontSize: '0.95rem', whiteSpace: 'pre-wrap', margin: 0 }}>{proposal.Custom_Notes}</p>
+                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-wrap m-0">
+                  {proposal.Custom_Notes}
+                </p>
               </div>
             )}
           </div>
 
-          {/* Right: CTA Panel */}
-          <div style={{ position: 'sticky', top: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ background: 'white', borderRadius: '1.5rem', padding: '2rem', boxShadow: '0 8px 30px rgba(0,0,0,0.08)', border: '1px solid #f1f5f9' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.5rem' }}>Ready to move forward?</h3>
-              <p style={{ color: '#64748b', fontSize: '0.9rem', lineHeight: 1.6, marginBottom: '1.5rem' }}>
-                Accepting this proposal will take you to complete your questionnaire, sign your contract, and secure your date.
-              </p>
+          {/* Right: Action Card */}
+          <aside className="lg:col-span-5 lg:sticky lg:top-6 space-y-4">
+            <div className="crm-card p-6 space-y-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 m-0">
+                  Ready to move forward?
+                </h3>
+                <p className="text-sm text-slate-500 mt-1.5 mb-0 leading-relaxed">
+                  Accepting this proposal takes you straight to your
+                  questionnaire, contract, and booking confirmation.
+                </p>
+              </div>
 
               {!isAlreadyResolved ? (
-                <>
+                <div className="space-y-2.5 pt-1">
                   <button
+                    type="button"
                     onClick={handleAccept}
                     disabled={accepting}
-                    style={{
-                      width: '100%', padding: '1rem 1.5rem', borderRadius: '0.875rem',
-                      background: accepting ? '#94a3b8' : 'linear-gradient(135deg, #0f172a, #1e3a5f)',
-                      color: 'white', fontWeight: 800, fontSize: '1rem', border: 'none', cursor: accepting ? 'not-allowed' : 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                      boxShadow: accepting ? 'none' : '0 8px 20px rgba(15,23,42,0.3)',
-                      transition: 'all 0.2s', marginBottom: '0.75rem'
-                    }}
+                    className="btn btn-primary w-full min-h-[44px]"
                   >
-                    {accepting ? 'Accepting…' : <><CheckCircle2 size={18} /> Accept Proposal & Continue</>}
+                    <CheckCircle2 size={17} />
+                    {accepting ? "Accepting..." : "Accept Proposal & Continue"}
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setShowDeclineModal(true)}
-                    style={{
-                      width: '100%', padding: '0.875rem 1.5rem', borderRadius: '0.875rem',
-                      background: 'transparent', color: '#94a3b8', fontWeight: 700, fontSize: '0.9rem',
-                      border: '1px solid #e2e8f0', cursor: 'pointer', transition: 'all 0.2s'
-                    }}
-                    onMouseOver={e => { (e.target as HTMLButtonElement).style.color = '#ef4444'; (e.target as HTMLButtonElement).style.borderColor = '#fca5a5'; }}
-                    onMouseOut={e => { (e.target as HTMLButtonElement).style.color = '#94a3b8'; (e.target as HTMLButtonElement).style.borderColor = '#e2e8f0'; }}
+                    className="btn btn-outline w-full min-h-[42px] text-slate-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50"
                   >
                     Decline Proposal
                   </button>
-                </>
+                </div>
               ) : (
-                <div style={{ textAlign: 'center', padding: '1rem', background: '#f8fafc', borderRadius: '0.875rem', color: '#64748b', fontSize: '0.9rem' }}>
-                  {proposal.Status === 'Accepted'
-                    ? '✅ You\'ve already accepted this proposal.'
-                    : '❌ You\'ve declined this proposal.'}
+                <div className="text-center p-4 bg-slate-50 rounded-xl text-sm text-slate-600 space-y-3">
+                  <div>
+                    {proposal.Status === "Accepted"
+                      ? "You have accepted this proposal."
+                      : "You have declined this proposal."}
+                  </div>
+                  {proposal.Status === "Accepted" && (
+                    <button
+                      type="button"
+                      onClick={() => router.push(bookingUrl)}
+                      className="btn btn-primary w-full"
+                    >
+                      Resume Booking <ArrowRight size={15} />
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Reassurance */}
-            <div style={{ background: '#f8fafc', borderRadius: '1rem', padding: '1.25rem', border: '1px solid #e2e8f0' }}>
-              <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b', lineHeight: 1.6, textAlign: 'center' }}>
-                Questions? Just reply to the email you received and we'll be happy to help.
-              </p>
+            <div className="p-4 rounded-xl bg-slate-100/80 border border-slate-200/80 text-center text-xs text-slate-500 leading-relaxed">
+              Questions? Reply directly to the email you received and we&apos;ll
+              be happy to help.
             </div>
-          </div>
+          </aside>
         </div>
-      </div>
+      </main>
 
       {/* Decline Modal */}
       {showDeclineModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div style={{ background: 'white', borderRadius: '1.5rem', padding: '2rem', maxWidth: 480, width: '100%', boxShadow: '0 25px 50px rgba(0,0,0,0.25)' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.5rem' }}>We're sorry to hear that</h3>
-            <p style={{ color: '#64748b', marginBottom: '1.25rem', fontSize: '0.9rem' }}>Would you mind sharing why this proposal didn't feel right? Your feedback helps us improve.</p>
-            <textarea
-              value={declineReason}
-              onChange={e => setDeclineReason(e.target.value)}
-              placeholder="Optional: share a reason..."
-              style={{ width: '100%', minHeight: 100, padding: '0.875rem', border: '1px solid #e2e8f0', borderRadius: '0.75rem', fontSize: '0.9rem', resize: 'vertical', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }}
-            />
-            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.25rem' }}>
-              <button onClick={() => setShowDeclineModal(false)} style={{ flex: 1, padding: '0.875rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', background: 'transparent', color: '#64748b', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
-              <button onClick={handleDecline} disabled={declining} style={{ flex: 1, padding: '0.875rem', borderRadius: '0.75rem', border: 'none', background: '#ef4444', color: 'white', fontWeight: 700, cursor: 'pointer' }}>
-                {declining ? 'Submitting…' : 'Decline Proposal'}
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Decline proposal"
+          onClick={() => setShowDeclineModal(false)}
+        >
+          <div
+            className="modal-box modal-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">Decline Proposal</h3>
+              <button
+                type="button"
+                onClick={() => setShowDeclineModal(false)}
+                aria-label="Close modal"
+                className="modal-close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p className="text-sm text-slate-600 m-0">
+                Would you mind sharing why this proposal wasn&apos;t the right
+                fit? (Optional)
+              </p>
+              <textarea
+                value={declineReason}
+                onChange={(e) => setDeclineReason(e.target.value)}
+                placeholder="Share a reason..."
+                rows={4}
+              />
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-cancel"
+                onClick={() => setShowDeclineModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger-solid"
+                onClick={handleDecline}
+                disabled={declining}
+              >
+                {declining ? "Submitting..." : "Decline Proposal"}
               </button>
             </div>
           </div>

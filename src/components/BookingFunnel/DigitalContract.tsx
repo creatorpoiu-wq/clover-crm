@@ -30,27 +30,46 @@ export default function DigitalContract({ questionnaire, pkg, addons, signature,
   const sigPadRef = useRef<any>(null);
   const [showSigPad, setShowSigPad] = useState(false);
 
-  // Initialize signature pad
+  // Initialize signature pad with resize handling and cleanup
   useEffect(() => {
     if (!showSigPad || !sigCanvasRef.current) return;
     const canvas = sigCanvasRef.current;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.offsetHeight * ratio;
-    const ctx = canvas.getContext('2d');
-    if (ctx) ctx.scale(ratio, ratio);
-    
-    // Clear old instance to avoid memory leak if re-mounted
+
+    const resizeCanvas = () => {
+      const existingData = sigPadRef.current && !sigPadRef.current.isEmpty()
+        ? sigPadRef.current.toData()
+        : null;
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.scale(ratio, ratio);
+      if (sigPadRef.current) {
+        sigPadRef.current.clear();
+        if (existingData) sigPadRef.current.fromData(existingData);
+      }
+    };
+
     if (sigPadRef.current) {
       sigPadRef.current.off();
     }
-    
-    sigPadRef.current = new SignaturePad(canvas, { 
-      minWidth: 1, 
-      maxWidth: 2.5, 
-      penColor: '#1e3a5f', 
-      backgroundColor: 'rgba(0,0,0,0)' 
+
+    sigPadRef.current = new SignaturePad(canvas, {
+      minWidth: 1,
+      maxWidth: 2.5,
+      penColor: '#1e3a5f',
+      backgroundColor: 'rgba(0,0,0,0)',
     });
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    return () => {
+      window.removeEventListener('resize', resizeCanvas);
+      if (sigPadRef.current) {
+        sigPadRef.current.off();
+      }
+    };
   }, [showSigPad]);
 
   const step = funnelSettings?.steps?.[2];
@@ -253,15 +272,12 @@ export default function DigitalContract({ questionnaire, pkg, addons, signature,
       )}
 
       {/* Contract Document */}
-      <div 
+      <div
         ref={containerRef}
         onChange={syncAndSaveDOM}
         onInput={() => syncContractFormDOM(containerRef.current)}
-        style={{ 
-          background: '#fff', borderRadius: 4, padding: '60px 48px', 
-          border: '1px solid #e5e7eb', boxShadow: '0 10px 40px rgba(0,0,0,0.05)',
-          margin: '0 auto 40px', maxWidth: 800, fontFamily: "'Georgia', serif", color: '#374151', lineHeight: 1.8
-        }}
+        className="bg-white rounded-xl p-5 sm:p-10 md:p-12 border border-slate-200/80 shadow-sm mx-auto mb-8 sm:mb-10 max-w-[800px] text-slate-700 leading-relaxed overflow-x-auto"
+        style={{ fontFamily: "'Georgia', serif" }}
       >
         
         {template ? (
@@ -351,9 +367,14 @@ export default function DigitalContract({ questionnaire, pkg, addons, signature,
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e5e7eb', paddingTop: 24, marginTop: 20 }}>
-        <button onClick={() => { syncAndSaveDOM(); onBack(); }} style={{ background: 'transparent', color: '#6b7280', padding: '16px 24px', border: 'none', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>Back</button>
-        <button 
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3 border-t border-slate-200 pt-6 mt-5">
+        <button
+          onClick={() => { syncAndSaveDOM(); onBack(); }}
+          className="px-6 py-3.5 rounded-lg bg-transparent text-slate-600 hover:bg-slate-100 text-[15px] font-bold cursor-pointer transition-colors"
+        >
+          Back
+        </button>
+        <button
           onClick={() => {
             syncAndSaveDOM();
             if (!validateRequiredInputs(containerRef.current)) return;
@@ -363,12 +384,11 @@ export default function DigitalContract({ questionnaire, pkg, addons, signature,
             onNext();
           }}
           disabled={signature.trim().length < 3}
-          style={{
-            background: signature.trim().length < 3 ? '#e5e7eb' : '#0d9488',
-            color: signature.trim().length < 3 ? '#9ca3af' : '#fff',
-            padding: '16px 32px', border: 'none', borderRadius: 8, fontSize: 15, fontWeight: 800,
-            cursor: signature.trim().length < 3 ? 'not-allowed' : 'pointer', transition: 'all 0.2s'
-          }}
+          className={`px-7 py-3.5 rounded-lg text-[15px] font-extrabold transition-colors ${
+            signature.trim().length < 3
+              ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              : 'bg-teal-700 hover:bg-teal-800 text-white cursor-pointer'
+          }`}
         >
           Proceed to Payment (${deposit.toLocaleString()})
         </button>

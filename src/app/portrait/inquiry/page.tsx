@@ -97,50 +97,54 @@ function InquiryFormContent() {
   const budgets = ['Under $500', '$500 - $1,000', '$1,000 - $2,500', '$2,500+'];
   const timelines = ['As soon as possible', 'Within 1-2 months', 'Within 3-6 months', 'Just browsing/No strict timeline'];
 
-  const themeColor = vendorInfo?.Brand_Color || '#0f172a';
-  const companyName = vendorInfo?.Company_Name || 'Portrait Sessions';
+  const themeColor = vendorInfo?.brandColor || vendorInfo?.Brand_Color || '#0f766e';
+  const companyName = vendorInfo?.companyName || vendorInfo?.Company_Name || 'Portrait Sessions';
+  const businessLogo = vendorInfo?.businessLogo || vendorInfo?.Business_Logo;
 
   if (isSubmitted) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backgroundColor: '#f9fafb' }}>
-        <div style={{ background: '#fff', padding: '3rem 2rem', borderRadius: '24px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)', textAlign: 'center', maxWidth: '540px', width: '100%' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: '50%', backgroundColor: '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
-            <CheckCircle2 size={48} />
+      <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-8 bg-[#f8f9fb]">
+        <div className="crm-card p-7 sm:p-12 text-center max-w-[540px] w-full">
+          <div className="w-20 h-20 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-6">
+            <CheckCircle2 size={44} />
           </div>
-          <h2 style={{ fontSize: '2rem', fontWeight: 900, color: '#0f172a', marginBottom: '1rem' }}>{vendorInfo?.confirmationTitle || 'Booking Confirmed!'}</h2>
-          <p style={{ fontSize: '1.125rem', color: '#64748b', lineHeight: 1.6, whiteSpace: 'pre-line' }}>{vendorInfo?.confirmationMessage || "Your deposit has been received and your session is securely booked. We look forward to working with you!"}</p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">{vendorInfo?.confirmationTitle || 'Booking Confirmed!'}</h2>
+          <p className="text-base sm:text-lg text-slate-500 leading-relaxed whitespace-pre-line">{vendorInfo?.confirmationMessage || "Your deposit has been received and your session is securely booked. We look forward to working with you!"}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backgroundColor: '#f9fafb' }}>
-      <div className="glass-panel" style={{ width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'row', borderRadius: '16px', overflow: 'hidden', padding: 0 }}>
+    <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-8 bg-[#f8f9fb]">
+      <div className="crm-card w-full max-w-[860px] flex flex-col md:flex-row overflow-hidden p-0">
         
         {/* Left Column: Visual/Brand */}
-        <div style={{ flex: 1, backgroundColor: themeColor, color: 'white', padding: '3rem', display: 'flex', flexDirection: 'column', justifyContent: 'center', position: 'relative' }}>
-          <div style={{ position: 'relative', zIndex: 10 }}>
-            {vendorInfo?.Business_Logo ? (
-              <img src={vendorInfo.Business_Logo} alt={companyName} style={{ height: '40px', marginBottom: '2rem', objectFit: 'contain' }} />
+        <div
+          className="md:flex-1 text-white p-7 sm:p-10 md:p-12 flex flex-col justify-center relative"
+          style={{ backgroundColor: themeColor }}
+        >
+          <div className="relative z-10">
+            {businessLogo ? (
+              <img src={businessLogo} alt={companyName} className="h-10 mb-6 sm:mb-8 object-contain" />
             ) : (
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '2rem' }}>{companyName}</h1>
+              <h1 className="text-lg sm:text-xl font-extrabold mb-6 sm:mb-8 tracking-tight">{companyName}</h1>
             )}
             
-            <h2 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: 900, marginBottom: '1.5rem', lineHeight: 1.1 }}>Let's create something beautiful.</h2>
-            <p style={{ fontSize: '1.125rem', opacity: 0.9, lineHeight: 1.6, marginBottom: '2rem' }}>
-              Every great portrait starts with a simple conversation. Tell me a bit about what you're looking for, and I'll send you all the details to get started.
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold mb-4 leading-tight tracking-tight">Let&apos;s create something beautiful.</h2>
+            <p className="text-sm sm:text-base text-white/85 leading-relaxed">
+              Every great portrait starts with a simple conversation. Tell me a bit about what you&apos;re looking for, and I&apos;ll send you all the details to get started.
             </p>
           </div>
         </div>
 
         {/* Right Column: Form */}
-        <div style={{ flex: 1, backgroundColor: 'white', padding: '3rem' }}>
-          <h3 className="page-title" style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>Start Your Inquiry</h3>
-          <p className="page-subtitle" style={{ fontSize: '0.875rem', marginBottom: '2rem' }}>Takes less than 2 minutes to complete.</p>
+        <div className="md:flex-1 bg-white p-6 sm:p-10 md:p-12">
+          <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-1">Start Your Inquiry</h3>
+          <p className="text-sm text-slate-500 mb-6">Takes less than 2 minutes to complete.</p>
 
           {error && (
-            <div className="error-text" style={{ padding: '1rem', backgroundColor: '#fef2f2', borderRadius: '8px', marginBottom: '1.5rem' }}>
+            <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl mb-5">
               {error}
             </div>
           )}

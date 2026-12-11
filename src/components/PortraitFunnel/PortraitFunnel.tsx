@@ -65,21 +65,23 @@ export default function PortraitFunnel() {
     Promise.all([fetchVendorInfo, fetchAvailability, fetchInquiryDetails]).finally(() => setLoading(false));
   }, [urlUserId, inquiryId]);
 
-  if (!resolvedUserId || !inquiryId) {
+  if (loading) {
     return (
-      <div className="login-wrapper">
-        <div className="login-card glass-panel">
-          <h2 className="page-title">Invalid Link</h2>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 rounded-full border-[3px] border-slate-200 border-t-teal-700 animate-spin" />
+          <p className="text-sm font-medium text-slate-500">Loading booking steps...</p>
         </div>
       </div>
     );
   }
 
-  if (loading) {
+  if (!resolvedUserId || !inquiryId) {
     return (
-      <div className="login-wrapper">
-        <div className="login-card glass-panel">
-          <h2 className="page-title">Loading...</h2>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="crm-card max-w-md w-full p-8 text-center">
+          <h2 className="text-xl font-bold text-slate-900 mb-2">Invalid Link</h2>
+          <p className="text-sm text-slate-500">This portrait booking link is incomplete or expired. Please contact your studio for a fresh link.</p>
         </div>
       </div>
     );
@@ -91,43 +93,51 @@ export default function PortraitFunnel() {
     { label: 'Retainer', icon: CreditCard }
   ];
 
-  const themeColor = vendorInfo?.Brand_Color || '#0f172a';
+  const themeColor = vendorInfo?.brandColor || vendorInfo?.Brand_Color || '#0f766e';
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f9fafb', fontFamily: 'inherit', paddingBottom: '5rem' }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] pb-16 overflow-x-hidden">
       {/* Top Progress Bar */}
-      <div style={{ backgroundColor: 'white', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, zIndex: 50 }}>
-        <div style={{ maxWidth: '896px', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.5rem' }}>
+      <div className="bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-[896px] mx-auto flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5">
           {steps.map((step, idx) => {
             const stepNum = idx + 1;
             const isActive = currentStep === stepNum;
             const isPast = currentStep > stepNum;
-            
+
             return (
-              <div key={step.label} style={{ display: 'flex', alignItems: 'center', opacity: isActive || isPast ? 1 : 0.4 }}>
-                <div 
+              <div
+                key={step.label}
+                className={`flex items-center ${isActive || isPast ? 'opacity-100' : 'opacity-45'} ${idx < steps.length - 1 ? 'flex-1 sm:flex-initial' : ''}`}
+              >
+                <div
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 shadow-xs transition-colors"
                   style={{
-                    width: '2rem', height: '2rem', borderRadius: '9999px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 900,
-                    backgroundColor: isPast ? themeColor : isActive ? '#1e293b' : '#e2e8f0',
+                    backgroundColor: isPast ? themeColor : isActive ? '#0f172a' : '#e2e8f0',
                     color: isPast || isActive ? '#fff' : '#64748b',
-                    boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)'
                   }}
                 >
                   {isPast ? <Check size={14} /> : stepNum}
                 </div>
-                <span className={`funnel-step-text ${isActive ? 'active' : ''}`} style={{ marginLeft: '0.75rem', fontSize: '0.875rem', fontWeight: 700, color: '#1e293b' }}>
+                <span className="hidden sm:inline ml-2.5 text-sm font-bold text-slate-900 whitespace-nowrap">
                   {step.label}
                 </span>
                 {idx < steps.length - 1 && (
-                  <div className="funnel-step-line" style={{ width: '2rem', height: '0.125rem', margin: '0 1rem', borderRadius: '9999px', backgroundColor: isPast ? themeColor : '#e2e8f0' }} />
+                  <div
+                    className="h-0.5 flex-1 sm:w-10 sm:flex-none mx-2 sm:mx-4 rounded-full transition-colors"
+                    style={{ backgroundColor: isPast ? themeColor : '#e2e8f0' }}
+                  />
                 )}
               </div>
             );
           })}
         </div>
+        <div className="sm:hidden text-center pb-2.5 px-4 text-xs font-semibold text-slate-600">
+          Step {currentStep} of {steps.length}: <span className="text-slate-900">{steps[currentStep - 1]?.label}</span>
+        </div>
       </div>
 
-      <div style={{ maxWidth: '896px', margin: '2rem auto 0', padding: '0 1rem' }}>
+      <div className="max-w-[896px] mx-auto mt-6 sm:mt-8 px-4 sm:px-6">
         {currentStep === 1 && (
           <CalendarPicker 
             bookedDates={bookedDates}

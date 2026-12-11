@@ -11,9 +11,14 @@ function WelcomeGuideContent() {
   
   const [vendorInfo, setVendorInfo] = useState<any>(null);
   const [resolvedUserId, setResolvedUserId] = useState<string | null>(urlUserId);
+  const [loading, setLoading] = useState<boolean>(Boolean(inquiryId));
   const [selectedPackage, setSelectedPackage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!inquiryId) {
+      setLoading(false);
+      return;
+    }
     const customDomain = window.location.hostname;
     const fetchUrl = `/api/public-booking?type=portrait_settings&customDomain=${customDomain}${urlUserId ? `&userId=${urlUserId}` : ''}`;
     fetch(fetchUrl)
@@ -32,35 +37,48 @@ function WelcomeGuideContent() {
           metaDesc.setAttribute('content', 'Booking Process');
         }
       })
-      .catch(console.error);
-  }, [urlUserId]);
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, [urlUserId, inquiryId]);
 
-  if (!resolvedUserId || !inquiryId) {
+  if (loading) {
     return (
-      <div className="login-wrapper">
-        <div className="login-card glass-panel">
-          <h2 className="page-title">Invalid Link</h2>
-          <p className="page-subtitle">This guide requires a valid booking link.</p>
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 rounded-full border-[3px] border-slate-200 border-t-teal-700 animate-spin" />
+          <p className="text-sm text-slate-500 font-medium">Loading your guide...</p>
         </div>
       </div>
     );
   }
 
-  const themeColor = vendorInfo?.brandColor || '#0f172a';
+  if (!resolvedUserId || !inquiryId) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4">
+        <div className="crm-card max-w-md w-full p-8 text-center">
+          <h2 className="text-xl font-bold text-slate-900 mb-2">Invalid Link</h2>
+          <p className="text-sm text-slate-500">This guide requires a valid booking link.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const themeColor = vendorInfo?.brandColor || '#0f766e';
   const companyName = vendorInfo?.companyName || 'Portrait Sessions';
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#fafafa', color: '#1e293b', fontFamily: 'inherit' }}>
+    <div className="min-h-[100dvh] bg-[#f8f9fb] text-slate-900 overflow-x-hidden">
       
       {/* Navigation / Header */}
-      <nav style={{ position: 'fixed', width: '100%', top: 0, zIndex: 50, backgroundColor: 'rgba(255, 255, 255, 0.9)', backdropFilter: 'blur(8px)', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ maxWidth: '1024px', margin: '0 auto', padding: '0 1.5rem', height: '4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontWeight: 800, fontSize: '1.125rem', letterSpacing: '-0.025em' }}>
+      <nav className="fixed w-full top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/80 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-[1024px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="font-extrabold text-base sm:text-lg tracking-tight truncate">
             {companyName}
           </div>
           <Link 
             href={`/portrait/book?inquiryId=${inquiryId}${resolvedUserId ? `&userId=${resolvedUserId}` : ''}`}
-            style={{ backgroundColor: themeColor, color: 'white', fontWeight: 700, fontSize: '0.875rem', padding: '0.5rem 1.25rem', borderRadius: '9999px', textDecoration: 'none', boxShadow: `0 4px 14px 0 ${themeColor}40` }}
+            className="text-white font-bold text-xs sm:text-sm px-4 sm:px-5 py-2 rounded-full no-underline shrink-0 transition-opacity hover:opacity-95"
+            style={{ backgroundColor: themeColor, boxShadow: `0 4px 14px 0 ${themeColor}40` }}
           >
             Book Now
           </Link>
@@ -68,16 +86,7 @@ function WelcomeGuideContent() {
       </nav>
 
       {/* Hero Section */}
-      <header style={{
-        position: 'relative',
-        width: '100%',
-        minHeight: '90vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        backgroundColor: '#0f172a',
-      }}>
+      <header className="relative w-full min-h-[88dvh] flex items-center justify-center overflow-hidden bg-slate-900">
         {/* Background Image */}
         {vendorInfo?.welcomeHeroPhotoUrl && (
           <img
@@ -149,18 +158,18 @@ function WelcomeGuideContent() {
       </header>
 
       {/* Feature / Style Section */}
-      <section className="funnel-section" style={{ backgroundColor: 'white', borderTop: '1px solid #f1f5f9', borderBottom: '1px solid #f1f5f9' }}>
-        <div className="funnel-flex-responsive" style={{ maxWidth: '1024px', margin: '0 auto', alignItems: 'center' }}>
-          <div style={{ flex: '1 1 400px', height: '600px', borderRadius: '1.5rem', overflow: 'hidden', position: 'relative', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)' }}>
+      <section className="bg-white border-y border-slate-100 py-14 sm:py-20 px-4 sm:px-6">
+        <div className="max-w-[1024px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
+          <div className="h-[340px] sm:h-[460px] lg:h-[540px] rounded-2xl overflow-hidden relative shadow-lg bg-slate-100">
             {vendorInfo && (
               <img 
                 src={vendorInfo.stylePhotoUrl || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=1887&auto=format&fit=crop"}
                 alt="Portrait Style" 
-                style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', top: 0, left: 0 }}
+                className="w-full h-full object-cover absolute inset-0"
               />
             )}
           </div>
-          <div style={{ flex: '1 1 400px' }}>
+          <div>
             <div style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#94a3b8', marginBottom: '1rem' }}>Our Signature Style</div>
             <h2 style={{ fontSize: '2.25rem', fontWeight: 900, letterSpacing: '-0.025em', color: '#0f172a', marginBottom: '1.5rem' }}>
               {vendorInfo?.styleHeading || 'Candid. Timeless. Authentic.'}
@@ -186,16 +195,16 @@ function WelcomeGuideContent() {
       </section>
 
       {/* Pricing Transparency */}
-      <section className="funnel-section" style={{ maxWidth: '896px', margin: '0 auto', textAlign: 'center' }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#94a3b8', marginBottom: '1rem' }}>The Investment</div>
-        <h2 style={{ fontSize: '2.25rem', fontWeight: 900, letterSpacing: '-0.025em', color: '#0f172a', marginBottom: '1.5rem' }}>
+      <section className="py-14 sm:py-20 px-4 sm:px-6 max-w-[1024px] mx-auto text-center">
+        <div className="text-xs font-extrabold uppercase tracking-[0.2em] text-slate-400 mb-3">The Investment</div>
+        <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 mb-4 text-balance">
           Transparent, all-inclusive pricing.
         </h2>
-        <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '4rem', maxWidth: '42rem', margin: '0 auto 4rem' }}>
+        <p className="text-slate-500 text-base sm:text-lg mb-10 sm:mb-14 max-w-2xl mx-auto">
           No hidden fees or post-shoot sales sessions. Every package includes your high-resolution digital files and printing rights.
         </p>
 
-        <div className={`funnel-grid funnel-grid-${Math.min(vendorInfo?.packages?.length || 3, 3)}`} style={{ textAlign: 'left' }}>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left items-stretch">
           {(vendorInfo?.packages || [
             { name: 'The Mini', price: 350, description: 'Perfect for quick updates or headshots.', features: ['30 Minute Session', '15 Edited Images', '1 Location'], featured: false },
             { name: 'The Classic', price: 650, description: 'The ideal balance for families and couples.', features: ['60 Minute Session', '50+ Edited Images', 'Up to 2 Outfits'], featured: true },
@@ -206,17 +215,12 @@ function WelcomeGuideContent() {
               <div 
                 key={idx} 
                 onClick={() => setSelectedPackage(pkg.name)}
+                className={`p-6 sm:p-8 rounded-2xl relative cursor-pointer transition-all flex flex-col ${pkg.featured ? 'md:-translate-y-3 shadow-xl' : ''}`}
                 style={{ 
                   backgroundColor: pkg.featured ? '#0f172a' : 'white', 
                   color: pkg.featured ? 'white' : '#1e293b', 
-                  padding: '2rem', 
-                  borderRadius: '1.5rem', 
-                  position: 'relative', 
-                  boxShadow: isSelected ? `0 0 0 4px ${themeColor}` : pkg.featured ? '0 25px 50px -12px rgba(0, 0, 0, 0.25)' : 'none', 
+                  boxShadow: isSelected ? `0 0 0 3px ${themeColor}` : undefined, 
                   border: isSelected ? `2px solid ${themeColor}` : '1px solid #e2e8f0',
-                  transform: pkg.featured ? 'translateY(-1rem)' : 'none',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease-in-out'
                 }}
               >
                 {pkg.featured && (
@@ -246,18 +250,18 @@ function WelcomeGuideContent() {
       </section>
 
       {/* How It Works / The Triple Threat */}
-      <section className="funnel-section" style={{ backgroundColor: '#0f172a', color: 'white' }}>
-        <div style={{ maxWidth: '1024px', margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
-            <h2 style={{ fontSize: '2.25rem', fontWeight: 900, letterSpacing: '-0.025em', marginBottom: '1rem' }}>
+      <section className="py-14 sm:py-20 px-4 sm:px-6 bg-slate-900 text-white">
+        <div className="max-w-[1024px] mx-auto">
+          <div className="text-center mb-10 sm:mb-14">
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight mb-3">
               {vendorInfo?.whatsNextHeading || "What happens next?"}
             </h2>
-            <p style={{ color: '#94a3b8', fontSize: '1.125rem' }}>
+            <p className="text-slate-400 text-base sm:text-lg">
               {vendorInfo?.whatsNextSub || 'Booking your session is a seamless, 3-step process.'}
             </p>
           </div>
 
-          <div className="funnel-grid funnel-grid-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {(vendorInfo?.whatsNextSteps || [
               { title: 'Pick Your Date', description: 'View my real-time calendar and select the exact date and time that works for you.' },
               { title: 'Sign Digitally', description: 'Review and sign your digital contract instantly to secure the legalities.' },
@@ -280,19 +284,19 @@ function WelcomeGuideContent() {
       </section>
 
       {/* Final CTA */}
-      <section className="funnel-hero">
-        <h2 style={{ fontSize: '2.25rem', fontWeight: 900, letterSpacing: '-0.025em', color: '#0f172a', marginBottom: '1.5rem' }}>
+      <section className="py-16 sm:py-24 px-4 sm:px-6 text-center bg-[#f8f9fb]">
+        <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 mb-4 text-balance">
           Ready to make it official?
         </h2>
-        <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '2.5rem' }}>
+        <p className="text-slate-500 text-base sm:text-lg mb-8 max-w-xl mx-auto">
           Click below to access our live calendar and secure your session immediately.
         </p>
         <Link 
           href={`/portrait/book?inquiryId=${inquiryId}${resolvedUserId ? `&userId=${resolvedUserId}` : ''}${selectedPackage ? `&package=${encodeURIComponent(selectedPackage)}` : ''}`}
-          className="btn btn-primary"
-          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontSize: '1.25rem', fontWeight: 800, padding: '1.25rem 2.5rem', borderRadius: '9999px', backgroundColor: themeColor, color: 'white', textDecoration: 'none', boxShadow: `0 4px 14px 0 ${themeColor}60` }}
+          className="inline-flex items-center justify-center gap-2 text-base sm:text-lg font-extrabold px-8 py-4 rounded-full text-white no-underline transition-opacity hover:opacity-95"
+          style={{ backgroundColor: themeColor, boxShadow: `0 4px 14px 0 ${themeColor}60` }}
         >
-          Book Your Session Now
+          Book Your Session Now <ArrowRight size={18} />
         </Link>
       </section>
 
