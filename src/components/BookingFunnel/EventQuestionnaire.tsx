@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { parseQuestionPrompt } from '@/lib/questionnaire-utils';
 
 interface Field {
   Field_ID: number;
@@ -74,19 +75,30 @@ export default function EventQuestionnaire({ data, setData, onNext, onBack, funn
         <div style={{ padding: 40, textAlign: 'center', color: '#9ca3af' }}>No questionnaire fields configured. Please contact the studio.</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {fields.map(field => (
+          {fields.map(field => {
+            const parsedPrompt = parseQuestionPrompt(field.Label);
+            const cleanPlaceholder = `Enter ${parsedPrompt.prompt.replace(/[?!.:]+$/, '').toLowerCase()}...`;
+
+            return (
             <div key={field.Field_ID}>
               {field.Type !== 'checkbox' && (
-                <label style={labelStyle}>
-                  {field.Label} {field.Is_Required && <span style={{ color: '#ef4444' }}>*</span>}
-                </label>
+                <div style={{ marginBottom: 8 }}>
+                  <label style={{ ...labelStyle, marginBottom: parsedPrompt.helper ? 3 : 0 }}>
+                    {parsedPrompt.prompt} {field.Is_Required && <span style={{ color: '#ef4444' }}>*</span>}
+                  </label>
+                  {parsedPrompt.helper && (
+                    <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.4 }}>
+                      {parsedPrompt.helper}
+                    </div>
+                  )}
+                </div>
               )}
 
               {field.Type === 'textarea' ? (
                 <textarea 
                   value={data[field.Label] || ''} 
                   onChange={e => handleChange(field.Label, e.target.value)}
-                  placeholder={`Enter ${field.Label.toLowerCase()}...`} 
+                  placeholder={cleanPlaceholder} 
                   rows={3} 
                   style={{ ...inputStyle, resize: 'vertical' }} 
                 />
@@ -97,31 +109,37 @@ export default function EventQuestionnaire({ data, setData, onNext, onBack, funn
                   style={inputStyle}
                 >
                   <option value="" disabled>-- Select an option --</option>
-                  {field.Options.split(',').map(opt => (
+                  {field.Options.split(',').filter(Boolean).map(opt => (
                     <option key={opt.trim()} value={opt.trim()}>{opt.trim()}</option>
                   ))}
                 </select>
               ) : field.Type === 'checkbox' ? (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px', background: '#f9fafb', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', marginBottom: 20 }}>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '16px', background: '#f9fafb', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', marginBottom: 20 }}>
                   <input 
                     type="checkbox" 
                     checked={!!data[field.Label]} 
                     onChange={e => handleChange(field.Label, e.target.checked)}
-                    style={{ width: 18, height: 18, cursor: 'pointer' }} 
+                    style={{ width: 18, height: 18, marginTop: 2, cursor: 'pointer' }} 
                   />
-                  <span style={{ fontSize: 15, color: '#374151', fontWeight: 600 }}>{field.Label}</span>
+                  <div>
+                    <span style={{ fontSize: 15, color: '#374151', fontWeight: 600, display: 'block' }}>{parsedPrompt.prompt}</span>
+                    {parsedPrompt.helper && (
+                      <span style={{ fontSize: 12, color: '#6b7280', display: 'block', marginTop: 2 }}>{parsedPrompt.helper}</span>
+                    )}
+                  </div>
                 </label>
               ) : (
                 <input 
                   type={field.Type} 
                   value={data[field.Label] || ''} 
                   onChange={e => handleChange(field.Label, e.target.value)}
-                  placeholder={`Enter ${field.Label.toLowerCase()}...`} 
+                  placeholder={cleanPlaceholder} 
                   style={inputStyle} 
                 />
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

@@ -60,9 +60,18 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      setCurrentSearch(window.location.search);
-    }
+    const syncSearch = () => {
+      if (typeof window !== "undefined") {
+        setCurrentSearch(window.location.search);
+      }
+    };
+    syncSearch();
+    window.addEventListener("popstate", syncSearch);
+    window.addEventListener("clover:nav-search", syncSearch);
+    return () => {
+      window.removeEventListener("popstate", syncSearch);
+      window.removeEventListener("clover:nav-search", syncSearch);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -145,6 +154,7 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
             subItems: [
               { name: "Forms", href: "/dashboard/forms" },
               { name: "Email Campaigns", href: "/dashboard/marketing" },
+              { name: "Lead Popups", href: "/dashboard/marketing?tab=popups" },
             ],
           },
           {
@@ -212,6 +222,22 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
 
   const isSubActive = (href: string) => {
     const [basePath, query] = href.split("?");
+
+    // Dedicated matching for Lead Popups vs Email Campaigns under /dashboard/marketing
+    if (href === "/dashboard/marketing?tab=popups") {
+      return (
+        pathname.startsWith("/dashboard/marketing/popups") ||
+        (pathname === "/dashboard/marketing" && currentSearch.includes("tab=popups"))
+      );
+    }
+    if (href === "/dashboard/marketing") {
+      if (pathname.startsWith("/dashboard/marketing/popups")) return false;
+      if (pathname === "/dashboard/marketing" && currentSearch.includes("tab=popups")) {
+        return false;
+      }
+      return pathname === "/dashboard/marketing" || pathname.startsWith("/dashboard/marketing/");
+    }
+
     if (pathname !== basePath && !pathname.startsWith(`${basePath}/`)) return false;
     if (!query) return true;
     return currentSearch.includes(query);
@@ -306,8 +332,18 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                               key={sub.name}
                               href={sub.href}
                               onClick={() => {
-                                if (!sub.external && sub.href.includes("?")) {
-                                  setCurrentSearch(`?${sub.href.split("?")[1]}`);
+                                if (!sub.external) {
+                                  const nextSearch = sub.href.includes("?")
+                                    ? `?${sub.href.split("?")[1]}`
+                                    : "";
+                                  setCurrentSearch(nextSearch);
+                                  if (typeof window !== "undefined") {
+                                    window.dispatchEvent(
+                                      new CustomEvent("clover:nav-search", {
+                                        detail: { search: nextSearch },
+                                      })
+                                    );
+                                  }
                                 }
                                 onClose?.();
                               }}

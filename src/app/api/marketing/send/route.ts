@@ -52,19 +52,46 @@ export async function POST(req: NextRequest) {
     let query = supabase.from("Contacts").select("Contact_ID, Name, Email").eq("user_id", userId).not('Email', 'is', null).neq('Email', '');
 
     if (audienceCriteria.type === 'pipeline') {
+      const stages = Array.isArray(audienceCriteria.value)
+        ? audienceCriteria.value.filter(Boolean)
+        : audienceCriteria.value
+          ? [audienceCriteria.value]
+          : [];
+
+      if (stages.length === 0) {
+        return NextResponse.json({ success: false, error: 'Please select at least one pipeline stage.' }, { status: 400 });
+      }
+
       const { data: inquiries } = await supabase.from("Inquiries")
         .select("Contact_ID")
         .eq("user_id", userId)
-        .eq("Pipeline_Stage", audienceCriteria.value);
+        .in("Pipeline_Stage", stages);
       
       if (inquiries && inquiries.length > 0) {
-        const contactIds = inquiries.map((i: any) => i.Contact_ID);
+        const contactIds = Array.from(new Set(inquiries.map((i: any) => i.Contact_ID).filter(Boolean)));
         query = query.in('Contact_ID', contactIds);
       } else {
-        return NextResponse.json({ success: false, error: 'No contacts found for this pipeline stage.' }, { status: 400 });
+        return NextResponse.json({ success: false, error: 'No contacts found for the selected pipeline stage(s).' }, { status: 400 });
       }
     } else if (audienceCriteria.type === 'tags') {
-      query = query.ilike('Tags', `%${audienceCriteria.value}%`);
+      const tags = Array.isArray(audienceCriteria.value)
+        ? audienceCriteria.value.filter(Boolean)
+        : audienceCriteria.value
+          ? [audienceCriteria.value]
+          : [];
+
+      if (tags.length === 0) {
+        return NextResponse.json({ success: false, error: 'Please select at least one tag.' }, { status: 400 });
+      }
+
+      if (tags.length === 1) {
+        query = query.ilike('Tags', `%${tags[0]}%`);
+      } else {
+        const orExpr = tags
+          .map((t: string) => `Tags.ilike.%${String(t).replace(/[,()]/g, '')}%`)
+          .join(',');
+        query = query.or(orExpr);
+      }
     }
 
     const { data: contacts, error: contactError } = await query;
@@ -106,7 +133,11 @@ export async function POST(req: NextRequest) {
 
       const trackingPixelUrl = `${process.env.NEXT_PUBLIC_SITE_URL || 'https://clover-crm.vercel.app'}/api/marketing/track?rid=${recipient.id}`;
       
-      let personalizedBody = bodyHtml.replace(/\[Name\]/gi, contact.Name || 'there');
+      const htmlReadyBody = /<(p|div|table|ul|ol|h[1-6])\b/i.test(bodyHtml)
+        ? bodyHtml
+        : bodyHtml.replace(/\r?\n/g, '<br/>');
+      let personalizedBody = htmlReadyBody.replace(/\[Name\]/gi, contact.Name || 'there');
+      const personalizedSubject = subject.replace(/\[Name\]/gi, contact.Name || 'there');
       
       // Wrap with global branding
       personalizedBody = wrapWithGlobalBranding(personalizedBody, companyName, emailSettings.global, undefined, 'Marketing Campaign');
@@ -121,7 +152,7 @@ export async function POST(req: NextRequest) {
         await transporter.sendMail({
           from: `"${companyName}" <${config.Email_User}>`,
           to: contact.Email,
-          subject: subject,
+          subject: personalizedSubject,
           html: personalizedBody
         });
 

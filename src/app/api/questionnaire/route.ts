@@ -160,6 +160,27 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
+    if (type === 'reorder') {
+      const { items } = body;
+      if (!Array.isArray(items) || items.length === 0) {
+        return NextResponse.json({ success: false, error: 'Missing reorder items' }, { status: 400 });
+      }
+
+      const updates = items.map((item: { id: number; orderIndex: number }) =>
+        supabase
+          .from('Questionnaire_Fields')
+          .update({ Order_Index: item.orderIndex })
+          .eq('Field_ID', item.id)
+          .eq('user_id', userAuth.user.id)
+      );
+
+      const results = await Promise.all(updates);
+      const failed = results.find((r) => r.error);
+      if (failed?.error) throw failed.error;
+
+      return NextResponse.json({ success: true });
+    }
+
     return NextResponse.json({ success: false, error: 'Invalid type' }, { status: 400 });
   } catch (error: any) {
     console.error('Questionnaire API PUT error:', error);

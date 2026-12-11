@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         Custom_Package,
         Sent_At, Accepted_At, Declined_At, Decline_Reason,
         Questionnaire_Template_ID, Contract_Template_ID,
-        Contact_ID,
+        Contact_ID, Inquiry_ID, Package_ID,
         Contacts ( Name, Email ),
         Packages ( Package_ID, Name, Price, Duration, Items )
       `);

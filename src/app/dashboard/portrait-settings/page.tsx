@@ -1,9 +1,43 @@
 "use client";
-import { useState, useEffect } from "react";
-import { Save, Type, CheckCircle, FileText, Settings, Image as ImageIcon, DollarSign, HelpCircle, Camera, Package, ArrowRight, CreditCard, Plus, Trash2, GripVertical } from "lucide-react";
-import ImageDropzone from "@/components/ui/ImageDropzone";
 
-const TABS = [
+import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import {
+  Save,
+  Type,
+  CheckCircle,
+  FileText,
+  Settings,
+  Image as ImageIcon,
+  DollarSign,
+  HelpCircle,
+  Camera,
+  Package,
+  ArrowRight,
+  CreditCard,
+  Plus,
+  Trash2,
+  Copy,
+  Check,
+  ExternalLink,
+  Link2,
+  RotateCcw,
+  ClipboardList,
+  FileSignature,
+  Eye,
+} from "lucide-react";
+import ImageDropzone from "@/components/ui/ImageDropzone";
+import FunnelTabBar, {
+  FunnelTabItem,
+} from "@/components/booking-settings/FunnelTabBar";
+import PortraitPaymentEditor from "@/components/portrait-settings/PortraitPaymentEditor";
+import PortraitStepTextEditor from "@/components/portrait-settings/PortraitStepTextEditor";
+import {
+  PORTRAIT_FUNNEL_DEFAULTS,
+  PortraitSettingsState,
+} from "@/lib/portrait-funnel-defaults";
+
+const TAB_DEFS = [
   { id: "general", label: "General Intro", icon: Settings },
   { id: "questions", label: "Custom Questions", icon: HelpCircle },
   { id: "sessions", label: "Session Types", icon: ImageIcon },
@@ -11,70 +45,44 @@ const TABS = [
   { id: "packages", label: "Investment", icon: Package },
   { id: "whatsnext", label: "What's Next", icon: ArrowRight },
   { id: "payment", label: "Payment Methods", icon: CreditCard },
-  { id: "steps",   label: "Funnel Step Text", icon: Type },
+  { id: "steps", label: "Funnel Step Text", icon: Type },
   { id: "contract", label: "Contract Template", icon: FileText },
-  { id: "confirm", label: "Confirmation",  icon: CheckCircle },
+  { id: "confirm", label: "Confirmation", icon: CheckCircle },
 ];
-
-const DEFAULT_SETTINGS = {
-  heroHeadline: "Let's plan your perfect session.",
-  heroSubheadline: "Fill out the details below to start the booking process.",
-  welcomeHeroHeadline: 'Welcome to the Experience.',
-  welcomeHeroSubheadline: 'Thank you for inquiring! This guide outlines our signature style, transparent pricing, and the simple three-step process to secure your session.',
-  welcomeHeroPhotoUrl: '',
-  sessionTypes: ["Family Portrait", "Maternity", "Newborn", "Couples/Engagement", "Senior Portraits", "Headshots/Branding"],
-  retainerAmount: 100,
-  customQuestions: [] as any[],
-  styleHeading: 'Candid. Timeless. Authentic.',
-  styleDescription: 'We specialize in capturing raw, authentic moments rather than stiff poses. Our editing style relies on true-to-life colors with a subtle cinematic warmth, ensuring your portraits look beautiful decades from now.',
-  styleBullets: ['Natural light prioritization', 'Guided, movement-based posing', 'True-to-color editing aesthetic', 'Focus on genuine emotion'],
-  stylePhotoUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=1887&auto=format&fit=crop',
-  packages: [
-    { name: 'The Mini', price: 350, description: 'Perfect for quick updates or headshots.', features: ['30 Minute Session', '15 Edited Images', '1 Location'], featured: false },
-    { name: 'The Classic', price: 650, description: 'The ideal balance for families and couples.', features: ['60 Minute Session', '50+ Edited Images', 'Up to 2 Outfits'], featured: true },
-    { name: 'The Extended', price: 950, description: 'For editorial or multi-location shoots.', features: ['2 Hour Session', '100+ Edited Images', 'Multiple Locations'], featured: false },
-  ],
-  whatsNextHeading: 'What happens next?',
-  whatsNextSub: 'Booking your session is a seamless, 3-step process.',
-  whatsNextSteps: [
-    { title: 'Pick Your Date', description: 'View my real-time calendar and select the exact date and time that works for you.' },
-    { title: 'Sign Digitally', description: 'Review and sign your digital contract instantly to secure the legalities.' },
-    { title: 'Pay Retainer', description: 'Submit your non-refundable retainer securely. Your date is officially locked in!' },
-  ],
-  paymentMethods: [] as string[],
-  paymentInstructions: 'Please send your retainer using one of the methods below. Your booking is not finalized until the retainer is received.',
-  venmoHandle: '',
-  paypalLink: '',
-  zelleContact: '',
-  steps: [
-    { title: "Choose Your Experience", subtitle: "Select the date and time for your portrait session." },
-    { title: "Review & Sign Your Contract", subtitle: "Please review and sign the agreement below." },
-    { title: "Complete Your Booking", subtitle: "Secure your session by submitting the retainer." },
-  ],
-  contractTemplateId: null as number | null,
-  confirmationTitle: "Booking Confirmed!",
-  confirmationMessage: "Your deposit has been received and your session is securely booked. We look forward to working with you!",
-  showWelcomePage: true,
-};
 
 export default function PortraitSettingsPage() {
   const [tab, setTab] = useState("general");
-  const [settings, setSettings] = useState<typeof DEFAULT_SETTINGS & { userId?: string }>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<PortraitSettingsState>(
+    PORTRAIT_FUNNEL_DEFAULTS
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState<string>("");
+  const [hydrated, setHydrated] = useState(false);
+
   const [cTemplates, setCTemplates] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+  const [toast, setToast] = useState<{
+    msg: string;
+    type: "success" | "error";
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [customDomain, setCustomDomain] = useState("");
-
-  // Input states for list additions
   const [newSessionType, setNewSessionType] = useState("");
-  const [newStyleBullet, setNewStyleBullet] = useState("");
-  const [newPaymentMethod, setNewPaymentMethod] = useState("");
-  const [newPackageFeature, setNewPackageFeature] = useState("");
 
-  const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://clover-crm.vercel.app';
+  const baseOrigin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://clover-crm.vercel.app";
   const baseUrl = customDomain ? `https://${customDomain}` : baseOrigin;
-  const publicLink = settings.userId ? (customDomain ? `${baseUrl}/portrait` : `${baseUrl}/portrait?userId=${settings.userId}`) : null;
+  const publicLink = settings.userId
+    ? customDomain
+      ? `${baseUrl}/portrait`
+      : `${baseUrl}/portrait?userId=${settings.userId}`
+    : null;
+  const liveInquiryLink = settings.userId
+    ? customDomain
+      ? `${baseUrl}/portrait/inquiry`
+      : `/portrait/inquiry?userId=${settings.userId}`
+    : "/portrait/inquiry";
 
   const copyLink = () => {
     if (!publicLink) return;
@@ -85,18 +93,34 @@ export default function PortraitSettingsPage() {
   };
 
   useEffect(() => {
-    fetch("/api/portrait-settings")
-      .then(r => r.json())
-      .then(d => { if (d.success) setSettings({ ...DEFAULT_SETTINGS, ...d.settings }); });
-      
-    fetch("/api/contract-templates")
-      .then(r => r.json())
-      .then(d => { if (d.success) setCTemplates(d.templates); });
-      
-    fetch("/api/settings")
-      .then(r => r.json())
-      .then(d => { if (d.success && d.config?.customDomain) setCustomDomain(d.config.customDomain); });
+    let active = true;
+    Promise.all([
+      fetch("/api/portrait-settings").then((r) => r.json()).catch(() => null),
+      fetch("/api/contract-templates").then((r) => r.json()).catch(() => null),
+      fetch("/api/settings").then((r) => r.json()).catch(() => null),
+    ]).then(([pRes, cRes, sRes]) => {
+      if (!active) return;
+      const loaded: PortraitSettingsState = pRes?.success
+        ? { ...PORTRAIT_FUNNEL_DEFAULTS, ...pRes.settings }
+        : PORTRAIT_FUNNEL_DEFAULTS;
+      setSettings(loaded);
+      setSavedSnapshot(JSON.stringify(loaded));
+      setHydrated(true);
+
+      if (cRes?.success) setCTemplates(cRes.templates || []);
+      if (sRes?.success && sRes.config?.customDomain) {
+        setCustomDomain(sRes.config.customDomain);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const currentSnapshot = useMemo(() => JSON.stringify(settings), [settings]);
+  const hasUnsavedChanges =
+    hydrated && savedSnapshot !== "" && currentSnapshot !== savedSnapshot;
 
   const showToast = (msg: string, type: "success" | "error") => {
     setToast({ msg, type });
@@ -113,8 +137,12 @@ export default function PortraitSettingsPage() {
       });
 
       const data = await res.json();
-      if (data.success) showToast("Settings saved!", "success");
-      else showToast(data.error || "Save failed.", "error");
+      if (data.success) {
+        setSavedSnapshot(JSON.stringify(settings));
+        showToast("Settings saved!", "success");
+      } else {
+        showToast(data.error || "Save failed.", "error");
+      }
     } catch {
       showToast("Network error.", "error");
     } finally {
@@ -122,349 +150,866 @@ export default function PortraitSettingsPage() {
     }
   };
 
-  const inputCls = { width: "100%", padding: "10px 14px", border: "1px solid var(--border)", borderRadius: 8, fontSize: 14, outline: "none", background: "var(--background)", color: "var(--foreground)", boxSizing: "border-box" as const };
-  const labelCls = { display: "block", fontSize: 12, fontWeight: 700 as const, color: "var(--muted)", textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 6 };
+  // Compute configured status & counts for all 10 tabs
+  const tabsWithStatus: FunnelTabItem[] = useMemo(() => {
+    const d = PORTRAIT_FUNNEL_DEFAULTS;
+    const generalConfigured =
+      Boolean(settings.welcomeHeroPhotoUrl) ||
+      settings.welcomeHeroHeadline !== d.welcomeHeroHeadline ||
+      settings.welcomeHeroSubheadline !== d.welcomeHeroSubheadline ||
+      settings.heroHeadline !== d.heroHeadline ||
+      settings.heroSubheadline !== d.heroSubheadline;
 
-  // Helper arrays
-  const PAYMENT_OPTIONS = ['Venmo', 'PayPal', 'Zelle', 'Cash App', 'Credit Card (Stripe)', 'Bank Transfer', 'Cash'];
+    const styleConfigured =
+      settings.styleHeading !== d.styleHeading ||
+      settings.styleDescription !== d.styleDescription ||
+      settings.stylePhotoUrl !== d.stylePhotoUrl ||
+      JSON.stringify(settings.styleBullets || []) !==
+        JSON.stringify(d.styleBullets);
+
+    const whatsNextConfigured =
+      settings.whatsNextHeading !== d.whatsNextHeading ||
+      settings.whatsNextSub !== d.whatsNextSub ||
+      JSON.stringify(settings.whatsNextSteps || []) !==
+        JSON.stringify(d.whatsNextSteps);
+
+    const paymentConfigured =
+      (settings.paymentMethods || []).length > 0 ||
+      Boolean(settings.venmoHandle?.trim()) ||
+      Boolean(settings.paypalLink?.trim()) ||
+      Boolean(settings.zelleContact?.trim());
+
+    const stepsConfigured = (settings.steps || []).some((st, idx) => {
+      const def = d.steps[idx];
+      return def && (st.title !== def.title || st.subtitle !== def.subtitle);
+    });
+
+    const confirmConfigured =
+      settings.confirmationTitle !== d.confirmationTitle ||
+      settings.confirmationMessage !== d.confirmationMessage ||
+      settings.showWelcomePage === false;
+
+    const statusMap: Record<string, { isConfigured?: boolean; count?: number }> =
+      {
+        general: { isConfigured: generalConfigured },
+        questions: {
+          isConfigured: (settings.customQuestions || []).length > 0,
+          count: (settings.customQuestions || []).length,
+        },
+        sessions: {
+          isConfigured:
+            JSON.stringify(settings.sessionTypes || []) !==
+              JSON.stringify(d.sessionTypes) ||
+            settings.retainerAmount !== d.retainerAmount,
+          count: (settings.sessionTypes || []).length,
+        },
+        style: { isConfigured: styleConfigured },
+        packages: {
+          isConfigured:
+            JSON.stringify(settings.packages || []) !==
+            JSON.stringify(d.packages),
+          count: (settings.packages || []).length,
+        },
+        whatsnext: { isConfigured: whatsNextConfigured },
+        payment: {
+          isConfigured: paymentConfigured,
+          count: (settings.paymentMethods || []).length,
+        },
+        steps: { isConfigured: stepsConfigured },
+        contract: { isConfigured: Boolean(settings.contractTemplateId) },
+        confirm: { isConfigured: confirmConfigured },
+      };
+
+    return TAB_DEFS.map((t) => ({
+      ...t,
+      ...statusMap[t.id],
+    }));
+  }, [settings]);
+
+  const inputClass =
+    "w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 transition-colors";
+  const labelClass =
+    "block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5";
+
+  const addSessionType = () => {
+    const clean = newSessionType.trim();
+    if (!clean || settings.sessionTypes.includes(clean)) return;
+    setSettings((s) => ({
+      ...s,
+      sessionTypes: [...s.sessionTypes, clean],
+    }));
+    setNewSessionType("");
+  };
 
   return (
-    <div className="animate-fade-in" style={{ padding: "2rem", maxWidth: "1200px", margin: "0 auto", paddingBottom: "100px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "1.5rem" }}>
-        <div>
-          <h1 className="page-title" style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 900, marginBottom: "0.5rem" }}>Portrait Funnel Settings</h1>
-          <p className="page-subtitle" style={{ color: "var(--muted)" }}>Customize the design, steps, and flow for your public Portrait Booking Page.</p>
+    <div className="animate-fade-in w-full max-w-[1280px] mx-auto pb-16 overflow-x-clip">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div className="min-w-0">
+          <h1 className="page-title m-0">Portrait Funnel Settings</h1>
+          <p className="page-subtitle m-0 mt-1">
+            Customize the design, steps, and payment flow for your public
+            Portrait Booking Page.
+          </p>
         </div>
-        <button onClick={save} disabled={saving} className="btn btn-primary" style={{ width: "auto", display: "flex", alignItems: "center", gap: 8, padding: "12px 24px", borderRadius: "8px", fontWeight: 700, backgroundColor: "var(--primary)", color: "#fff", border: "none", cursor: "pointer" }}>
-          <Save size={16} /> {saving ? "Saving..." : "Save Changes"}
-        </button>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {hasUnsavedChanges && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+              <span
+                className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"
+                aria-hidden="true"
+              />
+              Unsaved changes
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className="btn btn-primary inline-flex items-center gap-2 !w-auto px-5 py-2.5"
+          >
+            <Save size={16} />
+            <span>{saving ? "Saving..." : "Save Changes"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Public Link Banner */}
       {publicLink && (
-        <div style={{ background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)", borderRadius: 12, padding: "1.25rem 1.5rem", marginBottom: "2rem", display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "#94a3b8", marginBottom: 4 }}>
-              📎 Your Public Portrait Booking Page
+        <div
+          className="rounded-xl p-4 sm:p-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm"
+          style={{
+            background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">
+              <Link2 size={12} aria-hidden="true" />
+              <span>Your Public Portrait Booking Page</span>
             </div>
-            <div style={{ fontFamily: "monospace", fontSize: 13, color: "#e2e8f0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div className="font-mono text-xs sm:text-sm text-slate-100 truncate">
               {publicLink}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={copyLink}
-              style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, background: copied ? "#10b981" : "rgba(255,255,255,0.1)", color: "white", transition: "all 0.2s", whiteSpace: "nowrap" }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border-0 cursor-pointer transition-colors whitespace-nowrap ${
+                copied
+                  ? "bg-emerald-500 text-white"
+                  : "bg-white/10 hover:bg-white/20 text-white"
+              }`}
             >
-              {copied ? "✓ Copied!" : "Copy Link"}
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copied ? "Copied!" : "Copy Link"}</span>
             </button>
             <a
               href={publicLink}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, background: "var(--primary)", color: "white", textDecoration: "none", whiteSpace: "nowrap" }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white no-underline transition-colors whitespace-nowrap"
             >
-              Preview ↗
+              <span>Preview</span>
+              <ExternalLink size={13} />
             </a>
           </div>
         </div>
       )}
 
-      {/* Tab Nav */}
-      <div style={{ display: "flex", flexWrap: 'wrap', gap: 4, marginBottom: "2rem", borderBottom: "2px solid var(--border)", paddingBottom: 0 }}>
-        {TABS.map(t => {
-          const Icon = t.icon;
-          return (
-            <button key={t.id} onClick={() => setTab(t.id)} style={{
-              padding: "10px 16px", border: "none", background: "transparent", cursor: "pointer",
-              fontSize: 13, fontWeight: 700,
-              color: tab === t.id ? "var(--primary)" : "var(--muted)",
-              borderBottom: tab === t.id ? "2px solid var(--primary)" : "2px solid transparent",
-              marginBottom: -2, display: "flex", alignItems: "center", gap: 6,
-            }}>
-              <Icon size={14} /> {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Single-Row Clean Tab Bar (eliminates 2-row wrapping / orphan row) */}
+      <FunnelTabBar
+        tabs={tabsWithStatus}
+        activeTab={tab}
+        onSelectTab={setTab}
+      />
 
-      <div className="glass-panel" style={{ padding: "2rem", background: "var(--card)", borderRadius: "12px", border: "1px solid var(--border)" }}>
-        
-        {/* GENERAL TAB */}
+      {/* Main Content Card */}
+      <div className="rounded-xl bg-white border border-slate-200/90 p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+        {/* 1. GENERAL INTRO TAB */}
         {tab === "general" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 4px" }}>Welcome Page Hero</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 0 }}>The full-screen section at the top of your client's Welcome Guide page.</p>
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-general"
+            className="space-y-6 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Welcome Page Hero &amp; Inquiry Intro
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Customize the Welcome Guide hero section and the opening copy
+                  shown above your Portrait Inquiry form.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings((s) => ({
+                      ...s,
+                      welcomeHeroPhotoUrl:
+                        PORTRAIT_FUNNEL_DEFAULTS.welcomeHeroPhotoUrl,
+                      welcomeHeroHeadline:
+                        PORTRAIT_FUNNEL_DEFAULTS.welcomeHeroHeadline,
+                      welcomeHeroSubheadline:
+                        PORTRAIT_FUNNEL_DEFAULTS.welcomeHeroSubheadline,
+                      heroHeadline: PORTRAIT_FUNNEL_DEFAULTS.heroHeadline,
+                      heroSubheadline: PORTRAIT_FUNNEL_DEFAULTS.heroSubheadline,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 cursor-pointer transition-colors"
+                >
+                  <RotateCcw size={12} />
+                  Reset to Default
+                </button>
+                <a
+                  href={liveInquiryLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-teal-700 hover:bg-teal-50 bg-white border border-teal-200/80 no-underline transition-colors"
+                >
+                  Live Portrait Funnel
+                  <ExternalLink size={11} />
+                </a>
+              </div>
             </div>
 
-              <ImageDropzone 
-                label="Hero Background Photo" 
-                value={settings.welcomeHeroPhotoUrl} 
-                onChange={val => setSettings(s => ({ ...s, welcomeHeroPhotoUrl: val }))}
-                aspectRatio="video"
-                maxDimension={2000}
-                quality={0.95}
-              />
-              <p style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 0 0' }}>If no photo is uploaded, a dark gradient will be displayed instead.</p>
+            <div className="space-y-4">
+              <div>
+                <ImageDropzone
+                  label="Hero Background Photo"
+                  value={settings.welcomeHeroPhotoUrl}
+                  onChange={(val) =>
+                    setSettings((s) => ({ ...s, welcomeHeroPhotoUrl: val }))
+                  }
+                  aspectRatio="video"
+                  maxDimension={2000}
+                  quality={0.95}
+                />
+                <p className="text-xs text-slate-400 mt-1.5 mb-0">
+                  If no photo is uploaded, a refined dark studio gradient will
+                  be displayed instead.
+                </p>
+              </div>
 
-            <div>
-              <label style={labelCls}>Hero Headline</label>
-              <input style={inputCls} value={settings.welcomeHeroHeadline} onChange={e => setSettings(s => ({ ...s, welcomeHeroHeadline: e.target.value }))} placeholder="e.g. Welcome to the Experience." />
-            </div>
-            <div>
-              <label style={labelCls}>Hero Subheadline</label>
-              <textarea style={{ ...inputCls, resize: 'vertical' }} rows={3} value={settings.welcomeHeroSubheadline} onChange={e => setSettings(s => ({ ...s, welcomeHeroSubheadline: e.target.value }))} />
-            </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Welcome Hero Headline</label>
+                  <input
+                    className={inputClass}
+                    value={settings.welcomeHeroHeadline}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        welcomeHeroHeadline: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Welcome to the Experience."
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Inquiry Form Headline</label>
+                  <input
+                    className={inputClass}
+                    value={settings.heroHeadline}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        heroHeadline: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Let's plan your perfect session."
+                  />
+                </div>
+              </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 4px" }}>Inquiry Form Text</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>Text shown above the initial inquiry form clients fill out.</p>
-            </div>
-            <div>
-              <label style={labelCls}>Inquiry Headline</label>
-              <input style={inputCls} value={settings.heroHeadline} onChange={e => setSettings(s => ({ ...s, heroHeadline: e.target.value }))} placeholder="e.g. Let's plan your perfect session." />
-            </div>
-            <div>
-              <label style={labelCls}>Inquiry Subheadline</label>
-              <input style={inputCls} value={settings.heroSubheadline} onChange={e => setSettings(s => ({ ...s, heroSubheadline: e.target.value }))} />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Welcome Hero Subheadline</label>
+                  <textarea
+                    className={`${inputClass} resize-y`}
+                    rows={3}
+                    value={settings.welcomeHeroSubheadline}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        welcomeHeroSubheadline: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Inquiry Form Subheadline</label>
+                  <textarea
+                    className={`${inputClass} resize-y`}
+                    rows={3}
+                    value={settings.heroSubheadline}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        heroSubheadline: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {/* CUSTOM QUESTIONS TAB */}
+        {/* 2. CUSTOM QUESTIONS TAB */}
         {tab === "questions" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-questions"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 4px" }}>Custom Inquiry Questions</h3>
-                <p style={{ fontSize: 13, color: "var(--muted)" }}>Add custom questions to your initial inquiry form.</p>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Custom Inquiry Questions
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Add custom prompts to your initial Portrait Inquiry form.
+                </p>
               </div>
-              <button 
-                onClick={() => setSettings(s => ({ ...s, customQuestions: [...s.customQuestions, { label: 'New Question', type: 'text', options: [], required: false }] }))}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, background: "var(--primary)", color: "white", padding: "8px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 600, fontSize: 13 }}
-              >
-                <Plus size={14} /> Add Question
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/questionnaire"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-200 no-underline transition-colors"
+                >
+                  <ClipboardList size={12} className="text-teal-700" />
+                  Questionnaires
+                  <ExternalLink size={11} />
+                </Link>
+                <a
+                  href={liveInquiryLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-teal-700 hover:bg-teal-50 bg-white border border-teal-200/80 no-underline transition-colors"
+                >
+                  Live Portrait Funnel
+                  <ExternalLink size={11} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings((s) => ({
+                      ...s,
+                      customQuestions: [
+                        ...s.customQuestions,
+                        {
+                          label: "New Question",
+                          type: "text",
+                          options: [],
+                          required: false,
+                        },
+                      ],
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold border-0 cursor-pointer transition-colors"
+                >
+                  <Plus size={13} /> Add Question
+                </button>
+              </div>
             </div>
-            
-            {settings.customQuestions.map((q, idx) => (
-              <div key={idx} style={{ background: "var(--background)", border: "1px solid var(--border)", borderRadius: 8, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={labelCls}>Question Label</label>
-                    <input style={inputCls} value={q.label} onChange={e => {
-                      const qs = [...settings.customQuestions]; qs[idx].label = e.target.value; setSettings(s => ({ ...s, customQuestions: qs }));
-                    }} />
-                  </div>
-                  <div style={{ width: 150 }}>
-                    <label style={labelCls}>Answer Type</label>
-                    <select style={inputCls} value={q.type} onChange={e => {
-                      const qs = [...settings.customQuestions]; qs[idx].type = e.target.value; setSettings(s => ({ ...s, customQuestions: qs }));
-                    }}>
-                      <option value="text">Short Text</option>
-                      <option value="textarea">Long Text</option>
-                      <option value="select">Dropdown</option>
-                    </select>
-                  </div>
-                  <div style={{ width: 100, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 24 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={q.required} onChange={e => {
-                        const qs = [...settings.customQuestions]; qs[idx].required = e.target.checked; setSettings(s => ({ ...s, customQuestions: qs }));
-                      }} />
-                      Required
-                    </label>
-                  </div>
-                  <div style={{ paddingTop: 24 }}>
-                    <button onClick={() => {
-                      const qs = [...settings.customQuestions]; qs.splice(idx, 1); setSettings(s => ({ ...s, customQuestions: qs }));
-                    }} style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer", padding: 8 }}>
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
 
-                {q.type === 'select' && (
-                  <div>
-                    <label style={labelCls}>Dropdown Options (comma separated)</label>
-                    <input 
-                      style={inputCls} 
-                      value={q.options?.join(', ') || ''} 
-                      onChange={e => {
-                        const qs = [...settings.customQuestions]; 
-                        qs[idx].options = e.target.value.split(',').map(o => o.trim()).filter(Boolean); 
-                        setSettings(s => ({ ...s, customQuestions: qs }));
-                      }} 
-                      placeholder="e.g. Yes, No, Maybe"
-                    />
+            {settings.customQuestions.length > 0 ? (
+              <div className="space-y-3">
+                {settings.customQuestions.map((q, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl bg-[#f8f9fb] border border-slate-200/80 p-4 space-y-3"
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                      <div className="md:col-span-6">
+                        <label className={labelClass}>Question Label</label>
+                        <input
+                          className={inputClass}
+                          value={q.label}
+                          onChange={(e) => {
+                            const qs = [...settings.customQuestions];
+                            qs[idx] = { ...qs[idx], label: e.target.value };
+                            setSettings((s) => ({ ...s, customQuestions: qs }));
+                          }}
+                        />
+                      </div>
+                      <div className="md:col-span-3">
+                        <label className={labelClass}>Answer Type</label>
+                        <select
+                          className={inputClass}
+                          value={q.type}
+                          onChange={(e) => {
+                            const qs = [...settings.customQuestions];
+                            qs[idx] = { ...qs[idx], type: e.target.value };
+                            setSettings((s) => ({ ...s, customQuestions: qs }));
+                          }}
+                        >
+                          <option value="text">Short Text</option>
+                          <option value="textarea">Long Text</option>
+                          <option value="select">Dropdown</option>
+                        </select>
+                      </div>
+                      <div className="md:col-span-3 flex items-center justify-between gap-2 pb-1.5">
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={q.required}
+                            onChange={(e) => {
+                              const qs = [...settings.customQuestions];
+                              qs[idx] = {
+                                ...qs[idx],
+                                required: e.target.checked,
+                              };
+                              setSettings((s) => ({
+                                ...s,
+                                customQuestions: qs,
+                              }));
+                            }}
+                          />
+                          Required
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const qs = [...settings.customQuestions];
+                            qs.splice(idx, 1);
+                            setSettings((s) => ({ ...s, customQuestions: qs }));
+                          }}
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer transition-colors"
+                          aria-label={`Delete question ${idx + 1}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {q.type === "select" && (
+                      <div>
+                        <label className={labelClass}>
+                          Dropdown Options (comma separated)
+                        </label>
+                        <input
+                          className={inputClass}
+                          value={q.options?.join(", ") || ""}
+                          onChange={(e) => {
+                            const qs = [...settings.customQuestions];
+                            qs[idx] = {
+                              ...qs[idx],
+                              options: e.target.value
+                                .split(",")
+                                .map((o) => o.trim())
+                                .filter(Boolean),
+                            };
+                            setSettings((s) => ({ ...s, customQuestions: qs }));
+                          }}
+                          placeholder="e.g. Studio, Outdoor, In-Home"
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
-            ))}
-            {settings.customQuestions.length === 0 && (
-              <div style={{ padding: 32, textAlign: 'center', background: 'var(--background)', borderRadius: 8, border: '1px dashed var(--border)', color: 'var(--muted)' }}>
-                No custom questions added yet.
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center text-sm text-slate-400">
+                No custom questions added yet. Click &ldquo;Add Question&rdquo;
+                above to personalize your inquiry form.
               </div>
             )}
           </div>
         )}
 
-        {/* SESSIONS TAB */}
+        {/* 3. SESSION TYPES TAB */}
         {tab === "sessions" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Session Types</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>Available session types for the client to choose from on the inquiry form.</p>
-              
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
-                {settings.sessionTypes.map(type => (
-                  <div key={type} style={{ display: "flex", alignItems: "center", gap: "0.5rem", background: "var(--primary)", color: "white", padding: "6px 12px", borderRadius: "9999px", fontSize: 13, fontWeight: 600 }}>
-                    {type}
-                    <button onClick={() => setSettings(s => ({ ...s, sessionTypes: s.sessionTypes.filter(t => t !== type) }))} style={{ background: "none", border: "none", color: "white", cursor: "pointer", display: "flex", alignItems: "center", padding: 0, opacity: 0.7 }}>&times;</button>
-                  </div>
-                ))}
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-sessions"
+            className="space-y-6 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Session Types &amp; Retainer
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Available portrait session options clients can select on the
+                  inquiry form, plus your fixed retainer deposit amount.
+                </p>
               </div>
-
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                <input style={inputCls} value={newSessionType} onChange={e => setNewSessionType(e.target.value)} onKeyDown={(e) => {
-                  if (e.key === 'Enter' && newSessionType.trim() && !settings.sessionTypes.includes(newSessionType.trim())) {
-                    setSettings(s => ({ ...s, sessionTypes: [...s.sessionTypes, newSessionType.trim()] }));
-                    setNewSessionType("");
-                  }
-                }} placeholder="Type a new session and press Enter" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/services"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-teal-700 hover:bg-teal-50 bg-white border border-teal-200/80 no-underline transition-colors"
+                >
+                  <Package size={12} />
+                  Services
+                  <ExternalLink size={11} />
+                </Link>
+                <a
+                  href={liveInquiryLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-200 no-underline transition-colors"
+                >
+                  Live Portrait Funnel
+                  <ExternalLink size={11} />
+                </a>
               </div>
             </div>
 
+            <div>
+              <label className={labelClass}>Active Session Types</label>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {settings.sessionTypes.map((type) => (
+                  <span
+                    key={type}
+                    className="inline-flex items-center gap-1.5 bg-teal-700 text-white px-3 py-1.5 rounded-full text-xs font-semibold"
+                  >
+                    <span>{type}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          sessionTypes: s.sessionTypes.filter(
+                            (t) => t !== type
+                          ),
+                        }))
+                      }
+                      aria-label={`Remove ${type}`}
+                      className="bg-transparent border-0 text-white/80 hover:text-white cursor-pointer p-0 leading-none text-sm"
+                    >
+                      &times;
+                    </button>
+                  </span>
+                ))}
+              </div>
 
+              <div className="flex flex-col sm:flex-row gap-2 max-w-lg">
+                <input
+                  className={inputClass}
+                  value={newSessionType}
+                  onChange={(e) => setNewSessionType(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addSessionType();
+                    }
+                  }}
+                  placeholder="Add a session type (e.g. Branding Mini)..."
+                />
+                <button
+                  type="button"
+                  onClick={addSessionType}
+                  className="btn btn-outline shrink-0 inline-flex items-center justify-center gap-1.5 px-4"
+                >
+                  <Plus size={14} /> Add
+                </button>
+              </div>
+            </div>
 
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "2rem" }}>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Retainer Settings</h3>
-              <div style={{ width: 200 }}>
-                <label style={labelCls}>Retainer Amount ($)</label>
-                <div style={{ position: "relative" }}>
-                  <DollarSign size={16} style={{ position: "absolute", left: 14, top: 12, color: "var(--muted)" }} />
-                  <input type="number" style={{ ...inputCls, paddingLeft: 36 }} value={settings.retainerAmount} onChange={e => setSettings(s => ({ ...s, retainerAmount: parseFloat(e.target.value) || 0 }))} />
+            <div className="pt-5 border-t border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 m-0 mb-3">
+                Retainer Settings
+              </h3>
+              <div className="max-w-[220px]">
+                <label className={labelClass}>Retainer Amount ($)</label>
+                <div className="relative">
+                  <DollarSign
+                    size={15}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="number"
+                    className={`${inputClass} pl-8`}
+                    value={settings.retainerAmount}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        retainerAmount: parseFloat(e.target.value) || 0,
+                      }))
+                    }
+                  />
                 </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* STYLE TAB */}
+        {/* 4. SIGNATURE STYLE TAB */}
         {tab === "style" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Signature Style Section</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>This section appears on the Welcome Guide to explain your photographic approach.</p>
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-style"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Signature Style Section
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Appears on the Welcome Guide to communicate your editing style
+                  and session approach.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((s) => ({
+                    ...s,
+                    styleHeading: PORTRAIT_FUNNEL_DEFAULTS.styleHeading,
+                    styleDescription: PORTRAIT_FUNNEL_DEFAULTS.styleDescription,
+                    stylePhotoUrl: PORTRAIT_FUNNEL_DEFAULTS.stylePhotoUrl,
+                    styleBullets: [...PORTRAIT_FUNNEL_DEFAULTS.styleBullets],
+                  }))
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 cursor-pointer transition-colors"
+              >
+                <RotateCcw size={12} />
+                Reset to Default
+              </button>
             </div>
+
             <div>
-              <label style={labelCls}>Heading</label>
-              <input style={inputCls} value={settings.styleHeading} onChange={e => setSettings(s => ({ ...s, styleHeading: e.target.value }))} />
+              <label className={labelClass}>Heading</label>
+              <input
+                className={inputClass}
+                value={settings.styleHeading}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, styleHeading: e.target.value }))
+                }
+              />
             </div>
+
             <div>
-              <label style={labelCls}>Description</label>
-              <textarea style={{ ...inputCls, resize: 'vertical' }} rows={4} value={settings.styleDescription} onChange={e => setSettings(s => ({ ...s, styleDescription: e.target.value }))} />
+              <label className={labelClass}>Description</label>
+              <textarea
+                className={`${inputClass} resize-y`}
+                rows={4}
+                value={settings.styleDescription}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    styleDescription: e.target.value,
+                  }))
+                }
+              />
             </div>
+
             <div>
-              <ImageDropzone 
-                label="Style Photo" 
-                value={settings.stylePhotoUrl} 
-                onChange={val => setSettings(s => ({ ...s, stylePhotoUrl: val }))}
+              <ImageDropzone
+                label="Style Photo"
+                value={settings.stylePhotoUrl}
+                onChange={(val) =>
+                  setSettings((s) => ({ ...s, stylePhotoUrl: val }))
+                }
                 aspectRatio="auto"
                 maxDimension={2000}
                 quality={0.95}
               />
-              <div style={{ fontSize: 11, marginTop: 4, color: 'var(--muted)' }}>Recommended: portrait/vertical orientation</div>
+              <div className="text-[11px] mt-1.5 text-slate-400">
+                Recommended: portrait/vertical orientation
+              </div>
             </div>
+
             <div>
-              <label style={labelCls}>Style Bullets</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
+              <label className={labelClass}>Style Bullets</label>
+              <div className="space-y-2 mb-3">
                 {settings.styleBullets.map((bullet, idx) => (
-                  <div key={idx} style={{ display: 'flex', gap: 8 }}>
-                    <input style={inputCls} value={bullet} onChange={e => {
-                      const b = [...settings.styleBullets]; b[idx] = e.target.value; setSettings(s => ({ ...s, styleBullets: b }));
-                    }} />
-                    <button onClick={() => {
-                      const b = [...settings.styleBullets]; b.splice(idx, 1); setSettings(s => ({ ...s, styleBullets: b }));
-                    }} style={{ background: "none", border: "1px solid var(--border)", borderRadius: 8, color: "#ef4444", cursor: "pointer", padding: "0 12px" }}>
-                      <Trash2 size={16} />
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      className={inputClass}
+                      value={bullet}
+                      onChange={(e) => {
+                        const b = [...settings.styleBullets];
+                        b[idx] = e.target.value;
+                        setSettings((s) => ({ ...s, styleBullets: b }));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const b = [...settings.styleBullets];
+                        b.splice(idx, 1);
+                        setSettings((s) => ({ ...s, styleBullets: b }));
+                      }}
+                      className="p-2.5 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0 transition-colors"
+                      aria-label="Remove bullet"
+                    >
+                      <Trash2 size={15} />
                     </button>
                   </div>
                 ))}
               </div>
-              <button onClick={() => setSettings(s => ({ ...s, styleBullets: [...s.styleBullets, 'New bullet point'] }))} style={{ background: "var(--background)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                + Add Bullet
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((s) => ({
+                    ...s,
+                    styleBullets: [...s.styleBullets, "New bullet point"],
+                  }))
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+              >
+                <Plus size={14} /> Add Bullet
               </button>
             </div>
           </div>
         )}
 
-        {/* PACKAGES TAB */}
+        {/* 5. INVESTMENT PACKAGES TAB */}
         {tab === "packages" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-packages"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 4px" }}>Investment Packages</h3>
-                <p style={{ fontSize: 13, color: "var(--muted)" }}>Configure the pricing packages shown on the Welcome Guide.</p>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Investment Packages
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Configure the portrait collections shown on your Welcome Guide.
+                </p>
               </div>
-              <button 
-                onClick={() => setSettings(s => ({ ...s, packages: [...s.packages, { name: 'New Package', price: 500, description: '...', features: [], featured: false }] }))}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, background: "var(--primary)", color: "white", padding: "8px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 600, fontSize: 13 }}
-              >
-                <Plus size={14} /> Add Package
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/services"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-200 no-underline transition-colors"
+                >
+                  <Package size={12} className="text-teal-700" />
+                  Services Catalog
+                  <ExternalLink size={11} />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings((s) => ({
+                      ...s,
+                      packages: [
+                        ...s.packages,
+                        {
+                          name: "New Package",
+                          price: 500,
+                          description: "Custom portrait session collection.",
+                          features: [],
+                          featured: false,
+                        },
+                      ],
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold border-0 cursor-pointer transition-colors"
+                >
+                  <Plus size={13} /> Add Package
+                </button>
+              </div>
             </div>
-            
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {settings.packages.map((pkg, idx) => (
-                <div key={idx} style={{ background: "var(--background)", border: pkg.featured ? "2px solid var(--primary)" : "1px solid var(--border)", borderRadius: 12, padding: 20, position: 'relative' }}>
-                  <button onClick={() => {
-                    const p = [...settings.packages]; p.splice(idx, 1); setSettings(s => ({ ...s, packages: p }));
-                  }} style={{ position: 'absolute', top: 16, right: 16, background: "none", border: "none", color: "#ef4444", cursor: "pointer", padding: 4 }}>
-                    <Trash2 size={16} />
+                <div
+                  key={idx}
+                  className={`rounded-xl p-4 sm:p-5 relative space-y-3.5 min-w-0 ${
+                    pkg.featured
+                      ? "bg-teal-50/30 border-2 border-teal-600/80"
+                      : "bg-[#f8f9fb] border border-slate-200/90"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = [...settings.packages];
+                      p.splice(idx, 1);
+                      setSettings((s) => ({ ...s, packages: p }));
+                    }}
+                    aria-label={`Delete ${pkg.name}`}
+                    className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer transition-colors"
+                  >
+                    <Trash2 size={15} />
                   </button>
-                  
-                  <div style={{ marginBottom: 12 }}>
-                    <label style={labelCls}>Package Name</label>
-                    <input style={inputCls} value={pkg.name} onChange={e => {
-                      const p = [...settings.packages]; p[idx].name = e.target.value; setSettings(s => ({ ...s, packages: p }));
-                    }} />
-                  </div>
-                  
-                  <div style={{ marginBottom: 12, display: 'flex', gap: 12 }}>
-                    <div style={{ flex: 1 }}>
-                      <label style={labelCls}>Price</label>
-                      <input type="number" style={inputCls} value={pkg.price} onChange={e => {
-                        const p = [...settings.packages]; p[idx].price = parseFloat(e.target.value) || 0; setSettings(s => ({ ...s, packages: p }));
-                      }} />
-                    </div>
-                    <div style={{ flex: 1, display: 'flex', alignItems: 'flex-end', paddingBottom: 10 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-                        <input type="checkbox" checked={pkg.featured} onChange={e => {
-                          const p = [...settings.packages]; p[idx].featured = e.target.checked; setSettings(s => ({ ...s, packages: p }));
-                        }} />
-                        Featured / Popular
-                      </label>
-                    </div>
+
+                  <div className="pr-8">
+                    <label className={labelClass}>Package Name</label>
+                    <input
+                      className={inputClass}
+                      value={pkg.name}
+                      onChange={(e) => {
+                        const p = [...settings.packages];
+                        p[idx] = { ...p[idx], name: e.target.value };
+                        setSettings((s) => ({ ...s, packages: p }));
+                      }}
+                    />
                   </div>
 
-                  <div style={{ marginBottom: 12 }}>
-                    <label style={labelCls}>Description</label>
-                    <textarea style={{ ...inputCls, resize: 'vertical' }} rows={2} value={pkg.description} onChange={e => {
-                      const p = [...settings.packages]; p[idx].description = e.target.value; setSettings(s => ({ ...s, packages: p }));
-                    }} />
+                  <div className="grid grid-cols-2 gap-3 items-end">
+                    <div>
+                      <label className={labelClass}>Price ($)</label>
+                      <input
+                        type="number"
+                        className={inputClass}
+                        value={pkg.price}
+                        onChange={(e) => {
+                          const p = [...settings.packages];
+                          p[idx] = {
+                            ...p[idx],
+                            price: parseFloat(e.target.value) || 0,
+                          };
+                          setSettings((s) => ({ ...s, packages: p }));
+                        }}
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pb-2.5">
+                      <input
+                        type="checkbox"
+                        checked={pkg.featured}
+                        onChange={(e) => {
+                          const p = [...settings.packages];
+                          p[idx] = { ...p[idx], featured: e.target.checked };
+                          setSettings((s) => ({ ...s, packages: p }));
+                        }}
+                      />
+                      Most Popular
+                    </label>
                   </div>
 
                   <div>
-                    <label style={labelCls}>Features (comma separated)</label>
-                    <input 
-                      style={inputCls} 
-                      value={pkg.features.join(', ')} 
-                      onChange={e => {
-                        const p = [...settings.packages]; 
-                        p[idx].features = e.target.value.split(',').map(f => f.trim()).filter(Boolean); 
-                        setSettings(s => ({ ...s, packages: p }));
-                      }} 
+                    <label className={labelClass}>Description</label>
+                    <textarea
+                      className={`${inputClass} resize-y`}
+                      rows={2}
+                      value={pkg.description}
+                      onChange={(e) => {
+                        const p = [...settings.packages];
+                        p[idx] = { ...p[idx], description: e.target.value };
+                        setSettings((s) => ({ ...s, packages: p }));
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={labelClass}>
+                      Features (comma separated)
+                    </label>
+                    <input
+                      className={inputClass}
+                      value={pkg.features.join(", ")}
+                      onChange={(e) => {
+                        const p = [...settings.packages];
+                        p[idx] = {
+                          ...p[idx],
+                          features: e.target.value
+                            .split(",")
+                            .map((f) => f.trim())
+                            .filter(Boolean),
+                        };
+                        setSettings((s) => ({ ...s, packages: p }));
+                      }}
                       placeholder="e.g. 1 Hour, 50 Images, Online Gallery"
                     />
                   </div>
@@ -474,40 +1019,102 @@ export default function PortraitSettingsPage() {
           </div>
         )}
 
-        {/* WHATS NEXT TAB */}
+        {/* 6. WHAT'S NEXT TAB */}
         {tab === "whatsnext" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>What's Next Section</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>Configure the 3-step process shown at the end of the Welcome Guide.</p>
-            </div>
-            
-            <div style={{ display: 'flex', gap: 16 }}>
-              <div style={{ flex: 1 }}>
-                <label style={labelCls}>Section Heading</label>
-                <input style={inputCls} value={settings.whatsNextHeading} onChange={e => setSettings(s => ({ ...s, whatsNextHeading: e.target.value }))} />
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-whatsnext"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  What&apos;s Next Section
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Configure the 3-step booking summary shown at the bottom of
+                  your Portrait Welcome Guide.
+                </p>
               </div>
-              <div style={{ flex: 1 }}>
-                <label style={labelCls}>Section Subheading</label>
-                <input style={inputCls} value={settings.whatsNextSub} onChange={e => setSettings(s => ({ ...s, whatsNextSub: e.target.value }))} />
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((s) => ({
+                    ...s,
+                    whatsNextHeading: PORTRAIT_FUNNEL_DEFAULTS.whatsNextHeading,
+                    whatsNextSub: PORTRAIT_FUNNEL_DEFAULTS.whatsNextSub,
+                    whatsNextSteps:
+                      PORTRAIT_FUNNEL_DEFAULTS.whatsNextSteps.map((step) => ({
+                        ...step,
+                      })),
+                  }))
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 cursor-pointer transition-colors"
+              >
+                <RotateCcw size={12} />
+                Reset to Default
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className={labelClass}>Section Heading</label>
+                <input
+                  className={inputClass}
+                  value={settings.whatsNextHeading}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      whatsNextHeading: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Section Subheading</label>
+                <input
+                  className={inputClass}
+                  value={settings.whatsNextSub}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, whatsNextSub: e.target.value }))
+                  }
+                />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginTop: 16 }}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {settings.whatsNextSteps.map((step, idx) => (
-                <div key={idx} style={{ background: "var(--background)", border: "1px solid var(--border)", borderRadius: 12, padding: 16 }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: "var(--primary)", marginBottom: 12 }}>STEP {idx + 1}</div>
-                  <div style={{ marginBottom: 12 }}>
-                    <label style={labelCls}>Title</label>
-                    <input style={inputCls} value={step.title} onChange={e => {
-                      const ws = [...settings.whatsNextSteps]; ws[idx].title = e.target.value; setSettings(s => ({ ...s, whatsNextSteps: ws }));
-                    }} />
+                <div
+                  key={idx}
+                  className="rounded-xl bg-[#f8f9fb] border border-slate-200/80 p-4 space-y-3 min-w-0"
+                >
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-700">
+                    Step {idx + 1}
                   </div>
                   <div>
-                    <label style={labelCls}>Description</label>
-                    <textarea style={{ ...inputCls, resize: 'vertical' }} rows={3} value={step.description} onChange={e => {
-                      const ws = [...settings.whatsNextSteps]; ws[idx].description = e.target.value; setSettings(s => ({ ...s, whatsNextSteps: ws }));
-                    }} />
+                    <label className={labelClass}>Title</label>
+                    <input
+                      className={inputClass}
+                      value={step.title}
+                      onChange={(e) => {
+                        const ws = [...settings.whatsNextSteps];
+                        ws[idx] = { ...ws[idx], title: e.target.value };
+                        setSettings((s) => ({ ...s, whatsNextSteps: ws }));
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Description</label>
+                    <textarea
+                      className={`${inputClass} resize-y`}
+                      rows={3}
+                      value={step.description}
+                      onChange={(e) => {
+                        const ws = [...settings.whatsNextSteps];
+                        ws[idx] = { ...ws[idx], description: e.target.value };
+                        setSettings((s) => ({ ...s, whatsNextSteps: ws }));
+                      }}
+                    />
                   </div>
                 </div>
               ))}
@@ -515,153 +1122,230 @@ export default function PortraitSettingsPage() {
           </div>
         )}
 
-        {/* PAYMENT TAB */}
+        {/* 7. PAYMENT METHODS TAB */}
         {tab === "payment" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Accepted Payment Methods</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>Select which payment methods you accept for the retainer.</p>
-              
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                {PAYMENT_OPTIONS.map(opt => {
-                  const active = settings.paymentMethods.includes(opt);
-                  return (
-                    <button 
-                      key={opt}
-                      onClick={() => {
-                        const methods = active ? settings.paymentMethods.filter(m => m !== opt) : [...settings.paymentMethods, opt];
-                        setSettings(s => ({ ...s, paymentMethods: methods }));
-                      }}
-                      style={{ 
-                        padding: "8px 16px", borderRadius: "9999px", fontSize: 13, fontWeight: 600, cursor: "pointer", border: "none",
-                        background: active ? "var(--primary)" : "var(--background)", color: active ? "white" : "var(--foreground)",
-                        boxShadow: active ? "0 4px 14px 0 rgba(0,0,0,0.1)" : "inset 0 0 0 1px var(--border)",
-                      }}
-                    >
-                      {opt} {active && '✓'}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "2rem" }}>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Payment Details</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div>
-                  <label style={labelCls}>Payment Instructions (Shown to client)</label>
-                  <textarea style={{ ...inputCls, resize: 'vertical' }} rows={3} value={settings.paymentInstructions} onChange={e => setSettings(s => ({ ...s, paymentInstructions: e.target.value }))} />
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-                  <div>
-                    <label style={labelCls}>Venmo Handle</label>
-                    <input style={inputCls} value={settings.venmoHandle} onChange={e => setSettings(s => ({ ...s, venmoHandle: e.target.value }))} placeholder="@username" />
-                  </div>
-                  <div>
-                    <label style={labelCls}>PayPal.me Link</label>
-                    <input style={inputCls} value={settings.paypalLink} onChange={e => setSettings(s => ({ ...s, paypalLink: e.target.value }))} placeholder="paypal.me/..." />
-                  </div>
-                  <div>
-                    <label style={labelCls}>Zelle Phone/Email</label>
-                    <input style={inputCls} value={settings.zelleContact} onChange={e => setSettings(s => ({ ...s, zelleContact: e.target.value }))} placeholder="email or phone" />
-                  </div>
-                </div>
-              </div>
-            </div>
+          <div role="tabpanel" aria-labelledby="funnel-tab-payment">
+            <PortraitPaymentEditor
+              paymentMethods={settings.paymentMethods}
+              paymentInstructions={settings.paymentInstructions}
+              venmoHandle={settings.venmoHandle}
+              paypalLink={settings.paypalLink}
+              zelleContact={settings.zelleContact}
+              liveFunnelHref={liveInquiryLink}
+              onToggleMethod={(method) => {
+                setSettings((s) => {
+                  const active = s.paymentMethods.includes(method);
+                  const nextMethods = active
+                    ? s.paymentMethods.filter((m) => m !== method)
+                    : [...s.paymentMethods, method];
+                  return { ...s, paymentMethods: nextMethods };
+                });
+              }}
+              onChangeField={(field, value) =>
+                setSettings((s) => ({ ...s, [field]: value }))
+              }
+            />
           </div>
         )}
 
-        {/* FUNNEL STEPS TAB */}
+        {/* 8. FUNNEL STEP TEXT TAB */}
         {tab === "steps" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Booking Funnel Steps</h3>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>These are the headings shown in the actual booking widget (Calendar, Contract, Payment).</p>
-            </div>
-            {settings.steps.map((step, i) => (
-              <div key={i} style={{ padding: "1.5rem", background: "var(--background)", borderRadius: "12px", border: "1px solid var(--border)" }}>
-                <div style={{ fontWeight: 800, fontSize: 14, color: "var(--primary)", marginBottom: 16, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  {["Step 1 — Calendar", "Step 2 — Contract", "Step 3 — Payment"][i]}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 16 }}>
-                  <div>
-                    <label style={labelCls}>Heading</label>
-                    <input style={inputCls} value={step.title} onChange={e => {
-                      const s = [...settings.steps]; s[i].title = e.target.value; setSettings(prev => ({ ...prev, steps: s }));
-                    }} />
-                  </div>
-                  <div>
-                    <label style={labelCls}>Subheading</label>
-                    <input style={inputCls} value={step.subtitle} onChange={e => {
-                       const s = [...settings.steps]; s[i].subtitle = e.target.value; setSettings(prev => ({ ...prev, steps: s }));
-                    }} />
-                  </div>
-                </div>
-              </div>
-            ))}
+          <div role="tabpanel" aria-labelledby="funnel-tab-steps">
+            <PortraitStepTextEditor
+              steps={settings.steps}
+              liveFunnelHref={liveInquiryLink}
+              onUpdateStep={(i, field, val) => {
+                const nextSteps = [...settings.steps];
+                nextSteps[i] = { ...nextSteps[i], [field]: val };
+                setSettings((s) => ({ ...s, steps: nextSteps }));
+              }}
+              onResetStep={(i) => {
+                const nextSteps = [...settings.steps];
+                nextSteps[i] = { ...PORTRAIT_FUNNEL_DEFAULTS.steps[i] };
+                setSettings((s) => ({ ...s, steps: nextSteps }));
+              }}
+              onResetAll={() =>
+                setSettings((s) => ({
+                  ...s,
+                  steps: PORTRAIT_FUNNEL_DEFAULTS.steps.map((st) => ({ ...st })),
+                }))
+              }
+            />
           </div>
         )}
 
-        {/* CONTRACT TAB */}
+        {/* 9. CONTRACT TEMPLATE TAB */}
         {tab === "contract" && (
-          <div>
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Contract Template</h3>
-            <p style={{ fontSize: 14, color: "var(--muted)", marginBottom: 24 }}>Select the contract template to be used in Step 2 of the Portrait Funnel. You can create new templates in the Contract Builder.</p>
-            
-            <div>
-              <label style={labelCls}>Selected Contract Template</label>
-              <select 
-                value={settings.contractTemplateId || ""} 
-                onChange={e => setSettings(s => ({ ...s, contractTemplateId: e.target.value ? parseInt(e.target.value) : null }))}
-                style={{ ...inputCls, cursor: "pointer" }}
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-contract"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Contract Template
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Select the agreement shown in Step 2 of the Portrait Funnel.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/templates?tab=contracts"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-teal-700 hover:bg-teal-50 bg-white border border-teal-200/80 no-underline transition-colors"
+                >
+                  <FileSignature size={12} />
+                  Smart Files (Contracts)
+                  <ExternalLink size={11} />
+                </Link>
+                <a
+                  href={liveInquiryLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-200 no-underline transition-colors"
+                >
+                  Live Portrait Funnel
+                  <ExternalLink size={11} />
+                </a>
+              </div>
+            </div>
+
+            <div className="max-w-xl">
+              <label className={labelClass}>Selected Contract Template</label>
+              <select
+                value={settings.contractTemplateId || ""}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    contractTemplateId: e.target.value
+                      ? parseInt(e.target.value, 10)
+                      : null,
+                  }))
+                }
+                className={`${inputClass} cursor-pointer`}
               >
-                <option value="">-- No Contract Selected (Will use default text) --</option>
-                {cTemplates.map(t => (
-                  <option key={t.Template_ID} value={t.Template_ID}>{t.Name}</option>
+                <option value="">
+                  -- No Contract Selected (Will use default text) --
+                </option>
+                {cTemplates.map((t) => (
+                  <option key={t.Template_ID} value={t.Template_ID}>
+                    {t.Name}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
         )}
 
-        {/* CONFIRMATION TAB */}
+        {/* 10. CONFIRMATION TAB */}
         {tab === "confirm" && (
-          <div>
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 12px" }}>Booking Confirmation Screen</h3>
-            
-            <div style={{ marginBottom: 24, padding: "16px 20px", background: "var(--background)", border: "1px solid var(--border)", borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div
+            role="tabpanel"
+            aria-labelledby="funnel-tab-confirm"
+            className="space-y-5 min-w-0"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
-                <div style={{ fontWeight: 800, fontSize: 14, color: "var(--foreground)" }}>Redirect to Welcome Guide after Submission</div>
-                <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>If unchecked, clients will see the confirmation screen immediately below instead of navigating to the Welcome Guide page.</div>
+                <h2 className="text-base font-bold text-slate-900 m-0">
+                  Booking Confirmation Screen
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 mb-0">
+                  Control post-submission routing and the confirmation copy
+                  clients see once booked.
+                </p>
               </div>
-              <input 
-                type="checkbox" 
-                checked={settings.showWelcomePage !== false} 
-                onChange={e => setSettings(s => ({ ...s, showWelcomePage: e.target.checked }))} 
-                style={{ width: 20, height: 20, cursor: "pointer" }} 
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((s) => ({
+                    ...s,
+                    confirmationTitle:
+                      PORTRAIT_FUNNEL_DEFAULTS.confirmationTitle,
+                    confirmationMessage:
+                      PORTRAIT_FUNNEL_DEFAULTS.confirmationMessage,
+                    showWelcomePage: PORTRAIT_FUNNEL_DEFAULTS.showWelcomePage,
+                  }))
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 cursor-pointer transition-colors"
+              >
+                <RotateCcw size={12} />
+                Reset to Default
+              </button>
             </div>
 
-            <div style={{ marginBottom: 20 }}>
-              <label style={labelCls}>Confirmation Heading</label>
-              <input style={inputCls} value={settings.confirmationTitle} onChange={e => setSettings(s => ({ ...s, confirmationTitle: e.target.value }))} placeholder="e.g. Booking Confirmed!" />
-            </div>
-            <div>
-              <label style={labelCls}>Confirmation Message</label>
-              <textarea
-                value={settings.confirmationMessage}
-                onChange={e => setSettings(s => ({ ...s, confirmationMessage: e.target.value }))}
-                rows={5}
-                placeholder="e.g. Thank you! Your deposit has been received..."
-                style={{ ...inputCls, resize: "vertical" }}
+            <label className="flex items-start justify-between gap-4 rounded-xl bg-[#f8f9fb] border border-slate-200/80 p-4 cursor-pointer">
+              <div>
+                <div className="font-bold text-sm text-slate-900">
+                  Redirect to Welcome Guide after Submission
+                </div>
+                <div className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  If unchecked, clients will see the confirmation screen below
+                  immediately instead of navigating to the Welcome Guide page.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.showWelcomePage !== false}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    showWelcomePage: e.target.checked,
+                  }))
+                }
+                className="w-4 h-4 mt-1 shrink-0 cursor-pointer"
               />
-            </div>
-            <div style={{ marginTop: 24, padding: 20, background: "var(--background)", border: "1px solid var(--border)", borderRadius: 12 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", marginBottom: 12 }}>Preview</div>
-              <div style={{ textAlign: "center", padding: 24 }}>
-                <div style={{ fontSize: 40, marginBottom: 12 }}>✅</div>
-                <h2 style={{ fontSize: 22, fontWeight: 900, color: "var(--foreground)", margin: "0 0 8px" }}>{settings.confirmationTitle || "Booking Confirmed!"}</h2>
-                <p style={{ fontSize: 14, color: "var(--muted)", maxWidth: 400, margin: "0 auto" }}>{settings.confirmationMessage}</p>
+            </label>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 space-y-4 min-w-0">
+                <div>
+                  <label className={labelClass}>Confirmation Heading</label>
+                  <input
+                    className={inputClass}
+                    value={settings.confirmationTitle}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        confirmationTitle: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Booking Confirmed!"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Confirmation Message</label>
+                  <textarea
+                    value={settings.confirmationMessage}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        confirmationMessage: e.target.value,
+                      }))
+                    }
+                    rows={5}
+                    placeholder="e.g. Thank you! Your deposit has been received..."
+                    className={`${inputClass} resize-y leading-relaxed`}
+                  />
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 rounded-xl bg-[#f8f9fb] border border-slate-200/80 p-4 min-w-0">
+                <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">
+                  <Eye size={12} />
+                  <span>Confirmation Preview</span>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200/70 p-6 text-center">
+                  <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+                    <CheckCircle size={26} />
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900 m-0 mb-2 break-words">
+                    {settings.confirmationTitle || "Booking Confirmed!"}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed m-0 break-words">
+                    {settings.confirmationMessage}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -670,14 +1354,15 @@ export default function PortraitSettingsPage() {
 
       {/* Toast */}
       {toast && (
-        <div className="animate-fade-in" style={{
-          position: "fixed", bottom: 24, right: 24,
-          background: toast.type === "success" ? "#10b981" : "#ef4444",
-          color: "#fff", padding: "16px 24px", borderRadius: 8,
-          boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)",
-          display: "flex", alignItems: "center", gap: 12, zIndex: 1000, fontWeight: 700,
-        }}>
-          {toast.type === "success" ? "✓" : "✕"} {toast.msg}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`animate-fade-in fixed bottom-6 right-6 z-50 px-5 py-3.5 rounded-xl shadow-lg flex items-center gap-2.5 text-sm font-bold text-white ${
+            toast.type === "success" ? "bg-emerald-600" : "bg-red-600"
+          }`}
+        >
+          <span>{toast.type === "success" ? "✓" : "✕"}</span>
+          <span>{toast.msg}</span>
         </div>
       )}
     </div>

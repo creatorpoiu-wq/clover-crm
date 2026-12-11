@@ -4,13 +4,8 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ChevronLeft,
-  Plus,
   Image as ImageIcon,
-  Video,
-  Settings,
-  ExternalLink,
   Trash2,
-  GripVertical,
   Check,
   Eye,
   EyeOff,
@@ -18,18 +13,20 @@ import {
   Copy,
   UploadCloud,
   Star,
-  Pencil,
-  CheckSquare,
-  Square,
-  FolderInput,
   X,
   Download,
-  ArrowUp,
-  ArrowDown,
-  Lock,
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import {
+  formatGalleryAlbumTitle,
+  formatMediaCount,
+} from "@/lib/gallery-display-utils";
+import GalleryWorkspaceHeader from "@/components/galleries/GalleryWorkspaceHeader";
+import GalleryAlbumSidebar from "@/components/galleries/GalleryAlbumSidebar";
+import GalleryMediaGrid, {
+  type ProofingItemSummary,
+} from "@/components/galleries/GalleryMediaGrid";
 
 interface UploadItem {
   id: string;
@@ -60,10 +57,13 @@ export default function GalleryManager() {
   const [selectedClientEmail, setSelectedClientEmail] = useState<string | null>(null);
   const [copiedNames, setCopiedNames] = useState(false);
 
-  // Album rename & drag-reorder
+  // Album rename & reorder feedback
   const [renamingAlbumId, setRenamingAlbumId] = useState<number | null>(null);
   const [renameAlbumText, setRenameAlbumText] = useState("");
-  const [draggingAlbumId, setDraggingAlbumId] = useState<number | null>(null);
+  const [orderSavedPulse, setOrderSavedPulse] = useState(false);
+
+  // Studio starred picks (persisted per gallery in localStorage)
+  const [starredMediaIds, setStarredMediaIds] = useState<number[]>([]);
 
   // Bulk selection state
   const [selectedMediaIds, setSelectedMediaIds] = useState<number[]>([]);
@@ -102,6 +102,18 @@ export default function GalleryManager() {
 
   useEffect(() => {
     fetchGallery();
+    fetchProofingFavorites();
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(`gallery_studio_stars_${galleryId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setStarredMediaIds(parsed.filter(Number.isFinite));
+        }
+      } catch {
+        // Ignore invalid local storage
+      }
+    }
   }, [galleryId]);
 
   useEffect(() => {
@@ -271,7 +283,7 @@ export default function GalleryManager() {
   const persistAlbumOrder = async (nextAlbums: any[]) => {
     setAlbums(nextAlbums);
     try {
-      await fetch(`/api/gallery-albums`, {
+      const res = await fetch(`/api/gallery-albums`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -279,8 +291,15 @@ export default function GalleryManager() {
           orderedIds: nextAlbums.map((a) => a.Album_ID),
         }),
       });
+      const data = await res.json();
+      if (data.success) {
+        setOrderSavedPulse(true);
+        setTimeout(() => setOrderSavedPulse(false), 2200);
+        showToast("Album order saved");
+      }
     } catch (err) {
       console.error(err);
+      showToast("Failed to save album order");
     }
   };
 
@@ -293,15 +312,14 @@ export default function GalleryManager() {
     persistAlbumOrder(next);
   };
 
-  const handleDropAlbum = (targetAlbumId: number) => {
-    if (!draggingAlbumId || draggingAlbumId === targetAlbumId) return;
-    const fromIdx = albums.findIndex((a) => a.Album_ID === draggingAlbumId);
-    const toIdx = albums.findIndex((a) => a.Album_ID === targetAlbumId);
+  const handleReorderByDrop = (fromAlbumId: number, toAlbumId: number) => {
+    if (!fromAlbumId || fromAlbumId === toAlbumId) return;
+    const fromIdx = albums.findIndex((a) => a.Album_ID === fromAlbumId);
+    const toIdx = albums.findIndex((a) => a.Album_ID === toAlbumId);
     if (fromIdx === -1 || toIdx === -1) return;
     const next = [...albums];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
-    setDraggingAlbumId(null);
     persistAlbumOrder(next);
   };
 
@@ -567,6 +585,47 @@ export default function GalleryManager() {
     );
   };
 
+  const handleToggleStarMedia = (mediaId: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setStarredMediaIds((prev) => {
+      const exists = prev.includes(mediaId);
+      const next = exists ? prev.filter((id) => id !== mediaId) : [...prev, mediaId];
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`gallery_studio_stars_${galleryId}`, JSON.stringify(next));
+      }
+      return next;
+    });
+  };
+
+  const handleMoveSingleMedia = async (mediaId: number, targetAlbumId: number) => {
+    if (!gallery?.Gallery_ID) return;
+    try {
+      const res = await fetch("/api/gallery-media", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          galleryId: gallery.Gallery_ID,
+          mediaIds: [mediaId],
+          albumId: targetAlbumId,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setMedia((prev) =>
+          prev.map((m) => (m.Media_ID === mediaId ? { ...m, Album_ID: targetAlbumId } : m))
+        );
+        const rawName = albums.find((a) => a.Album_ID === targetAlbumId)?.Name;
+        const destName = rawName ? formatGalleryAlbumTitle(rawName) : "album";
+        showToast(`Moved to ${destName}`);
+      } else {
+        showToast(data.error || "Failed to move item");
+      }
+    } catch (err) {
+      console.error(err);
+      showToast("Failed to move item");
+    }
+  };
+
   const handleBulkDelete = async () => {
     if (selectedMediaIds.length === 0) return;
     setIsBulkWorking(true);
@@ -609,8 +668,11 @@ export default function GalleryManager() {
             selectedMediaIds.includes(m.Media_ID) ? { ...m, Album_ID: targetAlbumId } : m
           )
         );
-        const destName = albums.find((a) => a.Album_ID === targetAlbumId)?.Name || "album";
-        showToast(`Moved ${selectedMediaIds.length} item${selectedMediaIds.length !== 1 ? "s" : ""} to ${destName}`);
+        const rawDestName = albums.find((a) => a.Album_ID === targetAlbumId)?.Name;
+        const destName = rawDestName ? formatGalleryAlbumTitle(rawDestName) : "album";
+        showToast(
+          `Moved ${formatMediaCount(selectedMediaIds.length, "item", "items")} to ${destName}`
+        );
         setSelectedMediaIds([]);
         setBulkMoveTarget("");
       }
@@ -702,6 +764,30 @@ export default function GalleryManager() {
     return media.filter((m) => m.Album_ID === selectedAlbumId);
   }, [media, selectedAlbumId]);
 
+  const { proofingByMediaId, totalProofingSelections, proofingClientCount } = useMemo(() => {
+    const map = new Map<number, ProofingItemSummary>();
+    let total = 0;
+    const clients = Object.keys(proofingFavorites);
+    clients.forEach((email) => {
+      const list = proofingFavorites[email] || [];
+      total += list.length;
+      list.forEach((fav: any) => {
+        const existing = map.get(fav.mediaId);
+        if (existing) {
+          existing.count += 1;
+          if (!existing.clients.includes(email)) existing.clients.push(email);
+        } else {
+          map.set(fav.mediaId, { count: 1, clients: [email] });
+        }
+      });
+    });
+    return {
+      proofingByMediaId: map,
+      totalProofingSelections: total,
+      proofingClientCount: clients.length,
+    };
+  }, [proofingFavorites]);
+
   const overallUploadProgress = useMemo(() => {
     if (uploadQueue.length === 0) return 0;
     const total = uploadQueue.reduce((acc, item) => acc + item.progress, 0);
@@ -739,551 +825,95 @@ export default function GalleryManager() {
   }
 
   const supportsAllowDownload = Object.prototype.hasOwnProperty.call(gallery, "Allow_Download");
-  const allCurrentSelected =
-    currentAlbumMedia.length > 0 &&
-    currentAlbumMedia.every((m) => selectedMediaIds.includes(m.Media_ID));
+  const liveUrl = `${getBaseUrl()}/gallery/${gallery.Slug}`;
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)] flex flex-col bg-[#f8f9fb]">
+    <div className="min-h-[calc(100dvh-4rem)] flex flex-col bg-[#f8f9fb] overflow-x-clip">
       {/* Top Workspace Header */}
-      <div className="bg-white border-b border-slate-200/80 sticky top-0 z-20 px-4 sm:px-6 py-3">
-        <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/dashboard/galleries"
-              className="w-8 h-8 rounded-lg border border-slate-200 inline-flex items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0 transition-colors"
-              title="Back to Galleries"
-            >
-              <ChevronLeft size={17} />
-            </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                  {gallery.Title}
-                </h1>
-                {gallery.Password && (
-                  <span
-                    title="Password protected"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold shrink-0"
-                  >
-                    <Lock size={11} /> Locked
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 truncate">
-                {media.length} item{media.length !== 1 ? "s" : ""} across {albums.length} album
-                {albums.length !== 1 ? "s" : ""}
-                {gallery.Client_Name ? ` • ${gallery.Client_Name}` : ""}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Primary Workspace Tabs */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("media")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  activeTab === "media"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <ImageIcon size={14} /> Media
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("settings")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  activeTab === "settings"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Settings size={14} /> Settings
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("proofing")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  activeTab === "proofing"
-                    ? "bg-white text-rose-700 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Heart size={14} /> Proofing
-              </button>
-            </div>
-
-            <div className="h-5 w-px bg-slate-200 hidden sm:block" />
-
-            <button
-              type="button"
-              onClick={() => handleUpdateGallery({ Is_Published: !gallery.Is_Published })}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                gallery.Is_Published
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
-                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              {gallery.Is_Published ? (
-                <>
-                  <Check size={14} /> Published
-                </>
-              ) : (
-                <>
-                  <EyeOff size={14} /> Draft
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(`${getBaseUrl()}/gallery/${gallery.Slug}`);
-                showToast("Client gallery link copied");
-              }}
-              className="btn-outline px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
-            >
-              <Copy size={13} /> Copy Link
-            </button>
-
-            <Link
-              href={`${getBaseUrl()}/gallery/${gallery.Slug}`}
-              target="_blank"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-teal-700 text-white text-xs font-semibold transition-colors"
-            >
-              View Live <ExternalLink size={13} />
-            </Link>
-          </div>
-        </div>
-      </div>
+      <GalleryWorkspaceHeader
+        gallery={gallery}
+        mediaCount={media.length}
+        albumCount={albums.length}
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        totalProofingSelections={totalProofingSelections}
+        proofingClientCount={proofingClientCount}
+        liveUrl={liveUrl}
+        onTogglePublish={() => handleUpdateGallery({ Is_Published: !gallery.Is_Published })}
+        onCopyLink={() => {
+          navigator.clipboard.writeText(liveUrl);
+          showToast("Client gallery link copied");
+        }}
+      />
 
       {/* Main Content */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5">
         {activeTab === "media" && (
           <div className="flex flex-col lg:flex-row gap-5 items-start">
-            {/* Mobile Horizontal Album Strip */}
-            <div className="lg:hidden w-full flex items-center gap-2">
-              <div className="tabs-scroll border-b-0 flex-1 gap-1.5 py-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAlbumId("all");
-                    setSelectedMediaIds([]);
-                  }}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer ${
-                    selectedAlbumId === "all"
-                      ? "bg-teal-700 text-white border-teal-700"
-                      : "bg-white text-slate-600 border-slate-200"
-                  }`}
-                >
-                  All ({media.length})
-                </button>
-                {albums.map((album) => {
-                  const count = media.filter((m) => m.Album_ID === album.Album_ID).length;
-                  return (
-                    <button
-                      key={album.Album_ID}
-                      type="button"
-                      onClick={() => {
-                        setSelectedAlbumId(album.Album_ID);
-                        setSelectedMediaIds([]);
-                      }}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer ${
-                        selectedAlbumId === album.Album_ID
-                          ? "bg-teal-700 text-white border-teal-700"
-                          : "bg-white text-slate-600 border-slate-200"
-                      }`}
-                    >
-                      {album.Name} ({count})
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddAlbumOpen(true)}
-                className="w-8 h-8 rounded-full bg-white border border-slate-200 inline-flex items-center justify-center text-teal-700 shrink-0 cursor-pointer"
-                title="Add Album"
-              >
-                <Plus size={15} />
-              </button>
-            </div>
-
-            {/* Desktop Left Albums Panel */}
-            <aside className="hidden lg:block w-64 shrink-0 crm-card p-3 sticky top-20">
-              <div className="flex items-center justify-between px-2 py-1.5 mb-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                  Albums
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsAddAlbumOpen(true)}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-800 cursor-pointer"
-                >
-                  <Plus size={14} /> Add
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedAlbumId("all");
-                  setSelectedMediaIds([]);
-                }}
-                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-sm mb-1 transition-colors cursor-pointer ${
-                  selectedAlbumId === "all"
-                    ? "bg-teal-50 text-teal-800 font-bold"
-                    : "text-slate-600 hover:bg-slate-50 font-medium"
-                }`}
-              >
-                <span className="truncate">All Media</span>
-                <span className="text-xs opacity-70 tabular-nums">{media.length}</span>
-              </button>
-
-              <div className="space-y-1 mt-1">
-                {albums.map((album, idx) => {
-                  const count = media.filter((m) => m.Album_ID === album.Album_ID).length;
-                  const isActive = selectedAlbumId === album.Album_ID;
-                  const isRenaming = renamingAlbumId === album.Album_ID;
-
-                  return (
-                    <div
-                      key={album.Album_ID}
-                      draggable={!isRenaming}
-                      onDragStart={() => setDraggingAlbumId(album.Album_ID)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => handleDropAlbum(album.Album_ID)}
-                      onClick={() => {
-                        if (!isRenaming) {
-                          setSelectedAlbumId(album.Album_ID);
-                          setSelectedMediaIds([]);
-                        }
-                      }}
-                      className={`group flex items-center justify-between gap-1.5 px-2 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-teal-50 text-teal-800 font-bold"
-                          : "text-slate-600 hover:bg-slate-50 font-medium"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                        <GripVertical
-                          size={14}
-                          className="text-slate-300 group-hover:text-slate-400 shrink-0 cursor-grab"
-                        />
-                        {isRenaming ? (
-                          <input
-                            autoFocus
-                            value={renameAlbumText}
-                            onChange={(e) => setRenameAlbumText(e.target.value)}
-                            onBlur={() => handleRenameAlbum(album.Album_ID)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleRenameAlbum(album.Album_ID);
-                              if (e.key === "Escape") setRenamingAlbumId(null);
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-full px-1.5 py-0.5 text-xs bg-white border border-teal-500 rounded outline-none text-slate-900"
-                          />
-                        ) : (
-                          <span className="truncate">{album.Name}</span>
-                        )}
-                      </div>
-
-                      {!isRenaming && (
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <span className="text-xs opacity-60 tabular-nums mr-1">{count}</span>
-                          <button
-                            type="button"
-                            title="Move up"
-                            disabled={idx === 0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveAlbum(idx, -1);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/80 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
-                          >
-                            <ArrowUp size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            title="Move down"
-                            disabled={idx === albums.length - 1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveAlbum(idx, 1);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/80 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
-                          >
-                            <ArrowDown size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            title="Rename album"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRenamingAlbumId(album.Album_ID);
-                              setRenameAlbumText(album.Name);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/80 text-slate-400 hover:text-slate-700 cursor-pointer"
-                          >
-                            <Pencil size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete album"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmDeleteAlbum(album);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-50 text-slate-400 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {albums.length === 0 && (
-                <p className="text-xs text-slate-400 text-center py-4">No albums yet.</p>
-              )}
-              <p className="text-[11px] text-slate-400 px-2 pt-3 mt-3 border-t border-slate-100">
-                Tip: Drag albums to reorder how they appear in the client gallery.
-              </p>
-            </aside>
-
-            {/* Right Media Grid Canvas */}
-            <div
-              className={`flex-1 min-w-0 w-full transition-all rounded-2xl ${
-                isDraggingFiles ? "ring-2 ring-teal-600 ring-offset-2 bg-teal-50/40" : ""
-              }`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDraggingFiles(true);
+            <GalleryAlbumSidebar
+              albums={albums}
+              media={media}
+              selectedAlbumId={selectedAlbumId}
+              onSelectAlbum={(albumId) => {
+                setSelectedAlbumId(albumId);
+                setSelectedMediaIds([]);
               }}
-              onDragLeave={() => setIsDraggingFiles(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDraggingFiles(false);
-                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                  handleUploadFiles(e.dataTransfer.files);
+              renamingAlbumId={renamingAlbumId}
+              renameAlbumText={renameAlbumText}
+              onStartRename={(album) => {
+                setRenamingAlbumId(album.Album_ID);
+                setRenameAlbumText(album.Name);
+              }}
+              onChangeRenameText={setRenameAlbumText}
+              onCommitRename={handleRenameAlbum}
+              onCancelRename={() => setRenamingAlbumId(null)}
+              onMoveAlbum={moveAlbum}
+              onReorderByDrop={handleReorderByDrop}
+              onRequestDeleteAlbum={(album) => setConfirmDeleteAlbum(album)}
+              onOpenAddAlbum={() => setIsAddAlbumOpen(true)}
+              orderSavedPulse={orderSavedPulse}
+            />
+
+            <GalleryMediaGrid
+              albums={albums}
+              selectedAlbumId={selectedAlbumId}
+              currentAlbumMedia={currentAlbumMedia}
+              coverImage={gallery.Cover_Image}
+              selectedMediaIds={selectedMediaIds}
+              starredMediaIds={starredMediaIds}
+              proofingByMediaId={proofingByMediaId}
+              bulkMoveTarget={bulkMoveTarget}
+              isBulkWorking={isBulkWorking}
+              isDraggingFiles={isDraggingFiles}
+              onDragFilesStateChange={setIsDraggingFiles}
+              onDropFiles={handleUploadFiles}
+              onToggleSelectMedia={toggleSelectMedia}
+              onToggleSelectAllVisible={(visibleIds) => {
+                const allSelected =
+                  visibleIds.length > 0 &&
+                  visibleIds.every((id) => selectedMediaIds.includes(id));
+                if (allSelected) {
+                  setSelectedMediaIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+                } else {
+                  setSelectedMediaIds(Array.from(new Set([...selectedMediaIds, ...visibleIds])));
                 }
               }}
-            >
-              {/* Album Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
-                    {selectedAlbumId === "all"
-                      ? "All Media"
-                      : albums.find((a) => a.Album_ID === selectedAlbumId)?.Name || "Album"}
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-xs font-bold tabular-nums">
-                    {currentAlbumMedia.length}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {currentAlbumMedia.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (allCurrentSelected) setSelectedMediaIds([]);
-                        else setSelectedMediaIds(currentAlbumMedia.map((m) => m.Media_ID));
-                      }}
-                      className="btn-outline px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
-                    >
-                      {allCurrentSelected ? <CheckSquare size={14} /> : <Square size={14} />}
-                      {allCurrentSelected ? "Deselect All" : "Select All"}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadTab("upload");
-                      setIsAddMediaOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                  >
-                    <UploadCloud size={15} /> Upload / Add Media
-                  </button>
-                </div>
-              </div>
-
-              {/* Bulk Selection Bar */}
-              {selectedMediaIds.length > 0 && (
-                <div className="crm-card p-3 mb-4 bg-slate-900 text-white border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-xs font-bold">
-                    <span className="px-2.5 py-1 rounded-full bg-teal-600 text-white tabular-nums">
-                      {selectedMediaIds.length} selected
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMediaIds([])}
-                      className="text-slate-300 hover:text-white underline cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {albums.length > 0 && (
-                      <div className="flex items-center gap-1.5">
-                        <FolderInput size={14} className="text-slate-400" />
-                        <select
-                          value={bulkMoveTarget}
-                          disabled={isBulkWorking}
-                          onChange={(e) => {
-                            setBulkMoveTarget(e.target.value);
-                            handleBulkMove(e.target.value);
-                          }}
-                          className="bg-slate-800 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1.5 outline-none"
-                        >
-                          <option value="">Move to album...</option>
-                          {albums.map((a) => (
-                            <option key={a.Album_ID} value={a.Album_ID}>
-                              {a.Name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isBulkWorking}
-                      onClick={handleBulkDelete}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 size={13} /> Delete ({selectedMediaIds.length})
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Empty State / Dropzone */}
-              {currentAlbumMedia.length === 0 ? (
-                <div
-                  onClick={() => {
-                    setUploadTab("upload");
-                    setIsAddMediaOpen(true);
-                  }}
-                  className="crm-card border-2 border-dashed border-slate-300 hover:border-teal-600 p-10 sm:p-16 text-center cursor-pointer transition-colors"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto mb-4">
-                    <UploadCloud size={28} />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-1">
-                    Drop photos or videos here to upload
-                  </h3>
-                  <p className="text-sm text-slate-500 max-w-md mx-auto mb-5">
-                    Upload multiple files in parallel directly to R2, or add external links from Google Drive, YouTube, or Vimeo.
-                  </p>
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">
-                    <Plus size={14} /> Select Files or Paste URL
-                  </span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3">
-                  {currentAlbumMedia.map((item) => {
-                    const isSelected = selectedMediaIds.includes(item.Media_ID);
-                    const isCover = gallery.Cover_Image && gallery.Cover_Image === item.Url;
-
-                    return (
-                      <div
-                        key={item.Media_ID}
-                        onClick={() => openEditMedia(item)}
-                        className={`group relative rounded-xl overflow-hidden bg-slate-200 cursor-pointer border-2 transition-all ${
-                          item.Media_Type === "video" ? "aspect-video" : "aspect-square"
-                        } ${
-                          isSelected
-                            ? "border-teal-600 ring-2 ring-teal-500/30"
-                            : "border-transparent hover:border-slate-300"
-                        }`}
-                      >
-                        <img
-                          src={item.Thumbnail_Url || item.Url}
-                          alt={item.File_Name || ""}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-
-                        {item.Media_Type === "video" && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/20 pointer-events-none">
-                            <div className="w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center">
-                              <Video size={18} />
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Select Checkbox */}
-                        <button
-                          type="button"
-                          aria-label={isSelected ? "Deselect item" : "Select item"}
-                          onClick={(e) => toggleSelectMedia(item.Media_ID, e)}
-                          className={`absolute top-2 left-2 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-teal-600 text-white opacity-100"
-                              : "bg-black/45 text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/70"
-                          }`}
-                        >
-                          {isSelected ? <Check size={14} /> : <Square size={14} />}
-                        </button>
-
-                        {/* Cover Badge */}
-                        {isCover && (
-                          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
-                            Cover
-                          </span>
-                        )}
-
-                        {/* Quick Hover Actions */}
-                        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                          {item.Media_Type === "photo" && !isCover && (
-                            <button
-                              type="button"
-                              title="Set as gallery cover"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleUpdateGallery({ Cover_Image: item.Url });
-                              }}
-                              className="w-7 h-7 rounded-lg bg-black/55 hover:bg-amber-400 hover:text-slate-950 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
-                            >
-                              <Star size={13} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            title="Delete media"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteSingleMedia(item.Media_ID);
-                            }}
-                            className="w-7 h-7 rounded-lg bg-black/55 hover:bg-red-600 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-
-                        {/* Filename / Caption Footer */}
-                        {(item.Caption || item.File_Name) && (
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2.5 pt-6 pb-1.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                            <p className="text-[11px] font-medium text-white truncate">
-                              {item.Caption || item.File_Name}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+              onClearSelection={() => setSelectedMediaIds([])}
+              onBulkMove={(target) => {
+                setBulkMoveTarget(target);
+                handleBulkMove(target);
+              }}
+              onBulkDelete={handleBulkDelete}
+              onMoveSingleMedia={handleMoveSingleMedia}
+              onToggleStarMedia={handleToggleStarMedia}
+              onSetCoverImage={(url) => handleUpdateGallery({ Cover_Image: url })}
+              onDeleteSingleMedia={handleDeleteSingleMedia}
+              onOpenEditMedia={openEditMedia}
+              onOpenUploadModal={() => {
+                setUploadTab("upload");
+                setIsAddMediaOpen(true);
+              }}
+            />
           </div>
         )}
 
@@ -1623,8 +1253,11 @@ export default function GalleryManager() {
                             {selectedClientEmail}
                           </h3>
                           <p className="text-xs text-slate-500">
-                            {proofingFavorites[selectedClientEmail].length} selected item
-                            {proofingFavorites[selectedClientEmail].length !== 1 ? "s" : ""}
+                            {formatMediaCount(
+                              proofingFavorites[selectedClientEmail].length,
+                              "selected item",
+                              "selected items"
+                            )}
                           </p>
                         </div>
 
@@ -1770,8 +1403,12 @@ export default function GalleryManager() {
                   Target album:{" "}
                   <strong className="text-slate-800">
                     {selectedAlbumId !== "all"
-                      ? albums.find((a) => a.Album_ID === selectedAlbumId)?.Name
-                      : albums[0]?.Name || "Unassigned"}
+                      ? formatGalleryAlbumTitle(
+                          albums.find((a) => a.Album_ID === selectedAlbumId)?.Name
+                        )
+                      : albums[0]?.Name
+                        ? formatGalleryAlbumTitle(albums[0].Name)
+                        : "Unassigned"}
                   </strong>
                 </p>
               </div>
@@ -2042,7 +1679,7 @@ export default function GalleryManager() {
                   <option value="">Unassigned</option>
                   {albums.map((a) => (
                     <option key={a.Album_ID} value={a.Album_ID}>
-                      {a.Name}
+                      {formatGalleryAlbumTitle(a.Name)}
                     </option>
                   ))}
                 </select>
@@ -2092,7 +1729,7 @@ export default function GalleryManager() {
           >
             <h3 className="text-base font-extrabold text-slate-900 mb-2">Delete Album?</h3>
             <p className="text-sm text-slate-600 mb-5">
-              Deleting <strong>{confirmDeleteAlbum.Name}</strong> will remove the album and its media items.
+              Deleting <strong>{formatGalleryAlbumTitle(confirmDeleteAlbum.Name)}</strong> will remove the album and its media items.
             </p>
             <div className="flex justify-end gap-2">
               <button

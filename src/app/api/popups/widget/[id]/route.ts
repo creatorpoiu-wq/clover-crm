@@ -61,6 +61,13 @@ export async function GET(
     const safeDescHtml = escapeHtml(popup.description || '');
     const safeButtonTextHtml = escapeHtml(popup.button_text || 'Subscribe');
     const safeButtonTextJs = JSON.stringify(popup.button_text || 'Subscribe');
+    const freqParam = String(
+      req.nextUrl.searchParams.get('freq') || (popup as any).display_frequency || 'session'
+    );
+    const daysParam = Math.max(
+      1,
+      Number(req.nextUrl.searchParams.get('days') || (popup as any).dismiss_days || 7) || 7
+    );
 
     // Construct the Javascript widget
     // Note: We use vanilla JS to ensure it works on any platform (Wordpress, Shopify, static HTML, etc)
@@ -254,8 +261,13 @@ export async function GET(
 
   const closePopup = () => {
     overlay.classList.remove('crm-show');
-    // Save to sessionStorage so we don't annoy them on every page load
-    sessionStorage.setItem('crm_popup_closed_${popup.id}', 'true');
+    if (${JSON.stringify(freqParam)} === 'days') {
+      try {
+        localStorage.setItem('crm_popup_closed_until_${popup.id}', String(Date.now() + ${daysParam} * 86400000));
+      } catch (e) {}
+    } else if (${JSON.stringify(freqParam)} === 'session') {
+      sessionStorage.setItem('crm_popup_closed_${popup.id}', 'true');
+    }
   };
 
   closeBtn.addEventListener('click', closePopup);
@@ -290,6 +302,7 @@ export async function GET(
         formDiv.style.display = 'none';
         successDiv.style.display = 'flex';
         sessionStorage.setItem('crm_popup_submitted_${popup.id}', 'true');
+        try { localStorage.setItem('crm_popup_submitted_${popup.id}', 'true'); } catch (e) {}
         setTimeout(closePopup, 3000);
       } else {
         alert('An error occurred. Please try again.');
@@ -303,8 +316,25 @@ export async function GET(
     }
   });
 
-  // Show logic
-  if (!sessionStorage.getItem('crm_popup_closed_${popup.id}') && !sessionStorage.getItem('crm_popup_submitted_${popup.id}')) {
+  // Show logic respecting configured display frequency
+  const isSubmitted =
+    sessionStorage.getItem('crm_popup_submitted_${popup.id}') ||
+    (function() { try { return localStorage.getItem('crm_popup_submitted_${popup.id}'); } catch (e) { return null; } })();
+  const isClosed =
+    ${JSON.stringify(freqParam)} === 'always'
+      ? false
+      : ${JSON.stringify(freqParam)} === 'days'
+        ? (function() {
+            try {
+              const until = Number(localStorage.getItem('crm_popup_closed_until_${popup.id}') || '0');
+              return until > Date.now();
+            } catch (e) {
+              return false;
+            }
+          })()
+        : Boolean(sessionStorage.getItem('crm_popup_closed_${popup.id}'));
+
+  if (!isSubmitted && !isClosed) {
     setTimeout(() => {
       overlay.classList.add('crm-show');
     }, ${popup.delay_seconds || 0} * 1000);

@@ -1,12 +1,35 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { FileText, DollarSign, Plus, Edit2, Trash2, Check, X, Printer, Search, PieChart, Send } from "lucide-react";
+import Link from "next/link";
+import {
+  FileText,
+  DollarSign,
+  Plus,
+  Edit2,
+  Trash2,
+  Check,
+  X,
+  Printer,
+  Search,
+  PieChart,
+  Send,
+  ShoppingBag,
+  FolderKanban,
+  ArrowUpRight,
+} from "lucide-react";
 import ContractBuilder from "@/components/ContractBuilder";
 import InvoiceBuilder from "@/components/InvoiceBuilder";
 import { formatDate } from "@/lib/formatDate";
-import { DatePicker } from "@/components/ui/DatePicker";
+import {
+  computeFinanceSummary,
+  formatCurrency,
+  type FinanceExpense,
+  type FinanceInvoice,
+} from "@/lib/finance-utils";
+import FinanceKpiStrip from "@/components/finance/FinanceKpiStrip";
+import ExpensesSection from "@/components/finance/ExpensesSection";
 
 interface InquiryOption {
   Inquiry_ID: number;
@@ -58,9 +81,9 @@ export default function FinancePage() {
   const [loadingInvoices, setLoadingInvoices] = useState(false);
 
   // Expense State
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
   const [loadingExpenses, setLoadingExpenses] = useState(false);
-  const [expenseForm, setExpenseForm] = useState({ category: "Software", amount: "", date: new Date().toISOString().split('T')[0], description: "" });
+  const [expenseForm, setExpenseForm] = useState({ category: "Gear & Equipment", amount: "", date: new Date().toISOString().split('T')[0], description: "" });
   const [showExpenseForm, setShowExpenseForm] = useState(false);
 
   // Contract State
@@ -209,7 +232,7 @@ export default function FinancePage() {
       });
       if (res.ok) {
         setShowExpenseForm(false);
-        setExpenseForm({ category: "Software", amount: "", date: new Date().toISOString().split('T')[0], description: "" });
+        setExpenseForm({ category: "Gear & Equipment", amount: "", date: new Date().toISOString().split('T')[0], description: "" });
         fetchExpenses();
       } else {
         const errorData = await res.json();
@@ -279,10 +302,46 @@ export default function FinancePage() {
     }
   };
 
-  const formatCurrency = (val: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
+  const openExpenseForm = (presetCategory?: string) => {
+    setActiveTab("overview");
+    if (presetCategory) {
+      setExpenseForm((prev) => ({ ...prev, category: presetCategory }));
+    }
+    setShowExpenseForm(true);
+  };
+
+  const financeMetrics = useMemo(
+    () => computeFinanceSummary(invoices as FinanceInvoice[], expenses),
+    [invoices, expenses]
+  );
+
+  const contractDocs = useMemo(
+    () => contracts.filter((c) => (c.Type || "Contract") === "Contract"),
+    [contracts]
+  );
+  const proposalDocs = useMemo(
+    () => contracts.filter((c) => (c.Type || "Contract") === "Proposal"),
+    [contracts]
+  );
+  const contractDrafts = useMemo(
+    () => builderDrafts.filter((d) => (d.Type || "Contract") === "Contract"),
+    [builderDrafts]
+  );
+  const proposalDrafts = useMemo(
+    () => builderDrafts.filter((d) => (d.Type || "Contract") === "Proposal"),
+    [builderDrafts]
+  );
+
+  const totalInvoicesBadge = invoices.length + invoiceBuilderDrafts.length;
+  const totalProposalsBadge = proposalDocs.length + proposalDrafts.length;
+  const totalContractsBadge = contractDocs.length + contractDrafts.length;
+
+  const activeDocDrafts = activeTab === "contracts" ? contractDrafts : proposalDrafts;
+  const activeDocs = activeTab === "contracts" ? contractDocs : proposalDocs;
+  const signedActiveDocsCount = activeDocs.filter((c) => c.Status === "Signed").length;
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-in overflow-x-clip">
       {/* ── New Contract Modal (Portal) ── */}
       {showNewContractModal && typeof window !== 'undefined' && createPortal(
         <div style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5vh 16px' }}
@@ -382,8 +441,43 @@ export default function FinancePage() {
         document.body
       )}
       
-      <h1 className="page-title">Finance & Legal</h1>
-      <p className="page-subtitle">Manage client invoices, payments, and digital contracts.</p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+        <div>
+          <h1 className="page-title !mb-1">Finance &amp; Legal</h1>
+          <p className="page-subtitle !mb-0">
+            Track studio revenue, expenses, client invoices, proposals, and digital contracts.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/pipeline"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <FolderKanban size={14} /> Projects
+          </Link>
+          <Link
+            href="/dashboard/store"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <ShoppingBag size={14} /> Print Store
+          </Link>
+          <button
+            type="button"
+            onClick={() => openExpenseForm()}
+            className="btn btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+          >
+            <Plus size={15} /> Log Expense
+          </button>
+        </div>
+      </div>
+
+      {/* Top KPI Summary Strip */}
+      <FinanceKpiStrip
+        metrics={financeMetrics}
+        onJumpToInvoices={() => setActiveTab("invoices")}
+        onQuickLogExpense={() => openExpenseForm()}
+      />
 
       {viewContract && (
         <div className="mobile-overlay open" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', zIndex: 100 }}>
@@ -454,12 +548,36 @@ export default function FinancePage() {
       )}
 
       <div className="crm-card overflow-hidden">
-        <div className="tabs-scroll px-2" role="tablist" aria-label="Finance sections">
+        <div className="tabs-scroll px-2 border-b border-slate-200/80" role="tablist" aria-label="Finance sections">
           {[
-            { id: "overview", label: "Overview & Expenses", icon: PieChart },
-            { id: "invoices", label: "Invoices", icon: DollarSign },
-            { id: "proposals", label: "Proposals", icon: FileText },
-            { id: "contracts", label: "Contracts", icon: FileText },
+            {
+              id: "overview",
+              label: "Overview & Expenses",
+              icon: PieChart,
+              count: expenses.length,
+              highlight: false,
+            },
+            {
+              id: "invoices",
+              label: "Invoices",
+              icon: DollarSign,
+              count: totalInvoicesBadge,
+              highlight: financeMetrics.pendingInvoiceCount > 0,
+            },
+            {
+              id: "proposals",
+              label: "Proposals",
+              icon: FileText,
+              count: totalProposalsBadge,
+              highlight: false,
+            },
+            {
+              id: "contracts",
+              label: "Contracts",
+              icon: FileText,
+              count: totalContractsBadge,
+              highlight: false,
+            },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -477,7 +595,20 @@ export default function FinancePage() {
                 }`}
               >
                 <Icon size={16} aria-hidden="true" />
-                {tab.label}
+                <span>{tab.label}</span>
+                {tab.count > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums leading-none ${
+                      tab.highlight
+                        ? "bg-amber-100 text-amber-800"
+                        : active
+                          ? "bg-teal-50 text-teal-700"
+                          : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -488,107 +619,18 @@ export default function FinancePage() {
           {/* OVERVIEW & EXPENSES TAB */}
           {activeTab === "overview" && (
             <div className="animate-fade-in">
-              {/* P&L Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Revenue (Paid &amp; Deposits)</div>
-                  <div className="text-2xl font-bold text-teal-700 tabular-nums">
-                    {formatCurrency(
-                      invoices
-                        .filter(i => ['Paid', 'Partially Paid', 'Deposit Paid'].includes(i.Status))
-                        .reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0)
-                    )}
-                  </div>
-                </div>
-                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Expenses</div>
-                  <div className="text-2xl font-bold text-red-700 tabular-nums">
-                    {formatCurrency(expenses.reduce((sum, e) => sum + (Number(e.Amount) || 0), 0))}
-                  </div>
-                </div>
-                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Net Margin</div>
-                  <div className="text-2xl font-bold text-emerald-700 tabular-nums">
-                    {formatCurrency(
-                      invoices
-                        .filter(i => ['Paid', 'Partially Paid', 'Deposit Paid'].includes(i.Status))
-                        .reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0) - 
-                      expenses.reduce((sum, e) => sum + (Number(e.Amount) || 0), 0)
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Expenses List */}
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                <h3 className="text-base font-semibold text-slate-900 m-0">Logged Expenses</h3>
-                <button type="button" onClick={() => setShowExpenseForm(true)} className="btn btn-outline w-full sm:w-auto">
-                  <Plus size={16} /> Log Expense
-                </button>
-              </div>
-
-              {showExpenseForm && (
-                <form onSubmit={handleCreateExpense} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end mb-6 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="form-group">
-                    <label className="form-label">Category</label>
-                    <select value={expenseForm.category} onChange={e => setExpenseForm({...expenseForm, category: e.target.value})} required>
-                      <option value="Software">Software & Subscriptions</option>
-                      <option value="Equipment">Equipment</option>
-                      <option value="Travel">Travel</option>
-                      <option value="Contractors">Contractors</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Amount ($)</label>
-                    <input type="number" step="0.01" value={expenseForm.amount} onChange={e => setExpenseForm({...expenseForm, amount: e.target.value})} required placeholder="0.00" />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Date</label>
-                    <DatePicker className="input" value={expenseForm.date} onChange={val => setExpenseForm({...expenseForm, date: val})} required />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Description</label>
-                    <input type="text" value={expenseForm.description} onChange={e => setExpenseForm({...expenseForm, description: e.target.value})} placeholder="Optional description" />
-                  </div>
-                  <div className="flex gap-2 sm:col-span-2 lg:col-span-1 justify-end">
-                    <button type="button" onClick={() => setShowExpenseForm(false)} className="btn-cancel flex-1 lg:flex-none">Cancel</button>
-                    <button type="submit" className="btn-save flex-1 lg:flex-none">Save</button>
-                  </div>
-                </form>
-              )}
-
-              {loadingExpenses ? <div className="text-slate-500 text-sm py-4">Loading expenses...</div> : (
-                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Logged expenses">
-                  <table className="w-full border-collapse text-left min-w-[700px]">
-                    <thead>
-                      <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)", fontSize: "0.75rem", textTransform: "uppercase" }}>
-                        <th style={{ padding: "1rem 0.5rem" }}>Date</th>
-                        <th style={{ padding: "1rem 0.5rem" }}>Category</th>
-                        <th style={{ padding: "1rem 0.5rem" }}>Description</th>
-                        <th style={{ padding: "1rem 0.5rem" }}>Amount</th>
-                        <th style={{ padding: "1rem 0.5rem", textAlign: "right" }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {expenses.map(exp => (
-                        <tr key={exp.Expense_ID} style={{ borderBottom: "1px solid var(--border)" }} className="hover:bg-[var(--muted-bg)]">
-                          <td style={{ padding: "1rem 0.5rem" }}>{formatDate(exp.Expense_Date)}</td>
-                          <td style={{ padding: "1rem 0.5rem" }}><span style={{ padding: "0.2rem 0.5rem", borderRadius: "0.25rem", background: "var(--muted-bg)", fontSize: "0.75rem", fontWeight: 600 }}>{exp.Category}</span></td>
-                          <td style={{ padding: "1rem 0.5rem", color: "var(--muted)", fontSize: "0.875rem" }}>{exp.Description || "—"}</td>
-                          <td style={{ padding: "1rem 0.5rem", fontWeight: 700, color: "var(--status-red-fg)" }}>-{formatCurrency(Number(exp.Amount))}</td>
-                          <td style={{ padding: "1rem 0.5rem", textAlign: "right" }}>
-                            <button onClick={() => deleteExpense(exp.Expense_ID)} className="btn btn-outline" style={{ padding: "0.5rem", width: "auto", color: "var(--status-red-fg)", borderColor: "var(--status-red)" }}>
-                              {confirmDeleteId === `exp-${exp.Expense_ID}` ? "Confirm?" : <Trash2 size={16} />}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                      {expenses.length === 0 && <tr><td colSpan={5} style={{ padding: "2rem", textAlign: "center", color: "var(--muted)" }}>No expenses logged yet.</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <ExpensesSection
+                expenses={expenses}
+                loading={loadingExpenses}
+                showExpenseForm={showExpenseForm}
+                expenseForm={expenseForm}
+                confirmDeleteId={confirmDeleteId}
+                onChangeExpenseForm={setExpenseForm}
+                onOpenExpenseForm={openExpenseForm}
+                onCloseExpenseForm={() => setShowExpenseForm(false)}
+                onSubmitExpense={handleCreateExpense}
+                onDeleteExpense={deleteExpense}
+              />
             </div>
           )}
 
@@ -596,7 +638,17 @@ export default function FinancePage() {
           {activeTab === "invoices" && (
             <div className="animate-fade-in">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-                <h2 className="section-header !mb-0 !pb-0 !border-none">Client Invoices</h2>
+                <div>
+                  <h2 className="section-header !mb-0 !pb-0 !border-none">Client Invoices</h2>
+                  <p className="text-xs text-slate-500 mt-1 mb-0">
+                    {financeMetrics.paidInvoiceCount} paid/deposit
+                    {financeMetrics.pendingInvoiceCount > 0
+                      ? ` • ${financeMetrics.pendingInvoiceCount} awaiting payment (${formatCurrency(
+                          financeMetrics.pendingBalance
+                        )})`
+                      : " • No unpaid balances"}
+                  </p>
+                </div>
                 <button onClick={() => setShowInvoiceBuilder(true)} className="btn btn-primary w-full md:w-auto flex items-center justify-center gap-2">
                   <Plus size={16} /> New Invoice
                 </button>
@@ -707,12 +759,37 @@ export default function FinancePage() {
           {(activeTab === "contracts" || activeTab === "proposals") && (
             <div className="animate-fade-in">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-                <h2 className="section-header !mb-0 !pb-0 !border-none">
-                  {activeTab === "contracts" ? "Legal Contracts" : "Proposals"}
-                </h2>
-                <button onClick={() => { setSelectedClient(null); setContactSearch(''); setBuilderType(activeTab === 'contracts' ? 'Contract' : 'Proposal'); setShowNewContractModal(true); }} className="btn btn-primary w-full md:w-auto flex items-center justify-center gap-2">
-                  <Plus size={18} /> {activeTab === "contracts" ? "Create Contract" : "Create Proposal"}
-                </button>
+                <div>
+                  <h2 className="section-header !mb-0 !pb-0 !border-none">
+                    {activeTab === "contracts" ? "Legal Contracts" : "Proposals"}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1 mb-0">
+                    {signedActiveDocsCount}{" "}
+                    {activeTab === "contracts" ? "signed" : "accepted"} •{" "}
+                    {activeDocs.length - signedActiveDocsCount + activeDocDrafts.length} pending or draft
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  {activeTab === "proposals" && (
+                    <Link
+                      href="/dashboard/proposals"
+                      className="btn btn-outline text-xs inline-flex items-center justify-center gap-1.5 flex-1 md:flex-initial"
+                    >
+                      Custom Proposals <ArrowUpRight size={14} />
+                    </Link>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedClient(null);
+                      setContactSearch('');
+                      setBuilderType(activeTab === 'contracts' ? 'Contract' : 'Proposal');
+                      setShowNewContractModal(true);
+                    }}
+                    className="btn btn-primary flex-1 md:flex-initial flex items-center justify-center gap-2"
+                  >
+                    <Plus size={18} /> {activeTab === "contracts" ? "Create Contract" : "Create Proposal"}
+                  </button>
+                </div>
               </div>
 
 
@@ -819,7 +896,13 @@ export default function FinancePage() {
                           </td>
                         </tr>
                       ))}
-                      {contracts.length === 0 && builderDrafts.length === 0 && <tr><td colSpan={5} style={{ padding: "2rem", textAlign: "center", color: "var(--muted)" }}>No {activeTab === "contracts" ? "contracts" : "proposals"} found. Click &quot;Create {activeTab === "contracts" ? "Contract" : "Proposal"}&quot; to get started.</td></tr>}
+                      {activeDocs.length === 0 && activeDocDrafts.length === 0 && (
+                        <tr>
+                          <td colSpan={5} style={{ padding: "2rem", textAlign: "center", color: "var(--muted)" }}>
+                            No {activeTab === "contracts" ? "contracts" : "proposals"} found. Click &quot;Create {activeTab === "contracts" ? "Contract" : "Proposal"}&quot; to get started.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

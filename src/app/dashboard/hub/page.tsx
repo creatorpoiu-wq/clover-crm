@@ -192,6 +192,29 @@ export default function HubPage() {
     }
   }, [selectedInquiry?.Inquiry_ID, fetchMessages, markInquiryRead]);
 
+  // Support deep-linking from Contacts directory (?contactId=<id>)
+  useEffect(() => {
+    if (typeof window === "undefined" || inquiries.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const contactIdParam = params.get("contactId");
+    if (!contactIdParam) return;
+    const targetContactId = Number(contactIdParam);
+    if (!Number.isFinite(targetContactId)) return;
+
+    const matching = inquiries.filter((i) => Number(i.Contact_ID) === targetContactId);
+    if (matching.length > 0) {
+      const best =
+        matching.find((m) => m.Message && m.Message.trim().length > 0) ||
+        matching[0];
+      if (!best.Message || !best.Message.trim()) {
+        setHideEmpty(false);
+      }
+      setViewTab("threads");
+      setSelectedInquiry(best);
+      window.history.replaceState({}, "", "/dashboard/hub");
+    }
+  }, [inquiries]);
+
   const draftInquiryIds = useMemo(
     () => new Set<number>(drafts.map((d) => Number(d.Inquiry_ID)).filter(Number.isFinite)),
     [drafts]

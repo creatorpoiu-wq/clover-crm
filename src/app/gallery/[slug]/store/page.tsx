@@ -27,8 +27,20 @@ export default function Storefront() {
           setGallery(dataGal.data);
           setCompanyName(dataGal.companyName || "");
           const mediaList = dataGal.data.media || dataGal.media || [];
+          const urlPhotoId =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("photoId")
+              : null;
+          const requestedPhoto = urlPhotoId
+            ? mediaList.find(
+                (m: any) =>
+                  String(m.Media_ID) === urlPhotoId && m.Media_Type === "photo"
+              )
+            : null;
           const firstPhoto =
-            mediaList.find((m: any) => m.Media_Type === "photo") || mediaList[0];
+            requestedPhoto ||
+            mediaList.find((m: any) => m.Media_Type === "photo") ||
+            mediaList[0];
           if (firstPhoto?.Url) {
             setHeroImage(firstPhoto.Url);
           }
