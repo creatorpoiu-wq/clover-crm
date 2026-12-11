@@ -1,74 +1,128 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { MessageCircle, Mail, Send, RefreshCw, X, User, CheckCircle2, Trash2, Bot, Loader2, ArrowLeft } from "lucide-react";
-import { formatDate } from "@/lib/formatDate";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  RefreshCw,
+  X,
+  CheckCircle2,
+  Send,
+  ArrowLeft,
+  Sparkles,
+  Check,
+  AlertCircle,
+} from "lucide-react";
+import HubThreadList, { ThreadFilter } from "@/components/hub/HubThreadList";
+import HubEmptyState from "@/components/hub/HubEmptyState";
+import HubConversation, { EmailAttachmentPayload } from "@/components/hub/HubConversation";
+import HubContextPanel from "@/components/hub/HubContextPanel";
+import {
+  HubInquiry,
+  getThreadMeta,
+  formatRelativeTime,
+} from "@/lib/hub-utils";
+
+const READ_STORAGE_KEY = "clover_hub_read_at_v1";
 
 export default function HubPage() {
-  const [inquiries, setInquiries] = useState<any[]>([]);
-  const [selectedInquiry, setSelectedInquiry] = useState<any | null>(null);
+  const [inquiries, setInquiries] = useState<HubInquiry[]>([]);
+  const [selectedInquiry, setSelectedInquiry] = useState<HubInquiry | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  
-  // Tabs
-  const [viewTab, setViewTab] = useState<'threads' | 'drafts'>('threads');
-  
+
+  // Tabs & Triage Filters
+  const [viewTab, setViewTab] = useState<"threads" | "drafts">("threads");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<ThreadFilter>("all");
+  const [hideEmpty, setHideEmpty] = useState(true);
+  const [groupByClient, setGroupByClient] = useState(false);
+  const [showDesktopContext, setShowDesktopContext] = useState(true);
+  const [showMobileContext, setShowMobileContext] = useState(false);
+  const [lastReadAtMap, setLastReadAtMap] = useState<Record<number, number>>({});
+
   // Drafts
   const [drafts, setDrafts] = useState<any[]>([]);
   const [selectedDraft, setSelectedDraft] = useState<any | null>(null);
   const [isApproving, setIsApproving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDraftingAI, setIsDraftingAI] = useState(false);
+  const [isSendingReply, setIsSendingReply] = useState(false);
 
   // Sync
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncStatus, setSyncStatus] = useState('');
+  const [syncStatus, setSyncStatus] = useState("");
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
-  // Log Note
-  const [noteContent, setNoteContent] = useState("");
-  const [isLogging, setIsLogging] = useState(false);
+  // Toast
+  const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
+  const showToast = (msg: string, err = false) => {
+    setToast({ msg, err });
+    setTimeout(() => setToast(null), 3000);
+  };
 
-  // Email Modal
-  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
-  const [emailForm, setEmailForm] = useState({ subject: "", body: "" });
-  const [isSendingEmail, setIsSendingEmail] = useState(false);
-
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const fetchInquiries = async () => {
+  // Load persisted read timestamps
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
-      const res = await fetch("/api/inquiries");
+      const raw = localStorage.getItem(READ_STORAGE_KEY);
+      if (raw) setLastReadAtMap(JSON.parse(raw));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const markInquiryRead = useCallback((inquiryId: number) => {
+    setLastReadAtMap((prev) => {
+      const next = { ...prev, [inquiryId]: Date.now() };
+      try {
+        localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const fetchInquiries = useCallback(async () => {
+    try {
+      const res = await fetch("/api/inquiries", { cache: "no-store" });
       const data = await res.json();
       if (data.success) {
-        setInquiries(data.inquiries || []);
+        const list: HubInquiry[] = data.inquiries || [];
+        setInquiries(list);
+        setSelectedInquiry((prev) =>
+          prev ? list.find((i) => i.Inquiry_ID === prev.Inquiry_ID) || prev : null
+        );
       }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchMessages = async (inquiryId: string) => {
+  const fetchMessages = useCallback(async (inquiryId: number | string) => {
     try {
-      const res = await fetch(`/api/communications?inquiryId=${inquiryId}`);
+      const res = await fetch(`/api/communications?inquiryId=${inquiryId}`, {
+        cache: "no-store",
+      });
       const data = await res.json();
       if (data.success) {
-        // Sort chronologically ascending for chat view
-        const sorted = (data.communications || []).sort((a: any, b: any) => 
-          new Date(a.Last_Contact_Date).getTime() - new Date(b.Last_Contact_Date).getTime()
+        const sorted = (data.communications || []).sort(
+          (a: any, b: any) =>
+            new Date(a.Last_Contact_Date).getTime() -
+            new Date(b.Last_Contact_Date).getTime()
         );
         setMessages(sorted);
-        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
       }
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
-  const fetchDrafts = async () => {
+  const fetchDrafts = useCallback(async () => {
     try {
-      const res = await fetch("/api/email-drafts");
+      const res = await fetch("/api/email-drafts", { cache: "no-store" });
       const data = await res.json();
       if (data.success) {
         setDrafts(data.drafts || []);
@@ -76,523 +130,592 @@ export default function HubPage() {
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
+
+  const fetchTemplates = useCallback(async () => {
+    try {
+      const res = await fetch("/api/templates");
+      const data = await res.json();
+      if (data.success) {
+        setTemplates(data.templates || []);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  const handleSync = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setIsSyncing(true);
+        setSyncStatus("Syncing with Gmail...");
+      }
+      try {
+        const res = await fetch("/api/gmail/sync", { method: "POST" });
+        const data = await res.json();
+        if (data.success) {
+          setLastSyncAt(new Date().toISOString());
+          if (!silent || data.count > 0) {
+            setSyncStatus(
+              data.count > 0 ? `Synced ${data.count} new email${data.count === 1 ? "" : "s"}.` : "Up to date."
+            );
+            fetchInquiries();
+            if (selectedInquiry) fetchMessages(selectedInquiry.Inquiry_ID);
+          }
+        } else if (!silent) {
+          setSyncStatus(`Sync failed: ${data.error}`);
+        }
+      } catch {
+        if (!silent) setSyncStatus("Failed to sync.");
+      } finally {
+        if (!silent) {
+          setIsSyncing(false);
+          setTimeout(() => setSyncStatus(""), 5000);
+        }
+      }
+    },
+    [fetchInquiries, fetchMessages, selectedInquiry]
+  );
 
   useEffect(() => {
     fetchInquiries();
     fetchDrafts();
-    handleSync(true); // Auto-sync silently on load
+    fetchTemplates();
+    handleSync(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (selectedInquiry) {
       fetchMessages(selectedInquiry.Inquiry_ID);
+      markInquiryRead(selectedInquiry.Inquiry_ID);
     }
-  }, [selectedInquiry]);
+  }, [selectedInquiry?.Inquiry_ID, fetchMessages, markInquiryRead]);
+
+  const draftInquiryIds = useMemo(
+    () => new Set<number>(drafts.map((d) => Number(d.Inquiry_ID)).filter(Number.isFinite)),
+    [drafts]
+  );
+
+  const pendingDraftForSelected = useMemo(() => {
+    if (!selectedInquiry) return null;
+    return drafts.find((d) => Number(d.Inquiry_ID) === Number(selectedInquiry.Inquiry_ID)) || null;
+  }, [drafts, selectedInquiry]);
+
+  // Triage metrics for empty state & Jump to Next Unread
+  const triageStats = useMemo(() => {
+    const sorted = [...inquiries].sort((a, b) => {
+      const tA = a.Last_Contact_Date ? new Date(a.Last_Contact_Date).getTime() : 0;
+      const tB = b.Last_Contact_Date ? new Date(b.Last_Contact_Date).getTime() : 0;
+      return tB - tA;
+    });
+
+    let unansweredCount = 0;
+    let unreadCount = 0;
+    let firstUnread: HubInquiry | null = null;
+    let firstNeedsReply: HubInquiry | null = null;
+
+    for (const inq of sorted) {
+      const meta = getThreadMeta(inq, draftInquiryIds.has(inq.Inquiry_ID), lastReadAtMap);
+      if (meta.needsReply) {
+        unansweredCount++;
+        if (!firstNeedsReply) firstNeedsReply = inq;
+      }
+      if (meta.isUnread) {
+        unreadCount++;
+        if (!firstUnread) firstUnread = inq;
+      }
+    }
+
+    return {
+      unansweredCount,
+      unreadCount,
+      nextTarget: firstUnread || firstNeedsReply || sorted.find((i) => i.Message?.trim()) || null,
+    };
+  }, [inquiries, draftInquiryIds, lastReadAtMap]);
+
+  const handleSelectInquiry = (inq: HubInquiry) => {
+    setSelectedInquiry(inq);
+    setSelectedDraft(null);
+    markInquiryRead(inq.Inquiry_ID);
+  };
 
   const handleApproveDraft = async () => {
     if (!selectedDraft) return;
     setIsApproving(true);
     try {
-      // Send email via API
-      const sendRes = await fetch('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const sendRes = await fetch("/api/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contactId: selectedDraft.Inquiries?.Contact_ID || 0,
           email: selectedDraft.Inquiries?.Email,
           subject: selectedDraft.Subject,
-          body: selectedDraft.Body
-        })
+          body: selectedDraft.Body,
+        }),
       });
-      
+
       if (sendRes.ok) {
-        // Mark draft as sent
-        await fetch('/api/email-drafts', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ Draft_ID: selectedDraft.Draft_ID, Status: 'sent' })
+        await fetch("/api/email-drafts", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ Draft_ID: selectedDraft.Draft_ID, Status: "sent" }),
         });
-        
-        // Log in communications
-        await fetch('/api/communications', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+
+        await fetch("/api/communications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             inquiryId: selectedDraft.Inquiry_ID,
             contactDate: new Date().toISOString(),
-            contactBy: selectedDraft.Agents.Name + " (AI)",
-            message: `[Email Sent by AI]\nSubject: ${selectedDraft.Subject}\n\n${selectedDraft.Body}`
-          })
+            contactBy: `${selectedDraft.Agents?.Name || "Assistant"} (AI)`,
+            message: `[Email Sent by AI]\nSubject: ${selectedDraft.Subject}\n\n${selectedDraft.Body}`,
+          }),
         });
-        
+
         setSelectedDraft(null);
         fetchDrafts();
+        fetchInquiries();
+        showToast("AI draft approved and sent!");
       } else {
-        alert("Failed to send email");
+        const err = await sendRes.json().catch(() => ({}));
+        showToast(err.error || "Failed to send email.", true);
       }
-    } catch (error) {
-      console.error(error);
-      alert("Error sending draft");
+    } catch {
+      showToast("Error sending draft.", true);
     } finally {
       setIsApproving(false);
     }
   };
 
-  const handleSync = async (silent = false) => {
-    if (!silent) {
-      setIsSyncing(true);
-      setSyncStatus('Syncing with Gmail...');
-    }
-    try {
-      const res = await fetch('/api/gmail/sync', { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        if (!silent || data.count > 0) {
-          setSyncStatus(data.count > 0 ? `Synced ${data.count} new emails.` : 'Emails up to date.');
-          fetchInquiries();
-          if (selectedInquiry) fetchMessages(selectedInquiry.Inquiry_ID);
-        }
-      } else {
-        if (!silent) setSyncStatus(`Sync Failed: ${data.error}`);
-      }
-    } catch (error) {
-      if (!silent) setSyncStatus('Failed to sync.');
-    } finally {
-      if (!silent) {
-        setIsSyncing(false);
-        setTimeout(() => setSyncStatus(''), 5000);
-      } else if (syncStatus) {
-        setTimeout(() => setSyncStatus(''), 5000);
-      }
-    }
-  };
-
   const handleDeleteThread = async () => {
     if (!selectedInquiry) return;
-    if (!confirm("Are you sure you want to delete this thread? This action cannot be undone.")) return;
-    
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/inquiries?id=${selectedInquiry.Inquiry_ID}`, { method: 'DELETE' });
+      const res = await fetch(`/api/inquiries?id=${selectedInquiry.Inquiry_ID}`, {
+        method: "DELETE",
+      });
       if (res.ok) {
         setSelectedInquiry(null);
+        setMessages([]);
         fetchInquiries();
+        showToast("Thread deleted");
       } else {
-        const data = await res.json();
-        alert(data.error || "Failed to delete thread.");
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || "Failed to delete thread.", true);
       }
-    } catch (error) {
-      console.error(error);
-      alert("An error occurred while deleting.");
+    } catch {
+      showToast("Error deleting thread.", true);
     } finally {
       setIsDeleting(false);
     }
   };
 
-  const handleDraftReply = async () => {
+  const handleGenerateAiDraft = async () => {
     if (!selectedInquiry) return;
     setIsDraftingAI(true);
     try {
-      const res = await fetch('/api/ai-draft', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/ai-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ inquiryId: selectedInquiry.Inquiry_ID }),
       });
       const data = await res.json();
       if (data.success) {
         await fetchDrafts();
-        setViewTab('drafts');
-        setSelectedDraft(data.draft);
-        setSelectedInquiry(null);
+        showToast("AI draft generated — click 'Insert into Reply' or review in AI Drafts.");
       } else {
-        alert(data.error || 'Failed to generate draft.');
+        showToast(data.error || "Failed to generate AI draft.", true);
       }
-    } catch (error) {
-      console.error(error);
-      alert('An error occurred while generating the draft.');
+    } catch {
+      showToast("Error generating AI draft.", true);
     } finally {
       setIsDraftingAI(false);
     }
   };
 
-  const handleLogNote = async () => {
-    if (!noteContent.trim() || !selectedInquiry) return;
-    setIsLogging(true);
+  const handleSendEmailReply = async ({
+    subject,
+    body,
+    attachments,
+    usedDraftId,
+  }: {
+    subject: string;
+    body: string;
+    attachments: EmailAttachmentPayload[];
+    usedDraftId?: number;
+  }): Promise<boolean> => {
+    if (!selectedInquiry) return false;
+    setIsSendingReply(true);
     try {
-      const res = await fetch('/api/communications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contactId: selectedInquiry.Contact_ID,
+          subject,
+          body,
+          attachments: attachments.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            contentType: a.contentType,
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to send email.", true);
+        return false;
+      }
+
+      const attachSuffix =
+        attachments.length > 0
+          ? `\n\n[Attachments: ${attachments.map((a) => a.filename).join(", ")}]`
+          : "";
+
+      await fetch("/api/communications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          inquiryId: selectedInquiry.Inquiry_ID,
+          contactDate: new Date().toISOString(),
+          contactBy: "Vendor (Email)",
+          message: `[Email Sent]\nSubject: ${subject}\n\n${body}${attachSuffix}`,
+        }),
+      });
+
+      // If this reply came from a pending AI draft, mark that draft as sent
+      if (usedDraftId) {
+        await fetch("/api/email-drafts", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ Draft_ID: usedDraftId, Status: "sent" }),
+        });
+        fetchDrafts();
+      }
+
+      await fetchMessages(selectedInquiry.Inquiry_ID);
+      fetchInquiries();
+      showToast("Email sent!");
+      return true;
+    } catch {
+      showToast("Network error while sending email.", true);
+      return false;
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleLogInternalNote = async (note: string): Promise<boolean> => {
+    if (!selectedInquiry) return false;
+    setIsSendingReply(true);
+    try {
+      const res = await fetch("/api/communications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           inquiryId: selectedInquiry.Inquiry_ID,
           contactDate: new Date().toISOString(),
           contactBy: "Vendor (Note)",
-          message: noteContent
-        })
+          message: note,
+        }),
       });
       if (res.ok) {
-        setNoteContent("");
-        fetchMessages(selectedInquiry.Inquiry_ID);
+        await fetchMessages(selectedInquiry.Inquiry_ID);
         fetchInquiries();
+        showToast("Internal note saved");
+        return true;
       }
-    } catch (error) {
-      console.error(error);
+      showToast("Failed to save note.", true);
+      return false;
+    } catch {
+      showToast("Error saving note.", true);
+      return false;
     } finally {
-      setIsLogging(false);
+      setIsSendingReply(false);
     }
   };
 
-  const handleSendEmail = async () => {
-    if (!emailForm.subject.trim() || !emailForm.body.trim() || !selectedInquiry) return;
-    setIsSendingEmail(true);
-    try {
-      const res = await fetch('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contactId: selectedInquiry.Contact_ID,
-          subject: emailForm.subject,
-          body: emailForm.body
-        })
-      });
-      if (res.ok) {
-        // Also log the email in communications
-        await fetch('/api/communications', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            inquiryId: selectedInquiry.Inquiry_ID,
-            contactDate: new Date().toISOString(),
-            contactBy: "Vendor (Email)",
-            message: `[Email Sent]\nSubject: ${emailForm.subject}\n\n${emailForm.body}`
-          })
-        });
-        setIsEmailModalOpen(false);
-        setEmailForm({ subject: "", body: "" });
-        fetchMessages(selectedInquiry.Inquiry_ID);
-        fetchInquiries();
-      } else {
-        const data = await res.json();
-        alert(data.error || "Failed to send email");
-      }
-    } catch (error) {
-      console.error(error);
-      alert("An error occurred while sending the email.");
-    } finally {
-      setIsSendingEmail(false);
-    }
-  };
-
-  if (loading) return <div className="empty-state">Loading Communication Hub...</div>;
+  if (loading) {
+    return (
+      <div className="animate-fade-in flex flex-col gap-4 h-[calc(100dvh-164px)] lg:h-[calc(100dvh-108px)] min-h-[520px]">
+        <div className="h-12 w-60 rounded-lg bg-slate-200/70 animate-pulse" />
+        <div className="crm-card flex-1 grid grid-cols-1 md:grid-cols-[310px_1fr] overflow-hidden">
+          <div className="border-r border-slate-200 p-3 space-y-2.5">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-20 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+          <div className="hidden md:flex items-center justify-center">
+            <div className="h-44 w-96 rounded-2xl bg-slate-100 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="animate-fade-in flex flex-col h-[calc(100dvh-164px)] lg:h-[calc(100dvh-108px)] min-h-[520px]">
-      <div className="page-header mb-4">
+    <div className="animate-fade-in flex flex-col gap-4 h-[calc(100dvh-164px)] lg:h-[calc(100dvh-108px)] min-h-[540px] min-w-0">
+      {/* Top Page Header */}
+      <div className="page-header mb-0">
         <div>
-          <h1 className="page-title">Inbox & Hub</h1>
-          <p className="page-subtitle">Centralized client threads, Gmail sync, and AI drafts.</p>
+          <h1 className="page-title">Inbox &amp; Hub</h1>
+          <p className="page-subtitle">
+            Centralized client threads, Gmail sync, and AI drafts.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {syncStatus && <span className="text-xs font-medium text-slate-500">{syncStatus}</span>}
-          <button type="button" className="btn btn-outline" onClick={() => handleSync(false)} disabled={isSyncing}>
-            <RefreshCw size={15} className={isSyncing ? "animate-spin" : ""} aria-hidden="true" />
+          {syncStatus && (
+            <span className="text-xs font-medium text-slate-500">{syncStatus}</span>
+          )}
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => handleSync(false)}
+            disabled={isSyncing}
+          >
+            <RefreshCw
+              size={15}
+              className={isSyncing ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
             {isSyncing ? "Syncing..." : "Sync Gmail"}
           </button>
         </div>
       </div>
 
-      <div className="crm-card flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
-        {/* Left Pane - Inquiries List */}
-        <div className={`w-full md:w-[320px] lg:w-[350px] shrink-0 border-b md:border-b-0 md:border-r border-slate-200 flex-col bg-white min-h-0 ${(selectedInquiry || selectedDraft) ? 'hidden md:flex' : 'flex flex-1 md:flex-none'}`}>
-          <div className="flex border-b border-slate-200 shrink-0">
-            <button
-              type="button"
-              onClick={() => { setViewTab('threads'); setSelectedInquiry(null); setSelectedDraft(null); }}
-              className={`flex-1 py-3 px-3 text-xs font-semibold border-b-2 border-t-0 border-x-0 cursor-pointer transition-colors ${viewTab === 'threads' ? 'bg-white text-teal-700 border-teal-700' : 'bg-slate-50 text-slate-500 border-transparent hover:text-slate-800'}`}
-            >
-              Active Threads
-            </button>
-            <button
-              type="button"
-              onClick={() => { setViewTab('drafts'); setSelectedInquiry(null); setSelectedDraft(null); fetchDrafts(); }}
-              className={`flex-1 py-3 px-3 text-xs font-semibold border-b-2 border-t-0 border-x-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${viewTab === 'drafts' ? 'bg-white text-teal-700 border-teal-700' : 'bg-slate-50 text-slate-500 border-transparent hover:text-slate-800'}`}
-            >
-              AI Drafts
-              {drafts.length > 0 && <span className="bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">{drafts.length}</span>}
-            </button>
-          </div>
-          
-          <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
-            {viewTab === 'threads' ? (
-              <>
-                {inquiries.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)", fontSize: "0.875rem" }}>No active projects.</div>
-                ) : (
-                  inquiries.map((inq) => {
-                    const isSelected = selectedInquiry?.Inquiry_ID === inq.Inquiry_ID;
-                    const snippet = inq.Message || "No messages yet.";
-                    return (
-                      <div
-                        key={inq.Inquiry_ID}
-                        onClick={() => setSelectedInquiry(inq)}
-                        style={{
-                          padding: "16px",
-                          borderRadius: "8px",
-                          cursor: "pointer",
-                          marginBottom: "4px",
-                          backgroundColor: isSelected ? "var(--muted-bg)" : "transparent",
-                          transition: "background-color 0.2s"
-                        }}
-                        onMouseOver={(e) => { if(!isSelected) e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.02)" }}
-                        onMouseOut={(e) => { if(!isSelected) e.currentTarget.style.backgroundColor = "transparent" }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "4px" }}>
-                          <div style={{ fontWeight: 800, fontSize: "0.9375rem" }}>{inq.Contact_Name}</div>
-                          {inq.Last_Contact_Date && (
-                            <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{new Date(inq.Last_Contact_Date).toLocaleDateString()}</div>
-                          )}
-                        </div>
-                        <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--primary)", marginBottom: "4px" }}>{inq.Service_Type}</div>
-                        <div style={{ fontSize: "0.875rem", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {inq.Last_Contact_By ? `${inq.Last_Contact_By}: ` : ''}{snippet}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </>
-            ) : (
-              <>
-                {drafts.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)", fontSize: "0.875rem" }}>No pending drafts.</div>
-                ) : (
-                  drafts.map(draft => {
-                    const isSelected = selectedDraft?.Draft_ID === draft.Draft_ID;
-                    return (
-                      <div
-                        key={draft.Draft_ID}
-                        onClick={() => setSelectedDraft(draft)}
-                        style={{
-                          padding: "16px",
-                          borderRadius: "8px",
-                          cursor: "pointer",
-                          marginBottom: "4px",
-                          backgroundColor: isSelected ? "var(--muted-bg)" : "transparent",
-                          transition: "background-color 0.2s"
-                        }}
-                        onMouseOver={(e) => { if(!isSelected) e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.02)" }}
-                        onMouseOut={(e) => { if(!isSelected) e.currentTarget.style.backgroundColor = "transparent" }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "4px" }}>
-                          <div style={{ fontWeight: 800, fontSize: "0.9375rem" }}>{draft.Inquiries?.Contact_Name || 'Unknown'}</div>
-                          <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{new Date(draft.Created_At).toLocaleDateString()}</div>
-                        </div>
-                        <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--primary)", marginBottom: "4px" }}>By {draft.Agents?.Name} (AI)</div>
-                        <div style={{ fontSize: "0.875rem", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          Subj: {draft.Subject}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </>
-            )}
-          </div>
-        </div>
+      {/* Main 3-Column Hub Shell */}
+      <div className="crm-card flex flex-col md:flex-row flex-1 min-h-0 min-w-0 overflow-hidden relative">
+        {/* Column 1: Searchable & Filterable Thread List */}
+        <HubThreadList
+          viewTab={viewTab}
+          onChangeTab={(tab) => {
+            setViewTab(tab);
+            setSelectedInquiry(null);
+            setSelectedDraft(null);
+            if (tab === "drafts") fetchDrafts();
+          }}
+          inquiries={inquiries}
+          drafts={drafts}
+          selectedInquiry={selectedInquiry}
+          selectedDraft={selectedDraft}
+          onSelectInquiry={handleSelectInquiry}
+          onSelectDraft={(draft) => {
+            setSelectedDraft(draft);
+            setSelectedInquiry(null);
+          }}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          activeFilter={activeFilter}
+          onFilterChange={setActiveFilter}
+          hideEmpty={hideEmpty}
+          onToggleHideEmpty={() => setHideEmpty((h) => !h)}
+          groupByClient={groupByClient}
+          onToggleGroupByClient={() => setGroupByClient((g) => !g)}
+          lastReadAtMap={lastReadAtMap}
+          draftInquiryIds={draftInquiryIds}
+        />
 
-        {/* Right Pane - Chat/Messages or Drafts */}
-        <div className={`flex-1 flex-col min-w-0 min-h-0 bg-slate-50/40 ${(selectedInquiry || selectedDraft) ? 'flex' : 'hidden md:flex'}`}>
-          {viewTab === 'threads' ? (
-            selectedInquiry ? (
-              <>
-                {/* Header */}
-                <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-white shrink-0">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <button type="button" aria-label="Back to threads" className="md:hidden inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-md text-slate-500 hover:bg-slate-100 bg-transparent border-0 cursor-pointer shrink-0" onClick={() => setSelectedInquiry(null)}>
-                      <ArrowLeft size={18} />
-                    </button>
-                    <div className="w-9 h-9 rounded-full bg-teal-700 text-white text-sm font-bold flex items-center justify-center shrink-0">
-                      {(selectedInquiry.Contact_Name || "?").charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm sm:text-base text-slate-900 truncate">{selectedInquiry.Contact_Name || "Unknown"}</div>
-                      <div className="text-xs text-slate-500 truncate">{selectedInquiry.Email}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button type="button" className="btn btn-outline px-2.5 min-h-[34px] text-red-600 border-red-200 hover:bg-red-50" onClick={handleDeleteThread} disabled={isDeleting} aria-label="Delete thread" title="Delete Thread">
-                      <Trash2 size={15} />
-                    </button>
-                    <button type="button" className="btn btn-outline px-3 min-h-[34px] text-xs" onClick={() => setIsEmailModalOpen(true)}>
-                      <Mail size={14} /> <span className="hidden sm:inline">Compose</span>
-                    </button>
-                    <button type="button" className="btn btn-primary px-3 min-h-[34px] text-xs" onClick={handleDraftReply} disabled={isDraftingAI}>
-                      {isDraftingAI ? <><Loader2 size={14} className="animate-spin" /> Drafting...</> : <><Bot size={14} /> Draft Reply</>}
-                    </button>
-                  </div>
-                </div>
+        {/* Column 2 & Column 3: Active Thread + Context Panel OR Empty State OR AI Draft Review */}
+        {viewTab === "threads" ? (
+          selectedInquiry ? (
+            <div className="flex-1 flex min-w-0 min-h-0 relative overflow-hidden">
+              <HubConversation
+                inquiry={selectedInquiry}
+                messages={messages}
+                templates={templates}
+                pendingDraftForThread={pendingDraftForSelected}
+                isDraftingAI={isDraftingAI}
+                isDeleting={isDeleting}
+                isSending={isSendingReply}
+                showContextPanel={showDesktopContext || showMobileContext}
+                onToggleContextPanel={() => {
+                  if (typeof window !== "undefined" && window.innerWidth >= 1280) {
+                    setShowDesktopContext((s) => !s);
+                  } else {
+                    setShowMobileContext((s) => !s);
+                  }
+                }}
+                onBackMobile={() => {
+                  setSelectedInquiry(null);
+                  setShowMobileContext(false);
+                }}
+                onDeleteThread={handleDeleteThread}
+                onGenerateAiDraft={handleGenerateAiDraft}
+                onSendEmailReply={handleSendEmailReply}
+                onLogInternalNote={handleLogInternalNote}
+              />
 
-                {/* Message Thread */}
-                <div style={{ flex: 1, padding: "24px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "16px" }}>
-                  {messages.length === 0 ? (
-                    <div style={{ margin: "auto", color: "var(--muted)", fontSize: "0.875rem", textAlign: "center" }}>
-                      <MessageCircle size={40} style={{ margin: "0 auto 12px", opacity: 0.5 }} />
-                      No communication history. Sync Gmail or log a note to start.
-                    </div>
-                  ) : (
-                    messages.map((msg) => {
-                      const isClient = msg.Last_Contact_By === "Client";
-                      const isSystem = msg.Last_Contact_By === "System";
-                      return (
-                        <div key={msg.Comm_ID} style={{ display: "flex", flexDirection: "column", alignItems: isClient ? "flex-start" : "flex-end" }}>
-                          <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: "4px", padding: "0 4px" }}>
-                            {new Date(msg.Last_Contact_Date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} &bull; {msg.Last_Contact_By}
-                          </div>
-                          <div style={{ 
-                            maxWidth: "75%", 
-                            padding: "12px 16px", 
-                            borderRadius: "12px", 
-                            backgroundColor: isClient ? "#e5e7eb" : isSystem ? "#fef3c7" : "var(--primary)", 
-                            color: isClient ? "#1f2937" : isSystem ? "#92400e" : "#fff",
-                            borderBottomLeftRadius: isClient ? 0 : "12px",
-                            borderBottomRightRadius: !isClient ? 0 : "12px",
-                            whiteSpace: "pre-wrap",
-                            fontSize: "0.9375rem",
-                            lineHeight: 1.5,
-                            boxShadow: "0 1px 2px rgba(0,0,0,0.05)"
-                          }}>
-                            {msg.Message}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={messagesEndRef} />
+              {/* Column 3: Desktop Pinned Right Context Panel (xl+) */}
+              {showDesktopContext && (
+                <div className="hidden xl:flex min-h-0">
+                  <HubContextPanel
+                    inquiry={selectedInquiry}
+                    messages={messages}
+                    onClose={() => setShowDesktopContext(false)}
+                  />
                 </div>
+              )}
 
-                {/* Input Area */}
-                <div style={{ padding: "20px 24px", borderTop: "1px solid var(--border)", backgroundColor: "#fff" }}>
-                  <div style={{ display: "flex", gap: "12px" }}>
-                    <textarea 
-                      className="input" 
-                      placeholder="Log a private note or record a call..." 
-                      style={{ flex: 1, minHeight: "50px", resize: "none" }}
-                      value={noteContent}
-                      onChange={(e) => setNoteContent(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          handleLogNote();
-                        }
-                      }}
-                    />
-                    <button className="btn btn-primary" style={{ alignSelf: "flex-end", width: "auto" }} onClick={handleLogNote} disabled={isLogging || !noteContent.trim()}>
-                      <Send size={18} /> {isLogging ? "..." : "Send"}
-                    </button>
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "8px" }}>Press Enter to log note, Shift+Enter for new line. Notes are internal.</div>
-                </div>
-              </>
-            ) : (
-              <div style={{ margin: "auto", color: "var(--muted)", fontSize: "0.875rem", textAlign: "center" }}>
-                <MessageCircle size={48} style={{ margin: "0 auto 16px", opacity: 0.3 }} />
-                Select a project to view communication history.
-              </div>
-            )
-          ) : (
-            selectedDraft ? (
-              <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--border)", backgroundColor: "#fff", display: "flex", alignItems: "center", gap: "12px" }}>
-                  <button className="md:hidden p-2 -ml-2 text-slate-500" onClick={() => setSelectedDraft(null)}>
-                    <ArrowLeft size={20} />
-                  </button>
-                  <div>
-                    <h2 className="text-xl font-bold mb-1">Review AI Draft</h2>
-                    <p className="text-sm text-[var(--muted)] m-0">Drafted by {selectedDraft.Agents?.Name} ({selectedDraft.Agents?.Role}) for {selectedDraft.Inquiries?.Contact_Name}</p>
-                  </div>
-                </div>
-                <div style={{ flex: 1, padding: "24px", overflowY: "auto", display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div>
-                    <label className="block text-sm font-bold mb-2 text-[var(--muted)] uppercase tracking-wider">Subject</label>
-                    <input 
-                      type="text" 
-                      value={selectedDraft.Subject} 
-                      onChange={(e) => setSelectedDraft({...selectedDraft, Subject: e.target.value})}
-                      className="input-field w-full"
-                    />
-                  </div>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                    <label className="block text-sm font-bold mb-2 text-[var(--muted)] uppercase tracking-wider">Message Body</label>
-                    <textarea 
-                      value={selectedDraft.Body} 
-                      onChange={(e) => setSelectedDraft({...selectedDraft, Body: e.target.value})}
-                      className="input-field w-full"
-                      style={{ flex: 1, minHeight: '300px', resize: 'vertical' }}
+              {/* Tablet / Small-Desktop Slide-Over Context Drawer (< xl) */}
+              {showMobileContext && (
+                <div
+                  className="xl:hidden fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[1px] flex justify-end"
+                  onClick={() => setShowMobileContext(false)}
+                >
+                  <div
+                    className="w-full max-w-[310px] h-full bg-white shadow-2xl flex flex-col"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <HubContextPanel
+                      inquiry={selectedInquiry}
+                      messages={messages}
+                      onClose={() => setShowMobileContext(false)}
                     />
                   </div>
                 </div>
-                <div style={{ padding: "20px 24px", borderTop: "1px solid var(--border)", backgroundColor: "#fff", display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                  <button className="btn btn-outline" style={{ width: 'auto' }} onClick={async () => {
-                    await fetch(`/api/email-drafts?id=${selectedDraft.Draft_ID}`, { method: 'DELETE' });
-                    setSelectedDraft(null);
-                    fetchDrafts();
-                  }}>
-                    <X size={16} /> Discard Draft
-                  </button>
-                  <button className="btn btn-primary" style={{ width: 'auto' }} onClick={handleApproveDraft} disabled={isApproving}>
-                    <Send size={16} /> {isApproving ? "Sending..." : "Approve & Send"}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div style={{ margin: "auto", color: "var(--muted)", fontSize: "0.875rem", textAlign: "center" }}>
-                <CheckCircle2 size={48} color="var(--status-green)" style={{ margin: "0 auto 16px", opacity: 0.5 }} />
-                Select an AI draft to review and approve.
-              </div>
-            )
-          )}
-        </div>
-      </div>
-
-      {/* Compose Email Modal */}
-      {isEmailModalOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Compose Email" onClick={() => setIsEmailModalOpen(false)}>
-          <div className="modal-box modal-lg" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 className="modal-title flex items-center gap-2">
-                <Mail size={17} className="text-teal-700" /> Compose Email to {selectedInquiry?.Contact_Name}
-              </h2>
-              <button type="button" onClick={() => setIsEmailModalOpen(false)} aria-label="Close modal" className="modal-close">
-                <X size={18} />
-              </button>
+              )}
             </div>
-            <div className="modal-body">
-              <div className="form-group">
-                <label className="form-label">Subject</label>
+          ) : (
+            <div className="hidden md:flex flex-1 min-w-0 min-h-0">
+              <HubEmptyState
+                unansweredCount={triageStats.unansweredCount}
+                unreadCount={triageStats.unreadCount}
+                pendingDraftsCount={drafts.length}
+                lastSyncLabel={lastSyncAt ? formatRelativeTime(lastSyncAt) : "Not synced yet"}
+                isSyncing={isSyncing}
+                hasJumpTarget={Boolean(triageStats.nextTarget)}
+                onJumpToNextUnread={() => {
+                  if (triageStats.nextTarget) {
+                    handleSelectInquiry(triageStats.nextTarget);
+                  }
+                }}
+                onOpenDraftsTab={() => {
+                  setViewTab("drafts");
+                  fetchDrafts();
+                }}
+                onSyncNow={() => handleSync(false)}
+              />
+            </div>
+          )
+        ) : selectedDraft ? (
+          /* AI Draft Review Pane */
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-slate-50/40">
+            <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  aria-label="Back to drafts"
+                  onClick={() => setSelectedDraft(null)}
+                  className="md:hidden inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-500 hover:bg-slate-100 bg-transparent border-0 cursor-pointer shrink-0"
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
+                  <Sparkles size={17} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate m-0">
+                    Review AI Draft
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate m-0">
+                    Drafted by {selectedDraft.Agents?.Name || "AI Assistant"}
+                    {selectedDraft.Agents?.Role ? ` (${selectedDraft.Agents.Role})` : ""} for{" "}
+                    <strong className="text-slate-700">
+                      {selectedDraft.Inquiries?.Contact_Name || "Client"}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Subject
+                </label>
                 <input
                   type="text"
-                  value={emailForm.subject}
-                  onChange={(e) => setEmailForm({...emailForm, subject: e.target.value})}
-                  placeholder="Enter email subject"
+                  value={selectedDraft.Subject || ""}
+                  onChange={(e) =>
+                    setSelectedDraft({ ...selectedDraft, Subject: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-teal-600 focus:outline-none text-sm font-medium text-slate-900"
                 />
               </div>
-              <div className="form-group">
-                <label className="form-label">Message Body</label>
+              <div className="flex flex-col flex-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Message Body
+                </label>
                 <textarea
-                  rows={8}
-                  value={emailForm.body}
-                  onChange={(e) => setEmailForm({...emailForm, body: e.target.value})}
-                  placeholder="Write your email here..."
+                  rows={12}
+                  value={selectedDraft.Body || ""}
+                  onChange={(e) =>
+                    setSelectedDraft({ ...selectedDraft, Body: e.target.value })
+                  }
+                  className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white focus:border-teal-600 focus:outline-none text-sm text-slate-800 leading-relaxed resize-y"
                 />
               </div>
             </div>
-            <div className="modal-footer">
-              <button type="button" className="btn-cancel" onClick={() => setIsEmailModalOpen(false)}>Cancel</button>
-              <button type="button" className="btn-save" onClick={handleSendEmail} disabled={isSendingEmail}>
-                {isSendingEmail ? "Sending..." : <><Send size={15} /> Send Email</>}
+
+            <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                className="btn btn-outline text-xs"
+                onClick={async () => {
+                  await fetch(`/api/email-drafts?id=${selectedDraft.Draft_ID}`, {
+                    method: "DELETE",
+                  });
+                  setSelectedDraft(null);
+                  fetchDrafts();
+                  showToast("Draft discarded");
+                }}
+              >
+                <X size={14} /> Discard Draft
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary text-xs"
+                onClick={handleApproveDraft}
+                disabled={isApproving}
+              >
+                <Send size={14} /> {isApproving ? "Sending..." : "Approve & Send"}
               </button>
             </div>
           </div>
+        ) : (
+          <div className="hidden md:flex flex-1 items-center justify-center p-8 bg-slate-50/40 text-center">
+            <div className="max-w-sm">
+              <CheckCircle2 size={40} className="mx-auto mb-3 text-emerald-500 opacity-75" />
+              <h2 className="text-base font-bold text-slate-900 mb-1">
+                {drafts.length > 0
+                  ? `${drafts.length} AI draft${drafts.length === 1 ? "" : "s"} ready for review`
+                  : "No pending AI drafts"}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {drafts.length > 0
+                  ? "Select a draft on the left to review, edit, and send."
+                  : "Open any thread in Active Threads and click AI Draft to compose a reply."}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Inline Toast */}
+      {toast && (
+        <div
+          className={`fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full shadow-lg text-xs font-semibold flex items-center gap-2 ${
+            toast.err ? "bg-red-700 text-white" : "bg-slate-900 text-white"
+          }`}
+        >
+          {toast.err ? (
+            <AlertCircle size={14} />
+          ) : (
+            <Check size={14} className="text-emerald-400" />
+          )}
+          <span>{toast.msg}</span>
         </div>
       )}
     </div>

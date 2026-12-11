@@ -6,7 +6,7 @@ import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
-    const { contactId, templateId, subject, body } = await req.json();
+    const { contactId, templateId, subject, body, attachments } = await req.json();
     
     if (!contactId) {
       return NextResponse.json({ success: false, error: 'Missing contactId' }, { status: 400 });
@@ -15,11 +15,12 @@ export async function POST(req: NextRequest) {
     const { data: userAuth } = await supabase.auth.getUser();
     if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
-    // 1. Get contact email and name
+    // 1. Get contact email and name (scoped to current user)
     const { data: contact, error: contactError } = await supabase
       .from('Contacts')
       .select('Name, Email')
       .eq('Contact_ID', contactId)
+      .eq('user_id', userAuth.user.id)
       .single();
 
     if (contactError || !contact || !contact.Email) {
@@ -92,12 +93,26 @@ export async function POST(req: NextRequest) {
 
     const emailHtml = wrapWithGlobalBranding(innerHtml, companyName, emailSettings.global, undefined, parsedSubject);
 
+    // Build optional Nodemailer attachments
+    const mailAttachments = Array.isArray(attachments)
+      ? attachments
+          .filter((a: any) => a && a.filename && a.content)
+          .slice(0, 5)
+          .map((a: any) => ({
+            filename: String(a.filename),
+            content: String(a.content),
+            encoding: 'base64' as const,
+            ...(a.contentType ? { contentType: String(a.contentType) } : {}),
+          }))
+      : undefined;
+
     // 5. Send the Email
     await transporter.sendMail({
       from: `"${companyName}" <${config.Email_User}>`,
       to: contact.Email,
       subject: parsedSubject,
-      html: emailHtml
+      html: emailHtml,
+      ...(mailAttachments && mailAttachments.length > 0 ? { attachments: mailAttachments } : {}),
     });
 
     return NextResponse.json({ success: true, message: 'Email sent successfully.' });

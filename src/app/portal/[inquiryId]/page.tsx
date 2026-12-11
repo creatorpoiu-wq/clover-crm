@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import PayPalCheckoutButton from "@/components/PayPalCheckoutButton";
 import SquareCheckoutButton from "@/components/SquareCheckoutButton";
+import MessagesView from "@/components/portal/MessagesView";
 
 function parseLocalDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -212,9 +213,8 @@ export default function ClientPortal() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [payingInvoice]);
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMessage.trim() || !data) return;
+  const handleSendPortalMessage = async (messageText: string): Promise<boolean> => {
+    if (!messageText.trim() || !data) return false;
     setSendingMessage(true);
     try {
       const res = await fetch("/api/portal", {
@@ -226,15 +226,19 @@ export default function ClientPortal() {
         body: JSON.stringify({
           action: "send_message",
           inquiryId,
-          payload: { message: newMessage, clientName: data.client.name },
+          payload: { message: messageText, clientName: data.client.name },
         }),
       });
       if (res.ok) {
-        setNewMessage("");
         fetchPortalData();
+        return true;
       } else {
         showToast("Failed to send message.", true);
+        return false;
       }
+    } catch {
+      showToast("Failed to send message.", true);
+      return false;
     } finally {
       setSendingMessage(false);
     }
@@ -798,80 +802,18 @@ export default function ClientPortal() {
 
           {/* MESSAGES TAB */}
           {activeTab === "messages" && (
-            <div className="animate-fade-in flex flex-col h-[calc(100dvh-168px)] lg:h-[calc(100dvh-96px)] min-h-[460px]">
-              <div className="mb-4">
-                <h1 className="page-title">Messages</h1>
-                <p className="page-subtitle">
-                  Direct conversation with {vendor.companyName}.
-                </p>
-              </div>
-
-              <div className="crm-card flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-                  {communications?.length === 0 ? (
-                    <div className="text-center text-sm text-slate-400 my-auto py-12">
-                      No messages yet. Say hello!
-                    </div>
-                  ) : (
-                    communications?.map((msg: any) => {
-                      const isClient =
-                        msg.Last_Contact_By === client.name ||
-                        msg.Last_Contact_By === "Client";
-                      return (
-                        <div
-                          key={msg.Comm_ID}
-                          className={`flex flex-col ${
-                            isClient ? "items-end" : "items-start"
-                          }`}
-                        >
-                          <div className="text-[11px] text-slate-400 mb-1 px-1">
-                            {isClient ? "You" : vendor.companyName} •{" "}
-                            {new Date(msg.Last_Contact_Date).toLocaleString([], {
-                              dateStyle: "short",
-                              timeStyle: "short",
-                            })}
-                          </div>
-                          <div
-                            className="px-4 py-2.5 rounded-2xl max-w-[85%] sm:max-w-[75%] text-sm leading-relaxed whitespace-pre-wrap"
-                            style={{
-                              backgroundColor: isClient ? brandColor : "#f1f5f9",
-                              color: isClient ? "#fff" : "#0f172a",
-                              borderBottomRightRadius: isClient ? 4 : 16,
-                              borderBottomLeftRadius: isClient ? 16 : 4,
-                            }}
-                          >
-                            {msg.Message}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={messagesEndRef} />
-                </div>
-
-                <form
-                  onSubmit={handleSendMessage}
-                  className="p-3 sm:p-4 border-t border-slate-200 bg-white flex items-center gap-2.5"
-                >
-                  <input
-                    type="text"
-                    placeholder="Type a message..."
-                    value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
-                    className="flex-1 rounded-full px-4"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingMessage || !newMessage.trim()}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 h-10 rounded-full text-sm font-semibold text-white border-0 cursor-pointer disabled:opacity-50 shrink-0"
-                    style={{ backgroundColor: brandColor }}
-                  >
-                    <Send size={15} />
-                    <span className="hidden sm:inline">Send</span>
-                  </button>
-                </form>
-              </div>
-            </div>
+            <MessagesView
+              studioName={vendor.companyName}
+              clientName={client.name}
+              clientEmail={client.email}
+              clientPhone={client.phone}
+              serviceType={event.serviceType}
+              eventDate={event.eventDate}
+              questionnaireData={event.questionnaireData}
+              initialMessages={communications || []}
+              onSendMessage={handleSendPortalMessage}
+              isSending={sendingMessage}
+            />
           )}
 
           {/* DOCUMENTS TAB */}
