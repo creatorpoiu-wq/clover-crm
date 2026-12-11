@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { runAutomations } from '@/lib/automationEngine';
+import { generatePortalPin, getPortalPinFromData, mergePortalPin } from '@/lib/portal-pin';
 
 // Inline status flag calculation (replaces deleted statusFlags module)
 function calculateStatusFlag(inquiry: any): string {
@@ -73,6 +74,7 @@ export async function GET(req: NextRequest) {
         Message: latestComm?.Message || null,
         Proposal_Link: latestComm?.Proposal_Link || null,
         Questionnaire_Data: inq.Questionnaire_Data || null,
+        Portal_Pin: getPortalPinFromData(inq.Questionnaire_Data),
       };
 
       return {
@@ -95,16 +97,20 @@ export async function PUT(req: NextRequest) {
     if (authError || !user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { id, Contact_ID, Package_ID, Service_Type, Pipeline_Stage, Estimated_Value, Event_Date, Deliverable_Milestones } = body;
-    
-    if (!id) return NextResponse.json({ success: false, error: "Missing ID" }, { status: 400 });
-
-    const updatePayload: any = {
+    const {
+      id,
+      Contact_ID,
+      Package_ID,
       Service_Type,
       Pipeline_Stage,
       Estimated_Value,
-      Event_Date
-    };
+      Event_Date,
+      Deliverable_Milestones,
+      regeneratePortalPin,
+      ensurePortalPinFlag,
+    } = body;
+
+    if (!id) return NextResponse.json({ success: false, error: "Missing ID" }, { status: 400 });
 
     // Fetch existing inquiry to check if stage changed and get Questionnaire_Data
     const { data: existingInquiry } = await supabase
@@ -113,6 +119,29 @@ export async function PUT(req: NextRequest) {
       .eq('Inquiry_ID', id)
       .eq('user_id', user.id)
       .single();
+
+    // Fast path: generate or rotate a client's 6-digit Portal PIN
+    if (regeneratePortalPin || ensurePortalPinFlag) {
+      const existingPin = getPortalPinFromData(existingInquiry?.Questionnaire_Data);
+      const portalPin = regeneratePortalPin || !existingPin ? generatePortalPin() : existingPin;
+      const updatedQuestionnaire = mergePortalPin(existingInquiry?.Questionnaire_Data, portalPin);
+
+      const { error: pinErr } = await supabase
+        .from('Inquiries')
+        .update({ Questionnaire_Data: updatedQuestionnaire })
+        .eq('Inquiry_ID', id)
+        .eq('user_id', user.id);
+
+      if (pinErr) throw pinErr;
+      return NextResponse.json({ success: true, portalPin });
+    }
+
+    const updatePayload: any = {
+      Service_Type,
+      Pipeline_Stage,
+      Estimated_Value,
+      Event_Date
+    };
 
     if (Deliverable_Milestones !== undefined) {
       updatePayload.Questionnaire_Data = {

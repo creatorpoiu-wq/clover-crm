@@ -286,7 +286,7 @@ export default function CalendarPage() {
   const selectedDayBlocks = blockedDates.filter((b) => b.Date === selectedDayStr);
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-fade-in flex flex-col gap-5 min-w-0">
       {/* Header & Controls */}
       <div className="page-header mb-0">
         <div className="flex flex-wrap items-center gap-3">

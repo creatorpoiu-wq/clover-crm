@@ -19,6 +19,8 @@ import {
   LayoutGrid,
   List,
   Check,
+  Lock,
+  RefreshCw,
 } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
 import DeliverablesManager from "@/components/DeliverablesManager";
@@ -38,6 +40,7 @@ interface InquiryData {
   Package_ID?: number | null;
   Event_Date?: string | null;
   Questionnaire_Data?: any;
+  Portal_Pin?: string | null;
 }
 
 const STAGES = [
@@ -195,14 +198,65 @@ export default function PipelinePage() {
     }
   };
 
-  const copyPortalUrl = (inq: InquiryData) => {
+  const copyPortalUrl = async (inq: InquiryData, includePin = true) => {
     const cleanDomain = customDomain.replace(/^https?:\/\//i, "");
     const baseUrl = cleanDomain ? `https://${cleanDomain}` : window.location.origin;
     const slug = slugifyName(inq.Contact_Name || "client");
     const portalUrl = `${baseUrl}/portal/${slug}-${inq.Inquiry_ID}`;
-    navigator.clipboard.writeText(portalUrl);
+
+    let pin = inq.Portal_Pin || null;
+    if (includePin && !pin) {
+      try {
+        const res = await fetch("/api/inquiries", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: inq.Inquiry_ID, ensurePortalPinFlag: true }),
+        });
+        const data = await res.json();
+        if (data.success && data.portalPin) {
+          pin = data.portalPin;
+          setInquiries((prev) =>
+            prev.map((item) =>
+              item.Inquiry_ID === inq.Inquiry_ID ? { ...item, Portal_Pin: pin } : item
+            )
+          );
+          if (selectedInquiry?.Inquiry_ID === inq.Inquiry_ID) {
+            setSelectedInquiry((prev) => (prev ? { ...prev, Portal_Pin: pin } : prev));
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    const clipboardText =
+      includePin && pin ? `Client Portal: ${portalUrl}\nAccess PIN: ${pin}` : portalUrl;
+    navigator.clipboard.writeText(clipboardText);
     setCopiedId(inq.Inquiry_ID);
     setTimeout(() => setCopiedId(null), 2200);
+  };
+
+  const regeneratePortalPin = async (inq: InquiryData) => {
+    try {
+      const res = await fetch("/api/inquiries", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: inq.Inquiry_ID, regeneratePortalPin: true }),
+      });
+      const data = await res.json();
+      if (data.success && data.portalPin) {
+        setInquiries((prev) =>
+          prev.map((item) =>
+            item.Inquiry_ID === inq.Inquiry_ID ? { ...item, Portal_Pin: data.portalPin } : item
+          )
+        );
+        if (selectedInquiry?.Inquiry_ID === inq.Inquiry_ID) {
+          setSelectedInquiry((prev) => (prev ? { ...prev, Portal_Pin: data.portalPin } : prev));
+        }
+      }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const formatCurrency = (val: number) =>
@@ -744,7 +798,7 @@ export default function PipelinePage() {
                   </div>
 
                   {/* Quick Contact & Portal Actions */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {selectedInquiry.Email && (
                       <a
                         href={`mailto:${selectedInquiry.Email}`}
@@ -761,21 +815,46 @@ export default function PipelinePage() {
                         <Phone size={15} /> Call
                       </a>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-outline text-teal-700 border-teal-200 hover:bg-teal-50"
-                      onClick={() => copyPortalUrl(selectedInquiry)}
-                    >
-                      {copiedId === selectedInquiry.Inquiry_ID ? (
-                        <>
-                          <Check size={15} /> Copied!
-                        </>
-                      ) : (
-                        <>
-                          <LinkIcon size={15} /> Portal Link
-                        </>
-                      )}
-                    </button>
+                  </div>
+
+                  {/* Client Portal Security Card */}
+                  <div className="p-4 rounded-xl bg-teal-50/60 border border-teal-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-800">
+                        <Lock size={12} /> Private Client Portal
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-xs text-slate-600 font-medium">Access PIN:</span>
+                        <span className="font-mono text-sm font-extrabold tracking-[0.2em] text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-teal-200">
+                          {selectedInquiry.Portal_Pin || "Not generated"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        className="btn btn-outline bg-white text-teal-800 border-teal-300 hover:bg-teal-50 text-xs py-1.5 px-3"
+                        onClick={() => copyPortalUrl(selectedInquiry, true)}
+                      >
+                        {copiedId === selectedInquiry.Inquiry_ID ? (
+                          <>
+                            <Check size={14} /> Copied Link &amp; PIN
+                          </>
+                        ) : (
+                          <>
+                            <LinkIcon size={14} /> Copy Link &amp; PIN
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title="Generate a new 6-digit PIN"
+                        className="btn btn-outline bg-white text-slate-600 hover:text-slate-900 text-xs py-1.5 px-2.5"
+                        onClick={() => regeneratePortalPin(selectedInquiry)}
+                      >
+                        <RefreshCw size={13} /> Rotate PIN
+                      </button>
+                    </div>
                   </div>
 
                   {/* Questionnaire Answers */}
@@ -800,7 +879,12 @@ export default function PipelinePage() {
                                   </div>
                                 ));
                               }
-                              if (!value || value === false || key === "Deliverable_Milestones")
+                              if (
+                                !value ||
+                                value === false ||
+                                key === "Deliverable_Milestones" ||
+                                key.startsWith("_")
+                              )
                                 return null;
                               const displayValue = Array.isArray(value)
                                 ? (value as any[]).join(", ")

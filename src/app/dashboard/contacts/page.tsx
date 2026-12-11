@@ -155,7 +155,7 @@ export default function ContactsPage() {
   });
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-fade-in flex flex-col gap-5 min-w-0">
       {/* Header */}
       <div className="page-header mb-0">
         <div>

@@ -22,6 +22,9 @@ export default function RetainerCheckout({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [portalLink, setPortalLink] = useState<string | null>(null);
+  const [portalPin, setPortalPin] = useState<string | null>(null);
+  const [copiedPin, setCopiedPin] = useState(false);
 
   const formatDisplayDate = (dateStr: string | null) => {
     if (!dateStr) return '';
@@ -159,6 +162,8 @@ export default function RetainerCheckout({
       const data = await res.json();
       
       if (data.success) {
+        setPortalLink(data.portalLink || null);
+        setPortalPin(data.portalPin || null);
         setSuccess(true);
         // Also update the Inquiry with the exact Date
         await fetch(`/api/portrait/availability/lock`, {
@@ -183,9 +188,39 @@ export default function RetainerCheckout({
           <CheckCircle2 size={40} />
         </div>
         <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">You&apos;re officially booked!</h2>
-        <p className="text-slate-500 text-base sm:text-lg max-w-lg mx-auto leading-relaxed">
-          Your session on <strong className="text-slate-900">{new Date(selectedDate + 'T00:00:00').toLocaleDateString()}</strong> at <strong className="text-slate-900">{selectedTime}</strong> is securely locked in. A copy of your contract and the receipt have been sent to your email.
+        <p className="text-slate-500 text-base sm:text-lg max-w-lg mx-auto leading-relaxed mb-6">
+          Your session on <strong className="text-slate-900">{new Date(selectedDate + 'T00:00:00').toLocaleDateString()}</strong> at <strong className="text-slate-900">{selectedTime}</strong> is securely locked in. A copy of your contract and receipt have been sent to your email.
         </p>
+        {portalPin && (
+          <div className="max-w-xs mx-auto mb-6 p-5 rounded-2xl bg-slate-50 border border-slate-200">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">
+              Your Private Portal PIN
+            </p>
+            <p className="text-3xl font-extrabold tracking-[0.25em] text-slate-900 mb-3">
+              {portalPin}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(portalPin);
+                setCopiedPin(true);
+                setTimeout(() => setCopiedPin(false), 2000);
+              }}
+              className="btn-outline px-3.5 py-1.5 text-xs"
+            >
+              {copiedPin ? 'PIN Copied!' : 'Copy PIN'}
+            </button>
+          </div>
+        )}
+        {portalLink && (
+          <a
+            href={portalLink}
+            className="inline-flex items-center justify-center px-6 py-3 rounded-xl text-white text-sm font-bold no-underline transition-opacity hover:opacity-95"
+            style={{ backgroundColor: themeColor }}
+          >
+            Access Your Client Portal →
+          </a>
+        )}
       </div>
     );
   }

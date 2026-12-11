@@ -621,7 +621,7 @@ export default function PublicGallery() {
             </span>
           )}
 
-          <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-[0.12em] uppercase leading-[1.08] mb-5 drop-shadow-md text-balance">
+          <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-[0.12em] uppercase leading-[1.08] mb-5 text-white drop-shadow-md text-balance">
             {gallery.Client_Name || gallery.Title}
           </h1>
 

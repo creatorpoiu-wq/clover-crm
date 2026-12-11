@@ -859,7 +859,9 @@ export default function ContactDetailPage({ params }: { params: Promise<{ id: st
                       {inq.Service_Type} - {inq.Event_Date ? new Date(inq.Event_Date).toLocaleDateString() : 'No Date'}
                     </h3>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1rem' }}>
-                      {Object.entries(inq.Questionnaire_Data).map(([key, value]) => (
+                      {Object.entries(inq.Questionnaire_Data)
+                        .filter(([key]) => !key.startsWith('_') && key !== 'Deliverable_Milestones')
+                        .map(([key, value]) => (
                         <div key={key}>
                           <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b', marginBottom: '0.25rem' }}>{key}</div>
                           <div style={{ fontSize: '1rem', color: '#0f172a' }}>{String(value) || '-'}</div>

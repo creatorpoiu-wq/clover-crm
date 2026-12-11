@@ -142,7 +142,7 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="animate-fade-in space-y-6">
+    <div className="animate-fade-in flex flex-col gap-6 min-w-0">
       {/* Page Header */}
       <div className="page-header mb-0">
         <div>

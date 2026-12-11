@@ -120,6 +120,7 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
   const contractContainerRef = useRef<HTMLDivElement>(null);
   const [syncedContractHtml, setSyncedContractHtml] = useState<string | null>(null);
   const [portalLink, setPortalLink] = useState<string | null>(null);
+  const [portalPin, setPortalPin] = useState<string | null>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement>(null);
   const sigPadRef = useRef<any>(null);
 
@@ -319,6 +320,7 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
     if (res.ok) {
       const d = await res.json().catch(() => ({}));
       if (d && d.portalLink) setPortalLink(d.portalLink);
+      if (d && d.portalPin) setPortalPin(d.portalPin);
       setStep('confirm');
     } else {
       const d = await res.json();
@@ -1046,6 +1048,19 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
                 </div>
               )}
             </div>
+            {portalPin && (
+              <div style={{ maxWidth: '320px', margin: '0 auto 1.25rem', padding: '1rem 1.25rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.75rem' }}>
+                <p style={{ margin: '0 0 0.35rem', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>
+                  Your Private Portal PIN
+                </p>
+                <p style={{ margin: '0 0 0.4rem', fontSize: '1.75rem', fontWeight: 900, letterSpacing: '0.25em', color: '#0f172a' }}>
+                  {portalPin}
+                </p>
+                <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b' }}>
+                  Use this PIN whenever you open your Client Portal.
+                </p>
+              </div>
+            )}
             {portalLink && (
               <div style={{ margin: '0 0 1.5rem' }}>
                 <a

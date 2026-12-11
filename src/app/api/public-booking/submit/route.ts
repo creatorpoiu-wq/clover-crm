@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 import { slugifyName } from '@/lib/slugify';
+import { generatePortalPin, getPortalPinFromData, mergePortalPin } from '@/lib/portal-pin';
 import { SquareClient, SquareEnvironment } from 'square';
 import crypto from 'crypto';
 
@@ -16,7 +17,7 @@ function getServiceClient() {
 export async function POST(req: NextRequest) {
   try {
     const supabase = getServiceClient();
-    const { userId, contractId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
+    const { userId, inquiryId: incomingInquiryId, contractId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
 
     // Honeypot check - silently ignore spam
     if (_hp) {
@@ -28,10 +29,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Missing userId' }, { status: 400 });
     }
 
-    // 1. Fetch vendor AppConfig to get Square Access Token (if needed)
+    // 1. Fetch vendor AppConfig to get Square Access Token & branding
     const { data: appConfig } = await supabase
       .from('AppConfig')
-      .select('Company_Name, Email_User, Email_Pass, Square_Access_Token, Email_Settings')
+      .select('Company_Name, Email_User, Email_Pass, Square_Access_Token, Email_Settings, Custom_Domain')
       .eq('user_id', userId)
       .single();
 
@@ -77,7 +78,8 @@ export async function POST(req: NextRequest) {
     const eventDate = questionnaire['Event Date'] || questionnaire.eventDate || null;
     const serviceType = pkg?.Name || 'General Services';
 
-    let finalInquiryId = null;
+    let finalInquiryId: number | null = null;
+    let portalPin: string = generatePortalPin();
 
     if (contractId) {
       // PROPOSAL FLOW: Contract already exists.
@@ -104,17 +106,26 @@ export async function POST(req: NextRequest) {
 
       finalInquiryId = contractData?.Inquiry_ID;
 
-      // 3. Update Inquiry Pipeline Stage, Event Date, and Questionnaire Data
+      // 3. Update Inquiry Pipeline Stage, Event Date, and Questionnaire Data (with unique Portal PIN)
       if (finalInquiryId) {
-        // Fetch Inquiry to get Contact_ID
-        const { data: inq } = await supabase.from('Inquiries').select('Contact_ID').eq('Inquiry_ID', finalInquiryId).single();
-        
+        const { data: inq } = await supabase
+          .from('Inquiries')
+          .select('Contact_ID, Questionnaire_Data')
+          .eq('Inquiry_ID', finalInquiryId)
+          .single();
+
+        portalPin = getPortalPinFromData(inq?.Questionnaire_Data) || portalPin;
+        const mergedQuestionnaire = mergePortalPin(
+          { ...(inq?.Questionnaire_Data || {}), ...(questionnaire || {}) },
+          portalPin
+        );
+
         await supabase
           .from('Inquiries')
-          .update({ 
+          .update({
             Pipeline_Stage: 'Contract Signed',
             Event_Date: eventDate || undefined,
-            Questionnaire_Data: questionnaire
+            Questionnaire_Data: mergedQuestionnaire
           })
           .eq('Inquiry_ID', finalInquiryId);
 
@@ -131,6 +142,52 @@ export async function POST(req: NextRequest) {
             .eq('Contact_ID', inq.Contact_ID);
         }
       }
+
+    } else if (incomingInquiryId) {
+      // PORTRAIT FUNNEL FLOW: Inquiry already exists
+      finalInquiryId = Number(incomingInquiryId);
+      const { data: existingInq } = await supabase
+        .from('Inquiries')
+        .select('Contact_ID, Questionnaire_Data')
+        .eq('Inquiry_ID', finalInquiryId)
+        .single();
+
+      portalPin = getPortalPinFromData(existingInq?.Questionnaire_Data) || portalPin;
+      const mergedQuestionnaire = mergePortalPin(
+        { ...(existingInq?.Questionnaire_Data || {}), ...(questionnaire || {}) },
+        portalPin
+      );
+
+      await supabase
+        .from('Inquiries')
+        .update({
+          Pipeline_Stage: 'Contract Signed',
+          Event_Date: eventDate || undefined,
+          Estimated_Value: totalAmount || undefined,
+          Questionnaire_Data: mergedQuestionnaire
+        })
+        .eq('Inquiry_ID', finalInquiryId);
+
+      if (existingInq?.Contact_ID) {
+        await supabase
+          .from('Contacts')
+          .update({ Status: 'Client' })
+          .eq('Contact_ID', existingInq.Contact_ID);
+      }
+
+      const { error: contractInsertError } = await supabase
+        .from('Contracts')
+        .insert({
+          user_id: userId,
+          Inquiry_ID: finalInquiryId,
+          Contract_Title: `${serviceType} Agreement`,
+          Contract_Text: contractHtml || '',
+          Status: 'Signed',
+          Signed_Date: today,
+          Client_Signature: signature,
+          Type: 'Contract'
+        });
+      if (contractInsertError) throw contractInsertError;
 
     } else {
       // COLD LEAD FLOW: Direct booking from public link without a pre-existing contract.
@@ -164,7 +221,7 @@ export async function POST(req: NextRequest) {
         contactId = newContact.Contact_ID;
       }
 
-      // 2. Create Inquiry
+      // 2. Create Inquiry with unique Portal PIN
       const { data: inquiry, error: inquiryError } = await supabase
         .from('Inquiries')
         .insert({
@@ -174,7 +231,7 @@ export async function POST(req: NextRequest) {
           Event_Date: eventDate,
           Estimated_Value: totalAmount,
           Pipeline_Stage: 'Contract Signed',
-          Questionnaire_Data: questionnaire
+          Questionnaire_Data: mergePortalPin(questionnaire, portalPin)
         })
         .select()
         .single();
@@ -245,7 +302,40 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // AUTOMATION HOOK (optional)
+    // Build Portal Link now so it can be embedded in client confirmation emails
+    const host = req.headers.get('host') || '';
+    const protocol = host.includes('localhost') ? 'http' : 'https';
+    const customDomain = appConfig?.Custom_Domain?.replace(/^https?:\/\//i, '').trim();
+    const baseUrl = customDomain ? `https://${customDomain}` : (host ? `${protocol}://${host}` : '');
+    let resolvedClientName = clientName;
+    let resolvedClientEmail = clientEmail;
+
+    if (finalInquiryId && (!resolvedClientEmail || resolvedClientName === 'Client')) {
+      const { data: inqContact } = await supabase
+        .from('Inquiries')
+        .select('Contacts ( Name, Email )')
+        .eq('Inquiry_ID', finalInquiryId)
+        .single();
+      const cObj = Array.isArray((inqContact as any)?.Contacts)
+        ? (inqContact as any).Contacts[0]
+        : (inqContact as any)?.Contacts;
+      if (cObj?.Name) resolvedClientName = cObj.Name;
+      if (cObj?.Email) resolvedClientEmail = cObj.Email;
+    }
+
+    const slug = slugifyName(resolvedClientName);
+    const portalLink = finalInquiryId ? `${baseUrl}/portal/${slug}-${finalInquiryId}` : null;
+
+    const portalAccessHtml = portalLink ? `
+      <div style="margin: 24px 0; padding: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; text-align: center;">
+        <p style="margin: 0 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b;">Your Private Client Portal PIN</p>
+        <p style="margin: 0 0 16px; font-size: 30px; font-weight: 800; letter-spacing: 0.25em; color: #0f172a;">${portalPin}</p>
+        <a href="${portalLink}" style="display: inline-block; padding: 12px 24px; background: #0f172a; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 14px;">Access Client Portal</a>
+        <p style="margin: 12px 0 0; font-size: 12px; color: #64748b;">Keep this 6-digit PIN safe — you&apos;ll need it whenever you open your portal link.</p>
+      </div>
+    ` : '';
+
+    // AUTOMATION HOOK & PORTAL ACCESS EMAIL
     try {
       if (finalInquiryId) {
         const { data: inquiryDetails } = await supabase
@@ -253,6 +343,8 @@ export async function POST(req: NextRequest) {
           .select('Contact_ID')
           .eq('Inquiry_ID', finalInquiryId)
           .single();
+
+        let sentClientEmailViaAutomation = false;
 
         if (inquiryDetails?.Contact_ID) {
           const { data: automations } = await supabase
@@ -280,11 +372,20 @@ export async function POST(req: NextRequest) {
                 let emailSettings: any = {};
                 try { emailSettings = JSON.parse(config.Email_Settings || '{}'); } catch { emailSettings = {}; }
 
-                const parsedBody = tpl.Body.replace(/\[Name\]|\{Name\}/gi, fName).replace(/\[Client Name\]|\{Client Name\}/gi, contactRow.Name).replace(/\n/g, '<br/>');
-                const parsedSubject = tpl.Subject.replace(/\[Name\]|\{Name\}/gi, fName).replace(/\[Client Name\]|\{Client Name\}/gi, contactRow.Name);
+                const hasPinPlaceholder = /\[Portal PIN\]|\{Portal PIN\}/i.test(tpl.Body);
+                const parsedBody = tpl.Body
+                  .replace(/\[Name\]|\{Name\}/gi, fName)
+                  .replace(/\[Client Name\]|\{Client Name\}/gi, contactRow.Name)
+                  .replace(/\[Portal Link\]|\{Portal Link\}/gi, portalLink || '')
+                  .replace(/\[Portal PIN\]|\{Portal PIN\}/gi, portalPin)
+                  .replace(/\n/g, '<br/>');
+                const parsedSubject = tpl.Subject
+                  .replace(/\[Name\]|\{Name\}/gi, fName)
+                  .replace(/\[Client Name\]|\{Client Name\}/gi, contactRow.Name);
                 
                 const clientInnerHtml = `
                   <div style="font-size: 16px; line-height: 1.6;">${parsedBody}</div>
+                  ${hasPinPlaceholder ? '' : portalAccessHtml}
                 `;
                 const clientEmailHtml = wrapWithGlobalBranding(clientInnerHtml, companyName, emailSettings.global, undefined, parsedSubject);
 
@@ -294,6 +395,7 @@ export async function POST(req: NextRequest) {
                   subject: parsedSubject,
                   html: clientEmailHtml
                 });
+                sentClientEmailViaAutomation = true;
 
                 // Notify the CRM Owner (Vendor)
                 const vendorInnerHtml = `
@@ -302,7 +404,8 @@ export async function POST(req: NextRequest) {
                   <div style="background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; margin: 20px 0;">
                     <p style="margin: 0 0 8px;"><strong>Service:</strong> ${serviceType}</p>
                     <p style="margin: 0 0 8px;"><strong>Total Value:</strong> $${totalAmount}</p>
-                    <p style="margin: 0;"><strong>Date:</strong> ${eventDate || 'Not specified'}</p>
+                    <p style="margin: 0 0 8px;"><strong>Date:</strong> ${eventDate || 'Not specified'}</p>
+                    <p style="margin: 0;"><strong>Client Portal PIN:</strong> ${portalPin}</p>
                   </div>
                   <p>The client has successfully signed the contract. You can view their full questionnaire answers and the signed contract in your CRM dashboard.</p>
                 `;
@@ -318,18 +421,37 @@ export async function POST(req: NextRequest) {
             }
           }
         }
+
+        // Fallback confirmation email with Portal Link + Unique PIN if no automation template sent it
+        if (!sentClientEmailViaAutomation && resolvedClientEmail && appConfig?.Email_User && appConfig?.Email_Pass && portalLink) {
+          const nodemailer = require('nodemailer');
+          const transporter = nodemailer.createTransport({
+            service: 'gmail',
+            auth: { user: appConfig.Email_User, pass: appConfig.Email_Pass }
+          });
+          const companyName = appConfig.Company_Name || 'Your Studio';
+          let emailSettings: any = {};
+          try { emailSettings = JSON.parse(appConfig.Email_Settings || '{}'); } catch { emailSettings = {}; }
+          const first = resolvedClientName.split(' ')[0] || 'there';
+          const fallbackInnerHtml = `
+            <h2 style="color: #0f172a; margin-top: 0;">Booking Confirmed!</h2>
+            <p style="font-size: 15px; line-height: 1.6; color: #334155;">Hi ${first}, thank you for completing your booking for <strong>${serviceType}</strong>. Your private Client Portal is now ready.</p>
+            ${portalAccessHtml}
+          `;
+          const fallbackHtml = wrapWithGlobalBranding(fallbackInnerHtml, companyName, emailSettings.global, undefined, 'Your Private Client Portal Access');
+          await transporter.sendMail({
+            from: `"${companyName}" <${appConfig.Email_User}>`,
+            to: resolvedClientEmail,
+            subject: `Booking Confirmed & Your Client Portal PIN — ${companyName}`,
+            html: fallbackHtml
+          });
+        }
       }
     } catch (e) {
       console.error('Automation error:', e);
     }
 
-    const host = req.headers.get('host') || '';
-    const protocol = host.includes('localhost') ? 'http' : 'https';
-    const baseUrl = host ? `${protocol}://${host}` : '';
-    const slug = slugifyName(clientName);
-    const portalLink = finalInquiryId ? `${baseUrl}/portal/${slug}-${finalInquiryId}` : null;
-
-    return NextResponse.json({ success: true, portalLink });
+    return NextResponse.json({ success: true, portalLink, portalPin: finalInquiryId ? portalPin : null });
   } catch (error: any) {
     console.error('Public booking submit error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

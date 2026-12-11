@@ -34,6 +34,8 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
   const [isProcessing, setIsProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
   const [portalLink, setPortalLink] = useState<string | null>(null);
+  const [portalPin, setPortalPin] = useState<string | null>(null);
+  const [copiedPin, setCopiedPin] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [hpValue, setHpValue] = useState('');
   
@@ -149,6 +151,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Failed to submit booking');
       setPortalLink(data.portalLink || null);
+      setPortalPin(data.portalPin || null);
       setSuccess(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'An error occurred.');
@@ -169,6 +172,30 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
         <p style={{ fontSize: 16, color: '#6b7280', maxWidth: 500, margin: '0 auto 32px', lineHeight: 1.7 }}>
           Thank you, {firstName}! {confirmMessage.replace('[name]', firstName).replace('{name}', firstName)}
         </p>
+        {portalPin && (
+          <div style={{ maxWidth: 340, margin: '0 auto 24px', padding: '18px 20px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#64748b', marginBottom: 6 }}>
+              Your Private Portal PIN
+            </div>
+            <div style={{ fontSize: 30, fontWeight: 900, letterSpacing: '0.25em', color: '#0f172a', marginBottom: 10 }}>
+              {portalPin}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(portalPin);
+                setCopiedPin(true);
+                setTimeout(() => setCopiedPin(false), 2000);
+              }}
+              style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 600, color: '#334155', cursor: 'pointer' }}
+            >
+              {copiedPin ? 'PIN Copied!' : 'Copy PIN'}
+            </button>
+            <p style={{ fontSize: 12, color: '#64748b', margin: '10px 0 0' }}>
+              Keep this 6-digit PIN safe — you&apos;ll enter it to unlock your client portal.
+            </p>
+          </div>
+        )}
         {portalLink && (
           <a
             href={portalLink}

@@ -15,6 +15,9 @@ import {
   ExternalLink,
   X,
   ArrowRight,
+  Lock,
+  ShieldCheck,
+  LogOut,
 } from "lucide-react";
 import PayPalCheckoutButton from "@/components/PayPalCheckoutButton";
 import SquareCheckoutButton from "@/components/SquareCheckoutButton";
@@ -46,6 +49,13 @@ export default function ClientPortal() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isLocked, setIsLocked] = useState(false);
+  const [lockPreview, setLockPreview] = useState<any>(null);
+  const [activePin, setActivePin] = useState<string>("");
+  const [pinDigits, setPinDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [pinError, setPinError] = useState("");
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
+  const pinInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
   const [feedbackNotes, setFeedbackNotes] = useState<Record<number, string>>({});
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
@@ -63,21 +73,122 @@ export default function ClientPortal() {
 
   useEffect(() => {
     if (!inquiryId) return;
-    fetchPortalData();
+    const savedPin =
+      typeof window !== "undefined"
+        ? sessionStorage.getItem(`portal_pin_${inquiryId}`) || ""
+        : "";
+    fetchPortalData(savedPin);
   }, [inquiryId]);
 
-  const fetchPortalData = () => {
-    fetch(`/api/portal?inquiryId=${inquiryId}`, { cache: "no-store" })
+  const fetchPortalData = (pinOverride?: string) => {
+    const pinToUse = pinOverride !== undefined ? pinOverride : activePin;
+    const headers: Record<string, string> = {};
+    if (pinToUse) headers["x-portal-pin"] = pinToUse;
+
+    return fetch(`/api/portal?inquiryId=${inquiryId}`, {
+      cache: "no-store",
+      headers,
+    })
       .then((res) => res.json())
       .then((res) => {
-        if (res.success) {
-          setData(res.portal);
-        } else {
+        if (!res.success) {
           setError(res.error || "Portal not found.");
+          return false;
         }
+        if (res.locked) {
+          setIsLocked(true);
+          setData(null);
+          setLockPreview(res.preview || null);
+          if (res.invalidPin) {
+            setPinError("Incorrect 6-digit PIN. Please check your confirmation email and try again.");
+            setPinDigits(["", "", "", "", "", ""]);
+            setTimeout(() => pinInputRefs.current[0]?.focus(), 40);
+            if (typeof window !== "undefined") {
+              sessionStorage.removeItem(`portal_pin_${inquiryId}`);
+            }
+          }
+          return false;
+        }
+        setIsLocked(false);
+        setPinError("");
+        setActivePin(pinToUse);
+        setData(res.portal);
+        if (pinToUse && typeof window !== "undefined") {
+          sessionStorage.setItem(`portal_pin_${inquiryId}`, pinToUse);
+        }
+        return true;
       })
-      .catch(() => setError("Failed to load portal."))
+      .catch(() => {
+        setError("Failed to load portal.");
+        return false;
+      })
       .finally(() => setLoading(false));
+  };
+
+  const verifyEnteredPin = async (pinString: string) => {
+    if (pinString.length !== 6) {
+      setPinError("Please enter all 6 digits of your PIN.");
+      return;
+    }
+    setIsVerifyingPin(true);
+    setPinError("");
+    await fetchPortalData(pinString);
+    setIsVerifyingPin(false);
+  };
+
+  const handlePinDigitChange = (index: number, rawValue: string) => {
+    const digitsOnly = rawValue.replace(/\D/g, "");
+    if (!digitsOnly) {
+      const next = [...pinDigits];
+      next[index] = "";
+      setPinDigits(next);
+      return;
+    }
+
+    // Support pasting full 6-digit PIN into any box
+    if (digitsOnly.length > 1) {
+      const sliced = digitsOnly.slice(0, 6).split("");
+      const next = ["", "", "", "", "", ""];
+      sliced.forEach((d, i) => {
+        next[i] = d;
+      });
+      setPinDigits(next);
+      const focusIdx = Math.min(sliced.length, 5);
+      pinInputRefs.current[focusIdx]?.focus();
+      if (sliced.length === 6) {
+        verifyEnteredPin(next.join(""));
+      }
+      return;
+    }
+
+    const next = [...pinDigits];
+    next[index] = digitsOnly;
+    setPinDigits(next);
+    setPinError("");
+
+    if (index < 5) {
+      pinInputRefs.current[index + 1]?.focus();
+    } else if (next.every((d) => d.length === 1)) {
+      verifyEnteredPin(next.join(""));
+    }
+  };
+
+  const handlePinKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && !pinDigits[index] && index > 0) {
+      pinInputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleLockPortal = () => {
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem(`portal_pin_${inquiryId}`);
+    }
+    setActivePin("");
+    setPinDigits(["", "", "", "", "", ""]);
+    setPinError("");
+    setData(null);
+    setIsLocked(true);
+    fetchPortalData("");
   };
 
   useEffect(() => {
@@ -108,7 +219,10 @@ export default function ClientPortal() {
     try {
       const res = await fetch("/api/portal", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-portal-pin": activePin,
+        },
         body: JSON.stringify({
           action: "send_message",
           inquiryId,
@@ -131,7 +245,10 @@ export default function ClientPortal() {
     try {
       const res = await fetch("/api/deliverables", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-portal-pin": activePin,
+        },
         body: JSON.stringify({
           id: deliverableId,
           clientStatus: status,
@@ -161,7 +278,10 @@ export default function ClientPortal() {
     try {
       const res = await fetch("/api/portal", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-portal-pin": activePin,
+        },
         body: JSON.stringify({
           action: "mark_paid",
           inquiryId,
@@ -182,8 +302,98 @@ export default function ClientPortal() {
 
   if (loading) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Loading your client portal...
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] text-sm text-slate-500">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-[3px] border-slate-200 border-t-teal-700 animate-spin" />
+          <span>Loading your client portal...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLocked) {
+    const previewColor = lockPreview?.brandColor || "#0f766e";
+    const previewName = lockPreview?.companyName || "Client Portal";
+
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f8f9fb] p-4 sm:p-6">
+        <div className="crm-card max-w-[440px] w-full p-6 sm:p-9 text-center">
+          <div className="flex justify-center mb-5">
+            {lockPreview?.businessLogo ? (
+              <img
+                src={lockPreview.businessLogo}
+                alt={previewName}
+                className="h-11 max-w-[180px] object-contain"
+              />
+            ) : (
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-sm"
+                style={{ backgroundColor: previewColor }}
+              >
+                <Lock size={24} />
+              </div>
+            )}
+          </div>
+
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400 mb-1">
+            {previewName}
+          </p>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-2">
+            Enter Your Access PIN
+          </h1>
+          <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+            For your privacy, please enter the unique 6-digit PIN from your booking confirmation email to unlock your portal.
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              verifyEnteredPin(pinDigits.join(""));
+            }}
+            className="space-y-5"
+          >
+            <div className="flex items-center justify-center gap-2 sm:gap-2.5">
+              {pinDigits.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => {
+                    pinInputRefs.current[idx] = el;
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  autoFocus={idx === 0}
+                  value={digit}
+                  onChange={(e) => handlePinDigitChange(idx, e.target.value)}
+                  onKeyDown={(e) => handlePinKeyDown(idx, e)}
+                  aria-label={`PIN digit ${idx + 1}`}
+                  className="w-11 h-13 sm:w-12 sm:h-14 text-center text-xl font-extrabold text-slate-900 rounded-xl border-2 border-slate-200 focus:border-teal-700 focus:outline-none bg-slate-50/70 focus:bg-white transition-colors"
+                />
+              ))}
+            </div>
+
+            {pinError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                {pinError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isVerifyingPin || pinDigits.join("").length < 6}
+              className="w-full py-3 rounded-xl text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ backgroundColor: previewColor }}
+            >
+              <ShieldCheck size={17} />
+              {isVerifyingPin ? "Verifying PIN..." : "Unlock Client Portal"}
+            </button>
+          </form>
+
+          <p className="text-xs text-slate-400 mt-5">
+            Lost your PIN? Reach out to {previewName} and they can resend it right away.
+          </p>
+        </div>
       </div>
     );
   }
@@ -298,9 +508,20 @@ export default function ClientPortal() {
             </span>
           )}
         </div>
-        <span className="text-xs font-medium text-slate-500 truncate max-w-[140px]">
-          {client.name}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-medium text-slate-500 truncate max-w-[120px]">
+            {client.name}
+          </span>
+          <button
+            type="button"
+            onClick={handleLockPortal}
+            title="Lock portal"
+            aria-label="Lock portal"
+            className="w-8 h-8 rounded-lg border border-slate-200 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 shrink-0 cursor-pointer"
+          >
+            <LogOut size={14} />
+          </button>
+        </div>
       </header>
 
       {/* Desktop Sidebar */}

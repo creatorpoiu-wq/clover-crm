@@ -4,6 +4,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
 import { randomUUID } from 'crypto';
 import { slugifyName } from '@/lib/slugify';
+import { generatePortalPin } from '@/lib/portal-pin';
 
 function getServiceSupabase() {
   return createServiceClient(
@@ -132,7 +133,9 @@ export async function POST(req: NextRequest) {
     }
 
     let inquiryId = null;
+    let portalPin: string | null = null;
     if (contactId) {
+      const generatedPortalPin = generatePortalPin();
       const { data: newInquiry, error: inquiryError } = await supabase
         .from('Inquiries')
         .insert({
@@ -141,7 +144,8 @@ export async function POST(req: NextRequest) {
           Service_Type: booking.Sessions?.Service_Type || booking.Sessions?.Session_Type || 'Session',
           Event_Date: bookedDate,
           Pipeline_Stage: 'Booked',
-          Estimated_Value: amountPaid || 0
+          Estimated_Value: amountPaid || 0,
+          Questionnaire_Data: { _portalPin: generatedPortalPin }
         })
         .select('Inquiry_ID')
         .single();
@@ -150,6 +154,7 @@ export async function POST(req: NextRequest) {
         console.error("Inquiries insert error:", inquiryError);
       } else if (newInquiry) {
         inquiryId = newInquiry.Inquiry_ID;
+        portalPin = generatedPortalPin;
       }
     }
 
@@ -250,10 +255,14 @@ export async function POST(req: NextRequest) {
                 <tr><td style="padding: 0.5rem; font-weight: bold;">Time</td><td style="padding: 0.5rem;">${bookedTime}</td></tr>
               </table>
               ${portalLink ? `
-                <div style="margin: 2rem 0; text-align: center;">
-                  <a href="${portalLink}" style="display: inline-block; padding: 12px 24px; background-color: #0f172a; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">Access Client Portal</a>
+                <div style="margin: 2rem 0; padding: 20px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; text-align: center;">
+                  ${portalPin ? `
+                    <p style="margin: 0 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b;">Your Private Portal PIN</p>
+                    <p style="margin: 0 0 16px; font-size: 28px; font-weight: 800; letter-spacing: 0.25em; color: #0f172a;">${portalPin}</p>
+                  ` : ''}
+                  <a href="${portalLink}" style="display: inline-block; padding: 12px 24px; background-color: #0f172a; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">Access Client Portal</a>
                 </div>
-                <p style="font-size: 0.9rem; color: #64748b;">You can use your Client Portal at any time to view your booking details, contracts, invoices, and deliverables.</p>
+                <p style="font-size: 0.9rem; color: #64748b;">Use your private 6-digit PIN whenever you visit your Client Portal to view your booking details, contracts, invoices, and deliverables.</p>
               ` : ''}
               <p>We look forward to seeing you soon!<br/><br/>Best regards,<br/><strong>${businessName}</strong></p>
             </div>
@@ -288,7 +297,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, booking, inquiryId, portalLink });
+    return NextResponse.json({ success: true, booking, inquiryId, portalLink, portalPin });
   } catch (error: any) {
     console.error('Session Bookings POST error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

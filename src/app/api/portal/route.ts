@@ -1,6 +1,13 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import {
+  ensurePortalPin,
+  getPortalPinFromData,
+  mergePortalPin,
+  stripInternalQuestionnaireKeys,
+  verifyPortalPin,
+} from '@/lib/portal-pin';
 
 // Service role client — bypasses RLS for public read access
 function getServiceClient() {
@@ -52,6 +59,31 @@ export async function GET(req: NextRequest) {
 
     const userId = inquiry.user_id;
 
+    // Fetch minimal Vendor Branding first (safe to show on the PIN lock screen)
+    const { data: config } = await supabase
+      .from('AppConfig')
+      .select('Company_Name, Business_Logo, Brand_Color, Paypal_Client_Id, Enable_Paypal, Enable_Square, Square_App_Id, Square_Location_Id')
+      .eq('user_id', userId)
+      .single();
+
+    // Ensure this inquiry has a unique 6-digit portal PIN and verify server-side
+    const expectedPin = await ensurePortalPin(supabase, parsedInquiryId);
+    const providedPin = req.headers.get('x-portal-pin') || '';
+
+    if (!verifyPortalPin(providedPin, expectedPin)) {
+      return NextResponse.json({
+        success: true,
+        locked: true,
+        invalidPin: Boolean(providedPin.trim()),
+        preview: {
+          companyName: config?.Company_Name || 'Client Portal',
+          businessLogo: config?.Business_Logo || null,
+          brandColor: config?.Brand_Color || '#0f766e',
+          serviceType: inquiry.Service_Type || 'Project Portal',
+        },
+      });
+    }
+
     // 2. Fetch Contracts linked to Inquiry
     const { data: contracts } = await supabase
       .from('Contracts')
@@ -83,14 +115,7 @@ export async function GET(req: NextRequest) {
       .eq('Inquiry_ID', parsedInquiryId)
       .order('Last_Contact_Date', { ascending: true });
 
-    // 6. Fetch Vendor Branding (AppConfig)
-    const { data: config } = await supabase
-      .from('AppConfig')
-      .select('Company_Name, Business_Logo, Brand_Color, Paypal_Client_Id, Enable_Paypal, Enable_Square, Square_App_Id, Square_Location_Id')
-      .eq('user_id', userId)
-      .single();
-
-    // 7. Fetch Uploaded Documents
+    // 6. Fetch Uploaded Documents
     const { data: uploadedDocs } = await supabase
       .from('Contact_Documents')
       .select('Document_ID, Title, Type, File_Data, Upload_Date')
@@ -99,6 +124,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      locked: false,
       portal: {
         vendor: {
           id: inquiry.user_id,
@@ -121,7 +147,7 @@ export async function GET(req: NextRequest) {
           eventDate: inquiry.Event_Date,
           stage: inquiry.Pipeline_Stage,
           estimatedValue: inquiry.Estimated_Value,
-          questionnaireData: inquiry.Questionnaire_Data,
+          questionnaireData: stripInternalQuestionnaireKeys(inquiry.Questionnaire_Data),
           deliverableMilestones: inquiry.Questionnaire_Data?.Deliverable_Milestones || null
         },
         contracts: contracts || [],
@@ -158,9 +184,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Invalid inquiryId' }, { status: 400 });
     }
 
-    // First fetch the inquiry to get user_id (needed for some tables)
-    const { data: inquiry, error: inqErr } = await supabase.from('Inquiries').select('user_id').eq('Inquiry_ID', parsedInquiryId).single();
+    // First fetch the inquiry to get user_id and verify portal PIN
+    const { data: inquiry, error: inqErr } = await supabase
+      .from('Inquiries')
+      .select('user_id, Questionnaire_Data')
+      .eq('Inquiry_ID', parsedInquiryId)
+      .single();
     if (inqErr || !inquiry) return NextResponse.json({ success: false, error: 'Invalid portal link' }, { status: 404 });
+
+    const expectedPin = getPortalPinFromData(inquiry.Questionnaire_Data);
+    const providedPin = req.headers.get('x-portal-pin') || body.pin || '';
+    if (!expectedPin || !verifyPortalPin(providedPin, expectedPin)) {
+      return NextResponse.json({ success: false, error: 'Invalid or missing portal PIN' }, { status: 401 });
+    }
 
     if (action === 'send_message') {
       const { message, clientName } = payload;
@@ -178,8 +214,18 @@ export async function POST(req: NextRequest) {
 
     if (action === 'save_questionnaire') {
       const { questionnaireData } = payload;
+      // Preserve _portalPin and Deliverable_Milestones when updating questionnaire answers
+      const merged = mergePortalPin(
+        {
+          ...(inquiry.Questionnaire_Data?.Deliverable_Milestones
+            ? { Deliverable_Milestones: inquiry.Questionnaire_Data.Deliverable_Milestones }
+            : {}),
+          ...(questionnaireData && typeof questionnaireData === 'object' ? questionnaireData : {}),
+        },
+        expectedPin
+      );
       const { error } = await supabase.from('Inquiries').update({
-        Questionnaire_Data: questionnaireData
+        Questionnaire_Data: merged
       }).eq('Inquiry_ID', parsedInquiryId);
       if (error) throw error;
       return NextResponse.json({ success: true });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { ensurePortalPin } from '@/lib/portal-pin';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -146,7 +147,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       .single();
 
     if (error) throw error;
-    return NextResponse.json({ success: true, proposal: data });
+
+    // When a proposal is accepted and linked to an Inquiry, ensure its private 6-digit Portal PIN exists immediately
+    let portalPin: string | null = null;
+    if (status === 'Accepted' && data?.Inquiry_ID) {
+      portalPin = await ensurePortalPin(serviceClient, Number(data.Inquiry_ID));
+    }
+
+    return NextResponse.json({ success: true, proposal: data, portalPin });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
