@@ -3,6 +3,8 @@ export interface PreDesignedTemplate {
   type: 'email' | 'contract' | 'invoice';
   title: string;
   subtitle: string;
+  tag?: string;
+  description?: string;
   image: string;
   subject?: string;
   body?: string;
@@ -10,12 +12,70 @@ export interface PreDesignedTemplate {
 }
 
 export const PRE_DESIGNED_TEMPLATES: PreDesignedTemplate[] = [
-  // --- EMAILS ---
+  // --- PHOTOGRAPHY STARTER EMAILS ---
+  {
+    id: 'e-inquiry',
+    type: 'email',
+    title: 'Wedding & Session Inquiry Reply',
+    subtitle: 'Email Template',
+    tag: 'Inquiry Reply',
+    description: 'Warm first response confirming availability check and inviting couples to a discovery call.',
+    image: '/templates/email.png',
+    subject: 'Thank you for reaching out — [Event Date] availability!',
+    body: `<p>Hi [Client Name],</p>
+<p>Thank you so much for inquiring with <strong>[Business Name]</strong>! Your plans at [Venue] sound incredible, and we would be honored to capture your day.</p>
+<p>We currently have your date open on our calendar! I've attached our collection guide below so you can browse full-day coverage options, film add-ons, and heirloom albums.</p>
+<p>Would you love to hop on a quick 15-minute call this week to chat through your vision and timeline?</p>
+<p>Warmly,<br>[Your Name]</p>`
+  },
+  {
+    id: 'e-retainer',
+    type: 'email',
+    title: 'Retainer & Booking Confirmation',
+    subtitle: 'Email Template',
+    tag: 'Booking Confirmed',
+    description: 'Confirms signed contract + retainer received and introduces the client portal & questionnaire.',
+    image: '/templates/email.png',
+    subject: "You're officially booked! Welcome to [Business Name]",
+    body: `<p>Hi [Client Name],</p>
+<p>We received your signed agreement and retainer — <strong>[Event Date]</strong> is officially locked on our calendar!</p>
+<p>Here is what happens next inside your private Client Portal:</p>
+<ol>
+  <li>Complete your planning questionnaire whenever you're ready.</li>
+  <li>We'll schedule your timeline &amp; shot-list call 6 weeks before your date.</li>
+  <li>Message us anytime directly through your portal with venue or inspiration updates.</li>
+</ol>
+<p>We are so excited to celebrate with you!</p>
+<p>Warmly,<br>[Your Name]</p>`
+  },
+  {
+    id: 'e-gallery',
+    type: 'email',
+    title: 'Gallery Delivery & Print Store Follow-Up',
+    subtitle: 'Email Template',
+    tag: 'Gallery Delivery',
+    description: 'Delivers the online photo & film gallery link with proofing tips and Print Store invite.',
+    image: '/templates/email.png',
+    subject: 'Your gallery is ready! [Client Name] Photos & Films',
+    body: `<p>Hi [Client Name],</p>
+<p>The wait is over — your full online gallery is ready to view, download, and share with family and friends!</p>
+<p><strong>A few tips as you explore:</strong></p>
+<ul>
+  <li>Tap the heart icon on your favorite frames to build your favorites list.</li>
+  <li>Download full-resolution photos individually or as a ZIP archive.</li>
+  <li>Visit the built-in <strong>Print Store</strong> right inside your gallery for museum-grade prints, framed wall art, and linen heirloom albums.</li>
+</ul>
+<p>Thank you again for trusting us with your memories!</p>
+<p>With gratitude,<br>[Your Name]</p>`
+  },
+  // --- GENERAL EMAILS ---
   {
     id: 'e1',
     type: 'email',
     title: 'Client Welcome & Onboarding',
     subtitle: 'Email Template',
+    tag: 'Onboarding',
+    description: 'Structured onboarding email outlining questionnaire, kickoff call, and retainer milestones.',
     image: '/templates/email.png',
     subject: 'Welcome to [Business Name]! Let\'s get started',
     body: `<p>Hi [Client Name],</p>
