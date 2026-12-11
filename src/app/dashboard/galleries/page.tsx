@@ -1,7 +1,22 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Plus, Image as ImageIcon, Video, Layers, Link as LinkIcon, Trash2, Edit2, Copy, ExternalLink, Calendar } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import {
+  Plus,
+  Image as ImageIcon,
+  Video,
+  Layers,
+  Copy,
+  ExternalLink,
+  Calendar,
+  Search,
+  Lock,
+  Check,
+  Trash2,
+  X,
+  ArrowUpRight,
+  FolderOpen,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -10,10 +25,11 @@ interface Gallery {
   Title: string;
   Client_Name: string | null;
   Event_Date: string | null;
-  Gallery_Type: 'photos' | 'videos' | 'both';
+  Gallery_Type: "photos" | "videos" | "both";
   Cover_Image: string | null;
   Slug: string;
   Is_Published: boolean;
+  Password?: string | null;
   Photo_Count: number;
   Video_Count: number;
 }
@@ -22,34 +38,61 @@ export default function GalleriesList() {
   const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState<'all' | 'photos' | 'videos' | 'both'>('all');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "photos" | "videos" | "both">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [customDomain, setCustomDomain] = useState("");
-  
-  // Modal state
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Create modal state
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newType, setNewType] = useState<'photos' | 'videos' | 'both'>('photos');
+  const [newClientName, setNewClientName] = useState("");
+  const [newEventDate, setNewEventDate] = useState("");
+  const [newType, setNewType] = useState<"photos" | "videos" | "both">("photos");
   const [newSlug, setNewSlug] = useState("");
+  const [createError, setCreateError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-  
+
+  // Delete confirmation modal
+  const [deletingGallery, setDeletingGallery] = useState<Gallery | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const router = useRouter();
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  };
 
   useEffect(() => {
     fetchGalleries();
   }, []);
 
+  useEffect(() => {
+    if (!isNewModalOpen && !deletingGallery) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsNewModalOpen(false);
+        setDeletingGallery(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isNewModalOpen, deletingGallery]);
+
   const fetchGalleries = async () => {
     try {
-      const res = await fetch('/api/galleries');
+      const res = await fetch("/api/galleries");
       const data = await res.json();
       if (data.success) {
-        setGalleries(data.data);
+        setGalleries(data.data || []);
         if (data.customDomain) setCustomDomain(data.customDomain);
       } else {
-        setError(data.error);
+        setError(data.error || "Failed to load galleries.");
       }
-    } catch (err: any) {
-      setError("Failed to fetch galleries");
+    } catch {
+      setError("Failed to fetch galleries.");
     } finally {
       setLoading(false);
     }
@@ -57,161 +100,386 @@ export default function GalleriesList() {
 
   const handleCreateGallery = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle || !newSlug) return;
-    
+    setCreateError("");
+    if (!newTitle.trim() || !newSlug.trim()) {
+      setCreateError("Please enter a title and URL slug.");
+      return;
+    }
+
     setIsCreating(true);
     try {
-      const res = await fetch('/api/galleries', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/galleries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          Title: newTitle,
-          Slug: newSlug,
-          Gallery_Type: newType
-        })
+          Title: newTitle.trim(),
+          Client_Name: newClientName.trim() || null,
+          Event_Date: newEventDate || null,
+          Slug: newSlug.trim(),
+          Gallery_Type: newType,
+        }),
       });
       const data = await res.json();
-      
+
       if (data.success) {
         setIsNewModalOpen(false);
         router.push(`/dashboard/galleries/${data.data.Gallery_ID}`);
       } else {
-        alert(data.error || "Failed to create gallery");
+        setCreateError(data.error || "Failed to create gallery.");
       }
-    } catch (err) {
-      alert("An error occurred");
+    } catch {
+      setCreateError("Network error occurred while creating gallery.");
     } finally {
       setIsCreating(false);
     }
   };
 
+  const handleDeleteGallery = async () => {
+    if (!deletingGallery) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/galleries/${deletingGallery.Gallery_ID}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        setGalleries((prev) => prev.filter((g) => g.Gallery_ID !== deletingGallery.Gallery_ID));
+        setDeletingGallery(null);
+        showToast("Gallery deleted");
+      } else {
+        showToast(data.error || "Failed to delete gallery");
+      }
+    } catch {
+      showToast("Failed to delete gallery");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const generateSlug = (title: string) => {
-    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+    const slug = title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)+/g, "");
     setNewSlug(slug);
   };
 
   const getBaseUrl = () => {
     if (customDomain) {
-      return customDomain.startsWith('http') ? customDomain : `https://${customDomain}`;
+      return customDomain.startsWith("http") ? customDomain : `https://${customDomain}`;
     }
-    return window.location.origin;
+    return typeof window !== "undefined" ? window.location.origin : "";
   };
 
   const copyLink = (slug: string) => {
     const url = `${getBaseUrl()}/gallery/${slug}`;
     navigator.clipboard.writeText(url);
-    alert("Gallery link copied to clipboard!");
+    showToast("Gallery link copied to clipboard");
   };
 
-  const filteredGalleries = filter === 'all' 
-    ? galleries 
-    : galleries.filter(g => g.Gallery_Type === filter);
+  const formatLocalDate = (dateStr: string) => {
+    const dateOnly = dateStr.split("T")[0];
+    const parts = dateOnly.split("-").map(Number);
+    if (parts.length === 3 && parts.every(Number.isFinite)) {
+      return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    }
+    return new Date(dateStr).toLocaleDateString();
+  };
+
+  const stats = useMemo(() => {
+    const published = galleries.filter((g) => g.Is_Published).length;
+    const totalPhotos = galleries.reduce((sum, g) => sum + (g.Photo_Count || 0), 0);
+    const totalVideos = galleries.reduce((sum, g) => sum + (g.Video_Count || 0), 0);
+    return { total: galleries.length, published, totalPhotos, totalVideos };
+  }, [galleries]);
+
+  const filteredGalleries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return galleries.filter((g) => {
+      const matchesType = typeFilter === "all" || g.Gallery_Type === typeFilter;
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "published" ? g.Is_Published : !g.Is_Published);
+      const matchesSearch =
+        !q ||
+        g.Title?.toLowerCase().includes(q) ||
+        g.Client_Name?.toLowerCase().includes(q) ||
+        g.Slug?.toLowerCase().includes(q);
+      return matchesType && matchesStatus && matchesSearch;
+    });
+  }, [galleries, typeFilter, statusFilter, searchQuery]);
 
   const getIconForType = (type: string) => {
-    if (type === 'photos') return <ImageIcon size={16} />;
-    if (type === 'videos') return <Video size={16} />;
-    return <Layers size={16} />;
+    if (type === "photos") return <ImageIcon size={13} />;
+    if (type === "videos") return <Video size={13} />;
+    return <Layers size={13} />;
   };
 
   return (
-    <div style={{ padding: "2rem", maxWidth: "1200px", margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "2rem" }}>
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
-          <h1 style={{ fontSize: "1.875rem", fontWeight: "bold", color: "#0f172a", margin: 0 }}>Client Galleries</h1>
-          <p style={{ color: "#64748b", margin: "0.5rem 0 0 0" }}>Deliver beautiful photo and video collections to your clients.</p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+            Client Galleries
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Deliver curated photo and film collections with proofing, downloads, and print sales.
+          </p>
         </div>
-        <button 
-          onClick={() => setIsNewModalOpen(true)}
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", backgroundColor: "#0f172a", color: "white", border: "none", padding: "0.75rem 1.5rem", borderRadius: "0.5rem", fontWeight: 600, cursor: "pointer" }}
+        <button
+          type="button"
+          onClick={() => {
+            setCreateError("");
+            setNewTitle("");
+            setNewClientName("");
+            setNewEventDate("");
+            setNewSlug("");
+            setNewType("photos");
+            setIsNewModalOpen(true);
+          }}
+          className="inline-flex items-center justify-center gap-2 bg-teal-700 hover:bg-teal-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
         >
-          <Plus size={18} /> New Gallery
+          <Plus size={17} /> New Gallery
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '2rem' }}>
-        {['all', 'photos', 'videos', 'both'].map((type) => (
-          <button 
-            key={type}
-            onClick={() => setFilter(type as any)}
-            style={{ 
-              padding: '0.5rem 1rem', 
-              borderRadius: '2rem', 
-              border: filter === type ? '1px solid #0f172a' : '1px solid #e2e8f0', 
-              background: filter === type ? '#0f172a' : 'white',
-              color: filter === type ? 'white' : '#64748b',
-              fontWeight: 500,
-              fontSize: '0.875rem',
-              cursor: 'pointer',
-              textTransform: 'capitalize'
-            }}
-          >
-            {type}
-          </button>
-        ))}
+      {/* Stats Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <div className="crm-card p-4">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Collections</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{stats.total}</div>
+        </div>
+        <div className="crm-card p-4">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Published</div>
+          <div className="text-2xl font-extrabold text-teal-700 mt-1 tabular-nums">{stats.published}</div>
+        </div>
+        <div className="crm-card p-4">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Photos</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{stats.totalPhotos.toLocaleString()}</div>
+        </div>
+        <div className="crm-card p-4">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Films</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{stats.totalVideos.toLocaleString()}</div>
+        </div>
       </div>
 
+      {/* Search & Filters */}
+      <div className="crm-card p-3 sm:p-4 mb-6 flex flex-col md:flex-row md:items-center gap-3">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search galleries by title, client, or URL slug..."
+            className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-teal-600 focus:outline-none text-sm text-slate-900"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            {(["all", "published", "draft"] as const).map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                  statusFilter === status
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {status}
+              </button>
+            ))}
+          </div>
+
+          <div className="tabs-scroll border-b-0 gap-1.5">
+            {(["all", "photos", "videos", "both"] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setTypeFilter(type)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors cursor-pointer whitespace-nowrap ${
+                  typeFilter === type
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
+          {error}
+        </div>
+      )}
+
+      {/* Gallery Grid */}
       {loading ? (
-        <div style={{ textAlign: "center", padding: "4rem", color: "#64748b" }}>Loading galleries...</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="crm-card overflow-hidden animate-pulse">
+              <div className="aspect-[16/10] bg-slate-200/70" />
+              <div className="p-4 space-y-2.5">
+                <div className="h-4 bg-slate-200 rounded w-2/3" />
+                <div className="h-3 bg-slate-100 rounded w-1/2" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : filteredGalleries.length === 0 ? (
-        <div style={{ backgroundColor: "white", padding: "4rem 2rem", borderRadius: "1rem", border: "1px dashed #cbd5e1", textAlign: "center" }}>
-          <ImageIcon size={48} style={{ margin: "0 auto 1rem auto", color: "#cbd5e1" }} />
-          <h3 style={{ fontSize: "1.25rem", fontWeight: 600, color: "#0f172a", margin: "0 0 0.5rem 0" }}>No galleries found</h3>
-          <p style={{ color: "#64748b", margin: "0 0 1.5rem 0" }}>Get started by creating your first client gallery delivery.</p>
-          <button 
-            onClick={() => setIsNewModalOpen(true)}
-            style={{ backgroundColor: "white", color: "#0f172a", border: "1px solid #0f172a", padding: "0.5rem 1rem", borderRadius: "0.5rem", fontWeight: 600, cursor: "pointer" }}
-          >
-            Create Gallery
-          </button>
+        <div className="crm-card p-10 sm:p-16 text-center border-dashed">
+          <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+            <FolderOpen size={28} />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">
+            {galleries.length === 0 ? "No galleries yet" : "No matching galleries"}
+          </h3>
+          <p className="text-sm text-slate-500 max-w-sm mx-auto mb-5">
+            {galleries.length === 0
+              ? "Create your first client gallery to upload photos, enable proofing, and share a branded link."
+              : "Try adjusting your search query or filters."}
+          </p>
+          {galleries.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setIsNewModalOpen(true)}
+              className="inline-flex items-center gap-2 bg-teal-700 hover:bg-teal-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
+            >
+              <Plus size={16} /> Create Gallery
+            </button>
+          )}
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "1.5rem" }}>
-          {filteredGalleries.map(gallery => (
-            <div key={gallery.Gallery_ID} style={{ backgroundColor: "white", borderRadius: "1rem", overflow: "hidden", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column" }}>
-              <div style={{ height: "180px", backgroundColor: "#f1f5f9", backgroundImage: gallery.Cover_Image ? `url(${gallery.Cover_Image})` : 'none', backgroundSize: "cover", backgroundPosition: "center", position: "relative" }}>
-                {!gallery.Cover_Image && (
-                  <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", color: "#cbd5e1" }}>
-                    <ImageIcon size={40} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredGalleries.map((gallery) => (
+            <div
+              key={gallery.Gallery_ID}
+              className="crm-card overflow-hidden flex flex-col group hover:border-slate-300 hover:shadow-md transition-all"
+            >
+              <Link
+                href={`/dashboard/galleries/${gallery.Gallery_ID}`}
+                className="block relative aspect-[16/10] bg-slate-100 overflow-hidden"
+              >
+                {gallery.Cover_Image ? (
+                  <img
+                    src={gallery.Cover_Image}
+                    alt={gallery.Title}
+                    loading="lazy"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-300">
+                    <ImageIcon size={36} />
+                    <span className="text-xs font-medium mt-1.5 text-slate-400">No cover photo</span>
                   </div>
                 )}
-                <div style={{ position: "absolute", top: "0.75rem", right: "0.75rem", display: "flex", gap: "0.5rem" }}>
-                  <span style={{ backgroundColor: gallery.Is_Published ? "#dcfce7" : "#f1f5f9", color: gallery.Is_Published ? "#166534" : "#475569", padding: "0.25rem 0.5rem", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: 600 }}>
+
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/50 to-transparent pointer-events-none" />
+
+                <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                  {gallery.Password && (
+                    <span
+                      title="Password protected"
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-900/75 text-white backdrop-blur-xs"
+                    >
+                      <Lock size={12} />
+                    </span>
+                  )}
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide ${
+                      gallery.Is_Published
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-white/90 text-slate-700"
+                    }`}
+                  >
                     {gallery.Is_Published ? "Published" : "Draft"}
                   </span>
                 </div>
-                <div style={{ position: "absolute", bottom: "0.75rem", left: "0.75rem", backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", color: "white", padding: "0.25rem 0.5rem", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: 500, display: "flex", alignItems: "center", gap: "0.35rem" }}>
+
+                <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 bg-black/60 backdrop-blur-xs text-white px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize">
                   {getIconForType(gallery.Gallery_Type)}
-                  <span style={{ textTransform: "capitalize" }}>{gallery.Gallery_Type}</span>
+                  <span>{gallery.Gallery_Type}</span>
                 </div>
-              </div>
-              
-              <div style={{ padding: "1.25rem", flex: 1, display: "flex", flexDirection: "column" }}>
-                <h3 style={{ margin: "0 0 0.25rem 0", fontSize: "1.125rem", fontWeight: 600, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              </Link>
+
+              <div className="p-4 flex-1 flex flex-col">
+                <Link
+                  href={`/dashboard/galleries/${gallery.Gallery_ID}`}
+                  className="text-base font-bold text-slate-900 hover:text-teal-700 transition-colors truncate"
+                >
                   {gallery.Title}
-                </h3>
-                <p style={{ margin: "0 0 1rem 0", fontSize: "0.875rem", color: "#64748b", display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  {gallery.Client_Name || "No client specified"}
-                  {gallery.Event_Date && <> &bull; <Calendar size={12}/> {new Date(gallery.Event_Date).toLocaleDateString()}</>}
-                </p>
-                
-                <div style={{ marginTop: "auto", paddingTop: "1rem", borderTop: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ fontSize: "0.875rem", color: "#64748b" }}>
-                    {gallery.Gallery_Type === 'photos' || gallery.Gallery_Type === 'both' ? `${gallery.Photo_Count} photos` : ''}
-                    {gallery.Gallery_Type === 'both' ? ' • ' : ''}
-                    {gallery.Gallery_Type === 'videos' || gallery.Gallery_Type === 'both' ? `${gallery.Video_Count} videos` : ''}
+                </Link>
+
+                <div className="text-xs text-slate-500 mt-1 flex items-center flex-wrap gap-x-2 gap-y-1">
+                  <span className="truncate">{gallery.Client_Name || "No client assigned"}</span>
+                  {gallery.Event_Date && (
+                    <>
+                      <span className="text-slate-300">•</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar size={11} />
+                        {formatLocalDate(gallery.Event_Date)}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="mt-auto pt-3.5 mt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="text-xs font-medium text-slate-500 tabular-nums">
+                    {(gallery.Gallery_Type === "photos" || gallery.Gallery_Type === "both") && (
+                      <span>{gallery.Photo_Count || 0} photos</span>
+                    )}
+                    {gallery.Gallery_Type === "both" && <span className="mx-1.5 text-slate-300">•</span>}
+                    {(gallery.Gallery_Type === "videos" || gallery.Gallery_Type === "both") && (
+                      <span>{gallery.Video_Count || 0} films</span>
+                    )}
                   </div>
-                  
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <button onClick={() => copyLink(gallery.Slug)} title="Copy Link" style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", padding: "0.25rem" }}>
-                      <Copy size={16} />
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => copyLink(gallery.Slug)}
+                      title="Copy client link"
+                      aria-label="Copy client link"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                    >
+                      <Copy size={15} />
                     </button>
                     {gallery.Is_Published && (
-                      <Link href={`${getBaseUrl()}/gallery/${gallery.Slug}`} target="_blank" title="View Live" style={{ color: "#64748b", padding: "0.25rem" }}>
-                        <ExternalLink size={16} />
+                      <Link
+                        href={`${getBaseUrl()}/gallery/${gallery.Slug}`}
+                        target="_blank"
+                        title="Open live gallery"
+                        aria-label="Open live gallery"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                      >
+                        <ExternalLink size={15} />
                       </Link>
                     )}
-                    <Link href={`/dashboard/galleries/${gallery.Gallery_ID}`} title="Edit" style={{ color: "#3b82f6", padding: "0.25rem" }}>
-                      <Edit2 size={16} />
+                    <button
+                      type="button"
+                      onClick={() => setDeletingGallery(gallery)}
+                      title="Delete gallery"
+                      aria-label="Delete gallery"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                    <Link
+                      href={`/dashboard/galleries/${gallery.Gallery_ID}`}
+                      className="ml-1 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-teal-700 text-white text-xs font-semibold transition-colors"
+                    >
+                      Manage <ArrowUpRight size={13} />
                     </Link>
                   </div>
                 </div>
@@ -221,72 +489,192 @@ export default function GalleriesList() {
         </div>
       )}
 
-      {/* New Gallery Modal */}
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-full shadow-lg text-sm font-medium flex items-center gap-2">
+          <Check size={15} className="text-emerald-400" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Create New Gallery Modal */}
       {isNewModalOpen && (
-        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }}>
-          <div style={{ backgroundColor: "white", padding: "2rem", borderRadius: "1rem", width: "100%", maxWidth: "500px", boxShadow: "0 20px 25px -5px rgba(0,0,0,0.1)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-              <h2 style={{ fontSize: "1.25rem", fontWeight: "bold", margin: 0 }}>Create New Gallery</h2>
-              <button onClick={() => setIsNewModalOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}>&times;</button>
-            </div>
-            
-            <form onSubmit={handleCreateGallery} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create new gallery"
+          onClick={() => setIsNewModalOpen(false)}
+        >
+          <div className="modal-box max-w-[500px] w-full p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-5">
               <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "#334155", marginBottom: "0.5rem" }}>Collection Title</label>
-                <input 
+                <h2 className="text-lg font-extrabold text-slate-900">Create New Gallery</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  A starter album is created automatically so you can upload right away.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setIsNewModalOpen(false)}
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {createError && (
+              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {createError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateGallery} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Collection Title *
+                </label>
+                <input
                   autoFocus
                   required
-                  type="text" 
-                  value={newTitle} 
-                  onChange={(e) => { setNewTitle(e.target.value); generateSlug(e.target.value); }}
+                  type="text"
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    generateSlug(e.target.value);
+                  }}
                   placeholder="e.g. Emma & Alex Wedding"
-                  style={{ width: "100%", padding: "0.75rem", borderRadius: "0.5rem", border: "1px solid #cbd5e1" }}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
                 />
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "#334155", marginBottom: "0.5rem" }}>URL Slug</label>
-                <div style={{ display: "flex", alignItems: "center" }}>
-                  <span style={{ padding: "0.75rem", backgroundColor: "#f1f5f9", border: "1px solid #cbd5e1", borderRight: "none", borderRadius: "0.5rem 0 0 0.5rem", color: "#64748b", fontSize: "0.875rem" }}>
-                    /gallery/
-                  </span>
-                  <input 
-                    required
-                    type="text" 
-                    value={newSlug} 
-                    onChange={(e) => setNewSlug(e.target.value)}
-                    style={{ flex: 1, padding: "0.75rem", borderRadius: "0 0.5rem 0.5rem 0", border: "1px solid #cbd5e1" }}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Client Name
+                  </label>
+                  <input
+                    type="text"
+                    value={newClientName}
+                    onChange={(e) => setNewClientName(e.target.value)}
+                    placeholder="e.g. Emma & Alex"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Event Date
+                  </label>
+                  <input
+                    type="date"
+                    value={newEventDate}
+                    onChange={(e) => setNewEventDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "#334155", marginBottom: "0.5rem" }}>Gallery Type</label>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem" }}>
-                  <button type="button" onClick={() => setNewType('photos')} style={{ padding: "0.75rem", border: newType === 'photos' ? "2px solid #0f172a" : "1px solid #cbd5e1", borderRadius: "0.5rem", background: "white", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem", color: newType === 'photos' ? "#0f172a" : "#64748b" }}>
-                    <ImageIcon size={20} />
-                    <span style={{ fontSize: "0.875rem", fontWeight: 500 }}>Photos</span>
-                  </button>
-                  <button type="button" onClick={() => setNewType('videos')} style={{ padding: "0.75rem", border: newType === 'videos' ? "2px solid #0f172a" : "1px solid #cbd5e1", borderRadius: "0.5rem", background: "white", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem", color: newType === 'videos' ? "#0f172a" : "#64748b" }}>
-                    <Video size={20} />
-                    <span style={{ fontSize: "0.875rem", fontWeight: 500 }}>Videos</span>
-                  </button>
-                  <button type="button" onClick={() => setNewType('both')} style={{ padding: "0.75rem", border: newType === 'both' ? "2px solid #0f172a" : "1px solid #cbd5e1", borderRadius: "0.5rem", background: "white", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem", color: newType === 'both' ? "#0f172a" : "#64748b" }}>
-                    <Layers size={20} />
-                    <span style={{ fontSize: "0.875rem", fontWeight: 500 }}>Both</span>
-                  </button>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  URL Slug *
+                </label>
+                <div className="flex items-stretch">
+                  <span className="px-3 py-2.5 bg-slate-100 border border-slate-300 border-r-0 rounded-l-lg text-slate-500 text-xs font-medium flex items-center">
+                    /gallery/
+                  </span>
+                  <input
+                    required
+                    type="text"
+                    value={newSlug}
+                    onChange={(e) => setNewSlug(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2.5 rounded-r-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
+                  />
                 </div>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "1rem" }}>
-                <button type="button" onClick={() => setIsNewModalOpen(false)} style={{ padding: "0.75rem 1.5rem", borderRadius: "0.5rem", border: "1px solid #cbd5e1", background: "white", fontWeight: 600, cursor: "pointer", color: "#334155" }}>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Gallery Type
+                </label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      { id: "photos", label: "Photos", icon: <ImageIcon size={18} /> },
+                      { id: "videos", label: "Videos", icon: <Video size={18} /> },
+                      { id: "both", label: "Both", icon: <Layers size={18} /> },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewType(opt.id)}
+                      className={`p-3 rounded-xl border-2 flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+                        newType === opt.id
+                          ? "border-teal-700 bg-teal-50/60 text-teal-800"
+                          : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
+                      }`}
+                    >
+                      {opt.icon}
+                      <span className="text-xs font-bold">{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsNewModalOpen(false)}
+                  className="btn-outline px-4 py-2 text-sm"
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={isCreating} style={{ padding: "0.75rem 1.5rem", borderRadius: "0.5rem", border: "none", background: "#0f172a", color: "white", fontWeight: 600, cursor: isCreating ? "not-allowed" : "pointer", opacity: isCreating ? 0.7 : 1 }}>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                >
                   {isCreating ? "Creating..." : "Create Gallery"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingGallery && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete gallery"
+          onClick={() => !isDeleting && setDeletingGallery(null)}
+        >
+          <div className="modal-box max-w-[420px] w-full p-6" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-extrabold text-slate-900 mb-2">Delete Gallery?</h2>
+            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+              This will permanently remove <strong>{deletingGallery.Title}</strong> along with its albums and media entries. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeletingGallery(null)}
+                className="btn-outline px-4 py-2 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleDeleteGallery}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {isDeleting ? "Deleting..." : "Delete Permanently"}
+              </button>
+            </div>
           </div>
         </div>
       )}

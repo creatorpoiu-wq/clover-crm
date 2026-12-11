@@ -36,22 +36,46 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    
+
+    const cleanSlug = String(body.Slug || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/(^-|-$)+/g, '');
+
+    if (!body.Title?.trim() || !cleanSlug) {
+      return NextResponse.json({ success: false, error: 'Title and valid URL slug are required.' }, { status: 400 });
+    }
+
     const { data, error } = await supabase
       .from('Galleries')
       .insert({
         User_ID: user.id,
-        Title: body.Title,
-        Client_Name: body.Client_Name || null,
+        Title: body.Title.trim(),
+        Client_Name: body.Client_Name?.trim() || null,
         Event_Date: body.Event_Date || null,
         Gallery_Type: body.Gallery_Type || 'photos',
-        Slug: body.Slug,
+        Slug: cleanSlug,
         Is_Published: body.Is_Published || false
       })
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return NextResponse.json({ success: false, error: 'That URL slug is already in use. Please choose another.' }, { status: 409 });
+      }
+      throw error;
+    }
+
+    // Auto-create a default "Highlights" album so the photographer can upload immediately
+    await supabase
+      .from('Gallery_Albums')
+      .insert({
+        Gallery_ID: data.Gallery_ID,
+        Name: body.Gallery_Type === 'videos' ? 'Films' : 'Highlights',
+        Sort_Order: 0
+      });
 
     return NextResponse.json({ success: true, data });
   } catch (err: any) {

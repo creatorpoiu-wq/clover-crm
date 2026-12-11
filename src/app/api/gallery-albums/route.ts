@@ -117,3 +117,45 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
 }
+
+export async function PATCH(request: Request) {
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const { galleryId, orderedIds } = body as { galleryId?: number; orderedIds?: number[] };
+
+    if (!galleryId || !Array.isArray(orderedIds)) {
+      return NextResponse.json({ success: false, error: 'Missing galleryId or orderedIds' }, { status: 400 });
+    }
+
+    const { data: gallery } = await supabase
+      .from('Galleries')
+      .select('User_ID')
+      .eq('Gallery_ID', galleryId)
+      .single();
+
+    if (!gallery || gallery.User_ID !== user.id) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 403 });
+    }
+
+    await Promise.all(
+      orderedIds.map((albumId, index) =>
+        supabase
+          .from('Gallery_Albums')
+          .update({ Sort_Order: index })
+          .eq('Album_ID', albumId)
+          .eq('Gallery_ID', galleryId)
+      )
+    );
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}

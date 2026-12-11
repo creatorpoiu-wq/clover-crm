@@ -45,7 +45,40 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (error) throw error;
 
     if (isPublic && !gallery.Is_Published) {
-      throw new Error('Gallery not published');
+      return NextResponse.json({ success: false, error: 'Gallery not published' }, { status: 404 });
+    }
+
+    const { data: config } = await supabase
+      .from('AppConfig')
+      .select('Custom_Domain, Company_Name')
+      .eq('user_id', gallery.User_ID)
+      .single();
+
+    // Server-side password verification for public requests — never leak Password or media when locked
+    if (isPublic && gallery.Password && String(gallery.Password).trim().length > 0) {
+      const providedPassword = request.headers.get('x-gallery-password') ?? '';
+      if (providedPassword !== gallery.Password) {
+        return NextResponse.json({
+          success: true,
+          locked: true,
+          invalidPassword: Boolean(providedPassword),
+          data: {
+            Gallery_ID: gallery.Gallery_ID,
+            Title: gallery.Title,
+            Client_Name: gallery.Client_Name,
+            Event_Date: gallery.Event_Date,
+            Cover_Image: gallery.Cover_Image,
+            Slug: gallery.Slug,
+            Gallery_Type: gallery.Gallery_Type,
+            Is_Published: gallery.Is_Published,
+            hasPassword: true,
+            albums: [],
+            media: [],
+          },
+          customDomain: config?.Custom_Domain,
+          companyName: config?.Company_Name,
+        });
+      }
     }
 
     // Fetch albums
@@ -53,7 +86,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       .from('Gallery_Albums')
       .select('*')
       .eq('Gallery_ID', gallery.Gallery_ID)
-      .order('Sort_Order', { ascending: true });
+      .order('Sort_Order', { ascending: true })
+      .order('Album_ID', { ascending: true });
 
     if (albumsError) throw albumsError;
 
@@ -67,11 +101,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
     if (mediaError) throw mediaError;
 
-    const { data: config } = await supabase.from('AppConfig').select('Custom_Domain, Company_Name').eq('user_id', gallery.User_ID).single();
+    const safeGallery = isPublic
+      ? { ...gallery, Password: null, hasPassword: Boolean(gallery.Password) }
+      : gallery;
 
     return NextResponse.json({ 
       success: true, 
-      data: { ...gallery, albums: albums || [], media: media || [] },
+      locked: false,
+      data: { ...safeGallery, albums: albums || [], media: media || [] },
       customDomain: config?.Custom_Domain,
       companyName: config?.Company_Name
     });
