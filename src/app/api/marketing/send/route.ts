@@ -94,10 +94,31 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const { data: contacts, error: contactError } = await query;
+    const { data: rawContacts, error: contactError } = await query;
 
-    if (contactError || !contacts || contacts.length === 0) {
+    if (contactError || !rawContacts || rawContacts.length === 0) {
       return NextResponse.json({ success: false, error: 'No contacts found matching the criteria.' }, { status: 400 });
+    }
+
+    // Filter out any contacts who previously unsubscribed
+    const { data: unsubscribedRows } = await supabase
+      .from('Newsletter_Subscribers')
+      .select('email')
+      .eq('user_id', userId)
+      .eq('status', 'unsubscribed');
+
+    const unsubscribedSet = new Set(
+      (unsubscribedRows || []).map((r: any) => String(r.email || '').trim().toLowerCase())
+    );
+    const contacts = rawContacts.filter(
+      (c: any) => !unsubscribedSet.has(String(c.Email || '').trim().toLowerCase())
+    );
+
+    if (contacts.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'All matching contacts have unsubscribed from marketing emails.' },
+        { status: 400 }
+      );
     }
 
     // 3. Create Campaign Record
@@ -115,52 +136,72 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Failed to create campaign record.' }, { status: 500 });
     }
 
-    // 4. Queue and Send Emails (Background Process)
-    // We'll process this synchronously for now, but for >50 it should be a real background worker.
+    // 4. Send in controlled concurrent batches (5 at a time) with unsubscribe footer & tracking pixel
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://clover-crm.vercel.app';
     let successCount = 0;
-    const recipients = [];
+    const recipients: Array<{ id: any; status: string; error?: string }> = [];
+    const BATCH_SIZE = 5;
 
-    for (const contact of contacts) {
-      // Create Recipient Tracking Record first to get the ID for the tracking pixel
-      const { data: recipient } = await supabase.from("Marketing_Campaign_Recipients").insert({
-        campaign_id: campaign.id,
-        contact_id: contact.Contact_ID,
-        email: contact.Email,
-        status: 'Sending'
-      }).select().single();
+    for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
+      const batch = contacts.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (contact: any) => {
+          const { data: recipient } = await supabase
+            .from('Marketing_Campaign_Recipients')
+            .insert({
+              campaign_id: campaign.id,
+              contact_id: contact.Contact_ID,
+              email: contact.Email,
+              status: 'Sending',
+            })
+            .select()
+            .single();
 
-      if (!recipient) continue;
+          if (!recipient) return;
 
-      const trackingPixelUrl = `${process.env.NEXT_PUBLIC_SITE_URL || 'https://clover-crm.vercel.app'}/api/marketing/track?rid=${recipient.id}`;
-      
-      const htmlReadyBody = /<(p|div|table|ul|ol|h[1-6])\b/i.test(bodyHtml)
-        ? bodyHtml
-        : bodyHtml.replace(/\r?\n/g, '<br/>');
-      let personalizedBody = htmlReadyBody.replace(/\[Name\]/gi, contact.Name || 'there');
-      const personalizedSubject = subject.replace(/\[Name\]/gi, contact.Name || 'there');
-      
-      // Wrap with global branding
-      personalizedBody = wrapWithGlobalBranding(personalizedBody, companyName, emailSettings.global, undefined, 'Marketing Campaign');
+          const trackingPixelUrl = `${siteUrl}/api/marketing/track?rid=${recipient.id}`;
+          const unsubscribeUrl = `${siteUrl}/api/marketing/unsubscribe?email=${encodeURIComponent(
+            contact.Email
+          )}&u=${encodeURIComponent(userId)}`;
 
-      // Inject tracking pixel before </body> so it stays valid HTML
-      const pixelTag = `<img src="${trackingPixelUrl}" width="1" height="1" style="display:none;" alt="" />`;
-      personalizedBody = /<\/body>/i.test(personalizedBody)
-        ? personalizedBody.replace(/<\/body>/i, `${pixelTag}</body>`)
-        : `${personalizedBody}${pixelTag}`;
+          const htmlReadyBody = /<(p|div|table|ul|ol|h[1-6])\b/i.test(bodyHtml)
+            ? bodyHtml
+            : bodyHtml.replace(/\r?\n/g, '<br/>');
+          let personalizedBody = htmlReadyBody.replace(/\[Name\]/gi, contact.Name || 'there');
+          const personalizedSubject = subject.replace(/\[Name\]/gi, contact.Name || 'there');
 
-      try {
-        await transporter.sendMail({
-          from: `"${companyName}" <${config.Email_User}>`,
-          to: contact.Email,
-          subject: personalizedSubject,
-          html: personalizedBody
-        });
+          personalizedBody = wrapWithGlobalBranding(
+            personalizedBody,
+            companyName,
+            emailSettings.global,
+            undefined,
+            'Marketing Campaign'
+          );
 
-        successCount++;
-        recipients.push({ id: recipient.id, status: 'Sent' });
-      } catch (err: any) {
-        recipients.push({ id: recipient.id, status: 'Failed', error: err.message });
-      }
+          const unsubscribeBlock = `<div style="text-align:center;padding:12px 16px 20px;font-family:sans-serif;font-size:11px;color:#94a3b8;">You are receiving this email from ${companyName}. <a href="${unsubscribeUrl}" style="color:#64748b;text-decoration:underline;">Unsubscribe</a></div>`;
+          const pixelTag = `<img src="${trackingPixelUrl}" width="1" height="1" style="display:none;" alt="" />`;
+          personalizedBody = /<\/body>/i.test(personalizedBody)
+            ? personalizedBody.replace(/<\/body>/i, `${unsubscribeBlock}${pixelTag}</body>`)
+            : `${personalizedBody}${unsubscribeBlock}${pixelTag}`;
+
+          try {
+            await transporter.sendMail({
+              from: `"${companyName}" <${config.Email_User}>`,
+              to: contact.Email,
+              subject: personalizedSubject,
+              html: personalizedBody,
+              headers: {
+                'List-Unsubscribe': `<${unsubscribeUrl}>`,
+              },
+            });
+
+            successCount++;
+            recipients.push({ id: recipient.id, status: 'Sent' });
+          } catch (err: any) {
+            recipients.push({ id: recipient.id, status: 'Failed', error: err.message });
+          }
+        })
+      );
     }
 
     // 5. Update Recipient Statuses in Bulk

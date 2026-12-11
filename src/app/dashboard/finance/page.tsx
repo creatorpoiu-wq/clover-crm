@@ -18,9 +18,12 @@ import {
   ShoppingBag,
   FolderKanban,
   ArrowUpRight,
+  Split,
+  Bell,
 } from "lucide-react";
 import ContractBuilder from "@/components/ContractBuilder";
 import InvoiceBuilder from "@/components/InvoiceBuilder";
+import PaymentScheduleModal from "@/components/finance/PaymentScheduleModal";
 import { formatDate } from "@/lib/formatDate";
 import {
   computeFinanceSummary,
@@ -35,6 +38,8 @@ interface InquiryOption {
   Inquiry_ID: number;
   Contact_Name: string;
   Service_Type: string;
+  Event_Date?: string;
+  Estimated_Value?: number;
 }
 
 interface Invoice {
@@ -103,6 +108,9 @@ export default function FinancePage() {
 
   // Invoice Builder State
   const [showInvoiceBuilder, setShowInvoiceBuilder] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [runningReminders, setRunningReminders] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const [invoiceBuilderDrafts, setInvoiceBuilderDrafts] = useState<{Draft_ID:number;Title:string;Status:string;Updated_At:string;Client_Name:string;Client_Email:string;Due_Date:string}[]>([]);
 
   useEffect(() => {
@@ -440,6 +448,19 @@ export default function FinancePage() {
         />,
         document.body
       )}
+
+      {showScheduleModal && typeof window !== 'undefined' && createPortal(
+        <PaymentScheduleModal
+          inquiries={inquiries}
+          onClose={() => setShowScheduleModal(false)}
+          onCreated={() => {
+            fetchInvoices();
+            setReminderNotice("Split payment schedule invoices and email reminders created!");
+            setTimeout(() => setReminderNotice(null), 5000);
+          }}
+        />,
+        document.body
+      )}
       
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
         <div>
@@ -649,10 +670,53 @@ export default function FinancePage() {
                       : " • No unpaid balances"}
                   </p>
                 </div>
-                <button onClick={() => setShowInvoiceBuilder(true)} className="btn btn-primary w-full md:w-auto flex items-center justify-center gap-2">
-                  <Plus size={16} /> New Invoice
-                </button>
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  <button
+                    type="button"
+                    disabled={runningReminders}
+                    onClick={async () => {
+                      setRunningReminders(true);
+                      try {
+                        const r = await fetch("/api/process-reminders", { method: "POST" });
+                        const d = await r.json();
+                        setReminderNotice(d.message || "Reminders processed.");
+                        fetchInvoices();
+                        setTimeout(() => setReminderNotice(null), 5000);
+                      } catch {
+                        setReminderNotice("Could not process reminders right now.");
+                      } finally {
+                        setRunningReminders(false);
+                      }
+                    }}
+                    className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Bell size={14} /> {runningReminders ? "Checking..." : "Run Reminders"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScheduleModal(true)}
+                    className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5 border-teal-200 text-teal-800 hover:bg-teal-50"
+                  >
+                    <Split size={14} /> Split Payment Schedule
+                  </button>
+                  <button onClick={() => setShowInvoiceBuilder(true)} className="btn btn-primary !py-2 !px-3.5 text-xs flex items-center justify-center gap-1.5">
+                    <Plus size={15} /> New Invoice
+                  </button>
+                </div>
               </div>
+
+              {reminderNotice && (
+                <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 text-xs font-semibold flex items-center justify-between gap-2">
+                  <span>{reminderNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setReminderNotice(null)}
+                    className="text-teal-700 hover:text-teal-900 bg-transparent border-0 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
 
               {loadingInvoices ? <div className="text-slate-500 text-sm py-4">Loading...</div> : (
                 <div className="table-wrapper" tabIndex={0} role="region" aria-label="Client invoices">

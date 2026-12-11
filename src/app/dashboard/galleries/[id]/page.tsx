@@ -1137,6 +1137,114 @@ export default function GalleryManager() {
                       </div>
                     </label>
                   )}
+
+                  {/* Gallery Protection: Watermarking, Download PIN & Expiration */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-4">
+                    <div>
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-teal-800">
+                        Proofing Watermark, Download PIN &amp; Expiration
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                        Protect unpurchased proofs, restrict downloads to clients with a PIN, and create print-order urgency with an expiration countdown.
+                      </p>
+                    </div>
+
+                    <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(gallery.protection?.watermarkEnabled)}
+                        onChange={(e) =>
+                          setGallery({
+                            ...gallery,
+                            protection: {
+                              ...(gallery.protection || {}),
+                              watermarkEnabled: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 w-4 h-4 accent-teal-700 cursor-pointer"
+                      />
+                      <div className="flex-1">
+                        <div className="text-sm font-bold text-slate-900">Enable Proofing Watermark</div>
+                        <div className="text-xs text-slate-500">
+                          Overlay a subtle diagonal studio watermark on gallery previews and lightbox images.
+                        </div>
+                      </div>
+                    </label>
+
+                    {gallery.protection?.watermarkEnabled && (
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Watermark Text
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. PROOF — C.R MARX PHOTOGRAPHY"
+                          value={gallery.protection?.watermarkText || ""}
+                          onChange={(e) =>
+                            setGallery({
+                              ...gallery,
+                              protection: {
+                                ...(gallery.protection || {}),
+                                watermarkText: e.target.value,
+                              },
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Download PIN (4–6 Digits, Optional)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="e.g. 2468 (blank = no PIN)"
+                          value={gallery.protection?.downloadPin || ""}
+                          onChange={(e) =>
+                            setGallery({
+                              ...gallery,
+                              protection: {
+                                ...(gallery.protection || {}),
+                                downloadPin: e.target.value.replace(/\D/g, "").slice(0, 6),
+                              },
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm font-mono tracking-widest"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1 mb-0">
+                          Guests can browse freely; only clients with this PIN can download files or ZIPs.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Gallery Expiration Date (Optional)
+                        </label>
+                        <input
+                          type="date"
+                          value={gallery.protection?.expiresAt || ""}
+                          onChange={(e) =>
+                            setGallery({
+                              ...gallery,
+                              protection: {
+                                ...(gallery.protection || {}),
+                                expiresAt: e.target.value,
+                              },
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-teal-600 focus:outline-none text-sm"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1 mb-0">
+                          Displays an editorial countdown banner encouraging clients to order prints before archiving.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1161,6 +1269,12 @@ export default function GalleryManager() {
                       Password: gallery.Password || null,
                       Is_Published: gallery.Is_Published,
                       Enable_Proofing: Boolean(gallery.Enable_Proofing),
+                      protection: {
+                        watermarkEnabled: Boolean(gallery.protection?.watermarkEnabled),
+                        watermarkText: gallery.protection?.watermarkText || "",
+                        downloadPin: gallery.protection?.downloadPin || "",
+                        expiresAt: gallery.protection?.expiresAt || "",
+                      },
                     };
                     if (supportsAllowDownload) {
                       payload.Allow_Download = gallery.Allow_Download !== false;

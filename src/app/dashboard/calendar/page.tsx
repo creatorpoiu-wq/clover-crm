@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Calendar as CalendarIcon,
   Bell,
@@ -11,6 +12,8 @@ import {
   Plus,
   RefreshCw,
   Ban,
+  SlidersHorizontal,
+  Video,
 } from "lucide-react";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { formatDate } from "@/lib/formatDate";
@@ -321,6 +324,20 @@ export default function CalendarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/settings/scheduling"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Availability
+          </Link>
+          <Link
+            href="/dashboard/meetings"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <Video size={14} aria-hidden="true" />
+            Meetings
+          </Link>
           <button
             type="button"
             onClick={() => setShowBlockTimeModal(true)}

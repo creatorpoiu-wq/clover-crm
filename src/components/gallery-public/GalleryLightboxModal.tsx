@@ -26,6 +26,8 @@ interface GalleryLightboxModalProps {
   favorites: number[];
   enableProofing?: boolean;
   allowDownload?: boolean;
+  watermarkEnabled?: boolean;
+  watermarkText?: string;
   isSlideshowPlaying: boolean;
   activeThumbRef: RefObject<HTMLButtonElement | null>;
   onSelectIndex: (index: number) => void;
@@ -45,6 +47,8 @@ export default function GalleryLightboxModal({
   favorites,
   enableProofing,
   allowDownload = true,
+  watermarkEnabled = false,
+  watermarkText = "PROOF",
   isSlideshowPlaying,
   activeThumbRef,
   onSelectIndex,
@@ -189,11 +193,34 @@ export default function GalleryLightboxModal({
           </button>
         )}
 
-        <img
-          src={activePhoto.Url}
-          alt={activePhoto.Caption || activePhoto.File_Name || ""}
-          className="max-h-full max-w-full object-contain select-none"
-        />
+        <div
+          className="relative max-h-full max-w-full flex items-center justify-center overflow-hidden"
+          onContextMenu={watermarkEnabled ? (e) => e.preventDefault() : undefined}
+        >
+          <img
+            src={activePhoto.Url}
+            alt={activePhoto.Caption || activePhoto.File_Name || ""}
+            draggable={!watermarkEnabled}
+            className="max-h-[calc(100dvh-11rem)] max-w-full object-contain select-none"
+          />
+          {watermarkEnabled && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
+            >
+              <div className="grid grid-cols-2 gap-16 -rotate-24 opacity-35">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className="text-white text-sm sm:text-lg font-bold tracking-[0.28em] uppercase drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] whitespace-nowrap"
+                  >
+                    {watermarkText || "PROOF"}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {photos.length > 1 && (
           <button

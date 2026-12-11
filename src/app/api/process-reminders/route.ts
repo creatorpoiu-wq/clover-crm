@@ -88,8 +88,47 @@ async function handleProcessReminders(req: NextRequest) {
 
     if (remError) throw remError;
 
+    // Also scan unpaid invoices whose Due_Date has passed and mark them Overdue
+    const todayDateOnly = new Date().toISOString().split('T')[0];
+    let overdueCount = 0;
+    try {
+      let overdueQuery = supabase
+        .from('Invoices')
+        .select('Invoice_ID, user_id, Inquiry_ID, Due_Date, Total_Amount, Status')
+        .in('Status', ['Sent', 'Pending'])
+        .lt('Due_Date', todayDateOnly);
+
+      if (!isCronAuthorized && authedUser) {
+        overdueQuery = overdueQuery.eq('user_id', authedUser.id);
+      }
+
+      const { data: overdueInvoices } = await overdueQuery;
+      for (const inv of overdueInvoices || []) {
+        await supabase
+          .from('Invoices')
+          .update({ Status: 'Overdue' })
+          .eq('Invoice_ID', inv.Invoice_ID);
+        await supabase.from('Notifications').insert({
+          user_id: inv.user_id,
+          Title: `Invoice #${inv.Invoice_ID} is Overdue`,
+          Message: `Payment of $${Number(inv.Total_Amount || 0).toFixed(2)} was due on ${inv.Due_Date}.`,
+          Link: '/dashboard/finance?tab=invoices',
+          Is_Read: false,
+        });
+        overdueCount++;
+      }
+    } catch (overdueErr) {
+      console.error('Overdue invoice sweep warning:', overdueErr);
+    }
+
     if (!dueReminders || dueReminders.length === 0) {
-      return NextResponse.json({ success: true, message: 'No reminders due today.' });
+      return NextResponse.json({
+        success: true,
+        overdueFlagged: overdueCount,
+        message: overdueCount > 0
+          ? `No reminders due today; flagged ${overdueCount} overdue invoice(s).`
+          : 'No reminders due today.',
+      });
     }
 
     // Since each reminder belongs to a specific user, we need their specific AppConfig to send the email/SMS

@@ -1,41 +1,111 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { Settings, Plus, Trash2, Zap, ArrowRight, PlayCircle, Mail, CheckSquare } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import {
+  Plus,
+  Trash2,
+  Zap,
+  ArrowRight,
+  Mail,
+  CheckSquare,
+  Bell,
+  Clock,
+  Sparkles,
+  FileText,
+  Palette,
+} from "lucide-react";
 
-const TRIGGERS: Record<string, string> = {
-  contract_signed: "When Contract is Signed",
-  stage_proposal_sent: "When Stage is 'Proposal Sent'",
-  stage_booked: "When Stage is 'Booked'",
-  form_submitted: "When a Public Form is Submitted",
+const TRIGGERS: Record<string, { label: string; category: string }> = {
+  form_submitted: { label: "When a Public Inquiry Form is Submitted", category: "Lead Capture" },
+  popup_submitted: { label: "When a Website Popup Lead is Captured", category: "Lead Capture" },
+  stage_proposal_sent: { label: "When Pipeline Stage becomes 'Proposal Sent'", category: "Sales" },
+  contract_signed: { label: "When a Client Contract is Signed", category: "Booking" },
+  stage_booked: { label: "When Pipeline Stage becomes 'Booked'", category: "Booking" },
+  invoice_paid: { label: "When an Invoice is Paid", category: "Finance" },
+  questionnaire_completed: { label: "When Client Questionnaire is Completed", category: "Planning" },
+  gallery_published: { label: "When a Client Gallery is Published", category: "Delivery" },
 };
 
-const ACTIONS: Record<string, string> = {
-  send_email: "Send Email Template",
-  create_reminder: "Create To-Do Reminder",
-};
+const DELAY_OPTIONS = [
+  { value: 0, label: "Immediately" },
+  { value: 1, label: "1 day later" },
+  { value: 3, label: "3 days later" },
+  { value: 7, label: "7 days later" },
+  { value: 14, label: "14 days later" },
+  { value: 30, label: "30 days later" },
+];
+
+const WORKFLOW_RECIPES = [
+  {
+    title: "24h Lead Follow-Up Reminder",
+    description: "Never let a warm wedding inquiry slip through the cracks.",
+    trigger: "form_submitted",
+    action: "create_reminder",
+    delayDays: 1,
+    reminderText: "Follow up on new inquiry if client hasn't replied yet",
+  },
+  {
+    title: "Contract Signed → Welcome & Planning Check",
+    description: "Prompt a studio check-in 3 days after booking to review timeline & portal.",
+    trigger: "contract_signed",
+    action: "create_reminder",
+    delayDays: 3,
+    reminderText: "Send welcome gift / verify client unlocked their Client Portal & timeline",
+  },
+  {
+    title: "Gallery Published → Print Store Follow-Up",
+    description: "Remind yourself or trigger outreach 7 days after gallery delivery.",
+    trigger: "gallery_published",
+    action: "create_reminder",
+    delayDays: 7,
+    reminderText: "Follow up on gallery favorites and share heirloom album / print store options",
+  },
+  {
+    title: "Instant Team Alert on Popup Leads",
+    description: "Post a studio notification immediately when a website popup captures a lead.",
+    trigger: "popup_submitted",
+    action: "create_notification",
+    delayDays: 0,
+    reminderText: "New website popup lead captured — send welcome guide or inquiry reply",
+  },
+];
+
+function formatDelayLabel(delayDays?: number): string {
+  const d = Number(delayDays || 0);
+  if (d <= 0) return "Immediately";
+  if (d === 1) return "Wait 1 day";
+  return `Wait ${d} days`;
+}
 
 export default function AutomationsPage() {
   const [automations, setAutomations] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
-  const [newAction, setNewAction] = useState({ 
-    trigger: 'contract_signed', 
-    action: 'send_email',
-    templateId: '',
-    reminderText: 'Automated Reminder: Follow up with client'
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [newAction, setNewAction] = useState({
+    trigger: "form_submitted",
+    action: "send_email",
+    delayDays: 0,
+    templateId: "",
+    reminderText: "Follow up with client on next steps",
   });
 
   useEffect(() => {
     fetchData();
   }, []);
 
+  const flashStatus = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3500);
+  };
+
   const fetchData = async () => {
     try {
       const [autoRes, tempRes] = await Promise.all([
-        fetch('/api/automations').then(r => r.json()),
-        fetch('/api/templates').then(r => r.json())
+        fetch("/api/automations").then((r) => r.json()),
+        fetch("/api/templates").then((r) => r.json()),
       ]);
       if (autoRes.success && autoRes.automations) setAutomations(autoRes.automations);
       if (tempRes.success && tempRes.templates) setTemplates(tempRes.templates);
@@ -46,177 +116,436 @@ export default function AutomationsPage() {
     }
   };
 
-  const handleCreate = async () => {
-    if (newAction.action === 'send_email' && !newAction.templateId) return alert('Select an email template');
-    if (newAction.action === 'create_reminder' && !newAction.reminderText) return alert('Enter reminder text');
-    
+  const emailTemplates = useMemo(
+    () =>
+      templates.filter(
+        (t) =>
+          !t.Type ||
+          String(t.Type).toLowerCase() === "email" ||
+          Boolean(t.Subject)
+      ),
+    [templates]
+  );
+
+  const summary = useMemo(() => {
+    const active = automations.filter((a) => a.Is_Active).length;
+    const delayed = automations.filter((a) => Number(a.Action_Payload?.delay_days || 0) > 0).length;
+    return { total: automations.length, active, delayed };
+  }, [automations]);
+
+  const handleCreate = async (override?: {
+    trigger: string;
+    action: string;
+    delayDays: number;
+    templateId?: string;
+    reminderText?: string;
+  }) => {
+    const src = override || newAction;
+    if (src.action === "send_email" && !src.templateId) {
+      flashStatus("Please select an email template first.");
+      return;
+    }
+    if (
+      (src.action === "create_reminder" || src.action === "create_notification") &&
+      !src.reminderText?.trim()
+    ) {
+      flashStatus("Please enter a note for this automation.");
+      return;
+    }
+
     setCreating(true);
+    try {
+      const payload: any = {
+        Trigger_Event: src.trigger,
+        Action: src.action,
+        Action_Payload: {
+          delay_days: Number(src.delayDays || 0),
+          due_in_days: Number(src.delayDays || 0),
+          ...(src.reminderText ? { reminder_text: src.reminderText.trim() } : {}),
+        },
+      };
 
-    const payload: any = {
-      Trigger_Event: newAction.trigger,
-      Action: newAction.action,
-    };
+      if (src.action === "send_email") {
+        payload.Template_ID = src.templateId;
+      }
 
-    if (newAction.action === 'send_email') {
-      payload.Template_ID = newAction.templateId;
-    } else if (newAction.action === 'create_reminder') {
-      payload.Action_Payload = { reminder_text: newAction.reminderText };
+      const res = await fetch("/api/automations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).then((r) => r.json());
+
+      if (res.success) {
+        await fetchData();
+        flashStatus("Automation rule added!");
+        if (!override) {
+          setNewAction({
+            trigger: "form_submitted",
+            action: "send_email",
+            delayDays: 0,
+            templateId: "",
+            reminderText: "Follow up with client on next steps",
+          });
+        }
+      } else {
+        flashStatus(res.error || res.message || "Error creating automation.");
+      }
+    } finally {
+      setCreating(false);
     }
-
-    const res = await fetch('/api/automations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }).then(r => r.json());
-
-    if (res.success) {
-      await fetchData();
-      setNewAction({ trigger: 'contract_signed', action: 'send_email', templateId: '', reminderText: 'Automated Reminder' });
-    } else {
-      alert(res.error || res.message || 'Error creating automation.');
-    }
-    setCreating(false);
   };
 
   const handleToggle = async (id: string, current: boolean) => {
-    await fetch('/api/automations', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, Is_Active: !current })
+    await fetch("/api/automations", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, Is_Active: !current }),
     });
     fetchData();
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this automation?')) return;
-    await fetch(`/api/automations?id=${id}`, { method: 'DELETE' });
+    if (!confirm("Delete this automation rule?")) return;
+    await fetch(`/api/automations?id=${id}`, { method: "DELETE" });
     fetchData();
   };
 
-  if (loading) return <div className="empty-state">Loading automations...</div>;
-
   return (
-    <div className="animate-fade-in" style={{ padding: '0 1rem', maxWidth: 900 }}>
-      <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 500, color: '#0f172a', marginBottom: '0.5rem' }}>
-        Automations
-      </h1>
-      <p style={{ color: '#64748b', fontSize: '0.875rem', marginBottom: '3rem' }}>Set up "If This, Then That" rules to put your studio on autopilot.</p>
+    <div className="animate-fade-in max-w-5xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="page-title !mb-1">Automations</h1>
+          <p className="page-subtitle !mb-0">
+            Put inquiry follow-ups, booking welcomes, and post-delivery check-ins on studio autopilot.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/templates?tab=email"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <FileText size={14} /> Email Templates
+          </Link>
+          <Link
+            href="/dashboard/email-settings"
+            className="btn btn-outline !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <Palette size={14} /> Email Design
+          </Link>
+        </div>
+      </div>
 
-      <div className="glass-panel" style={{ padding: '2rem', marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Zap size={20} color="#f59e0b" /> Active Rules
-        </h2>
-        
-        {automations.length === 0 ? (
-          <div className="empty-state" style={{ padding: '3rem 0', textAlign: 'center' }}>
-            <p style={{ color: '#64748b' }}>No automations configured yet.</p>
+      {/* Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="crm-card p-4">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Total Workflows
+          </div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+            {summary.total}
+          </div>
+        </div>
+        <div className="crm-card p-4">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Active Autopilot Rules
+          </div>
+          <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+            {summary.active}
+          </div>
+        </div>
+        <div className="crm-card p-4">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Scheduled Delay Steps
+          </div>
+          <div className="text-2xl font-extrabold text-teal-700 mt-1 tabular-nums">
+            {summary.delayed}
+          </div>
+        </div>
+      </div>
+
+      {statusMessage && (
+        <div className="px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 text-xs font-semibold">
+          {statusMessage}
+        </div>
+      )}
+
+      {/* Active Rules List */}
+      <div className="crm-card p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-900 m-0 flex items-center gap-2">
+            <Zap size={18} className="text-amber-500" /> Active Studio Rules
+          </h2>
+          <span className="text-xs text-slate-500">
+            {summary.active} of {summary.total} running
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="space-y-3">
+            {[1, 2].map((n) => (
+              <div key={n} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : automations.length === 0 ? (
+          <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+            <Zap size={28} className="text-slate-300 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-slate-700 mb-1">
+              No automations configured yet
+            </p>
+            <p className="text-xs text-slate-500 mb-0">
+              Add a custom rule below or enable one of the photography studio recipes in one click.
+            </p>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {automations.map(auto => (
-              <div key={auto.Automation_ID} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1.25rem', border: '1px solid #e2e8f0', borderRadius: '0.75rem', background: auto.Is_Active ? '#fff' : '#f8fafc', opacity: auto.Is_Active ? 1 : 0.6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <div style={{ background: '#fef3c7', padding: '0.5rem', borderRadius: '0.5rem' }}>
-                    <PlayCircle size={20} color="#d97706" />
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, color: '#0f172a', fontSize: '0.875rem' }}>
-                      <span style={{ color: '#0d9488' }}>{TRIGGERS[auto.Trigger_Event] || auto.Trigger_Event}</span>
-                      <ArrowRight size={14} color="#94a3b8" />
-                      {auto.Action === 'send_email' ? (
-                        <>Send <span style={{ color: '#4f46e5' }}>{auto.EmailTemplates?.Title || 'Template'}</span></>
-                      ) : (
-                        <>Create <span style={{ color: '#ea580c' }}>Task: {auto.Action_Payload?.reminder_text || 'Reminder'}</span></>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={auto.Is_Active} onChange={() => handleToggle(auto.Automation_ID, auto.Is_Active)} style={{ marginRight: 6 }} />
-                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: auto.Is_Active ? '#059669' : '#64748b' }}>
-                      {auto.Is_Active ? 'ON' : 'OFF'}
+          <div className="space-y-2.5">
+            {automations.map((auto) => {
+              const triggerInfo = TRIGGERS[auto.Trigger_Event];
+              const delayDays = Number(auto.Action_Payload?.delay_days || 0);
+              return (
+                <div
+                  key={auto.Automation_ID}
+                  className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-opacity ${
+                    auto.Is_Active
+                      ? "border-slate-200 bg-white"
+                      : "border-slate-200/70 bg-slate-50/70 opacity-65"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm min-w-0">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 font-semibold">
+                      {triggerInfo?.label || auto.Trigger_Event}
                     </span>
-                  </label>
-                  <button onClick={() => handleDelete(auto.Automation_ID)} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}>
-                    <Trash2 size={16} />
-                  </button>
+                    <ArrowRight size={14} className="text-slate-400 shrink-0" />
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
+                      <Clock size={12} /> {formatDelayLabel(delayDays)}
+                    </span>
+                    <ArrowRight size={14} className="text-slate-400 shrink-0" />
+                    {auto.Action === "send_email" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-semibold">
+                        <Mail size={13} /> Send: {auto.EmailTemplates?.Title || "Email Template"}
+                      </span>
+                    ) : auto.Action === "create_notification" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
+                        <Bell size={13} /> Alert: {auto.Action_Payload?.reminder_text || "Studio Notification"}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 font-semibold">
+                        <CheckSquare size={13} /> Task: {auto.Action_Payload?.reminder_text || "Reminder"}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 self-end sm:self-auto shrink-0">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(auto.Is_Active)}
+                        onChange={() => handleToggle(auto.Automation_ID, auto.Is_Active)}
+                        className="accent-teal-700"
+                      />
+                      <span
+                        className={`text-xs font-bold ${
+                          auto.Is_Active ? "text-emerald-700" : "text-slate-500"
+                        }`}
+                      >
+                        {auto.Is_Active ? "ON" : "PAUSED"}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(auto.Automation_ID)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer"
+                      title="Delete automation"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
 
-      <div className="glass-panel" style={{ padding: '2rem' }}>
-        <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Plus size={20} /> Create New Automation
-        </h2>
-        
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: 500 }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Trigger (When this happens...)</label>
-            <select 
-              className="input-field"
-              value={newAction.trigger}
-              onChange={(e) => setNewAction({...newAction, trigger: e.target.value})}
-            >
-              {Object.entries(TRIGGERS).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-          </div>
+      {/* Two-Column Builder + 1-Click Recipes */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Custom Rule Builder */}
+        <div className="lg:col-span-7 crm-card p-5 sm:p-6 space-y-5">
+          <h2 className="text-base font-bold text-slate-900 m-0 flex items-center gap-2">
+            <Plus size={18} className="text-teal-700" /> Create Custom Automation
+          </h2>
 
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Action (Do this...)</label>
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <button 
-                onClick={() => setNewAction({...newAction, action: 'send_email'})}
-                className="btn"
-                style={{ flex: 1, padding: '0.75rem', border: newAction.action === 'send_email' ? '2px solid var(--primary)' : '1px solid var(--border)', background: newAction.action === 'send_email' ? 'rgba(77, 166, 133, 0.1)' : 'transparent', color: newAction.action === 'send_email' ? 'var(--primary)' : 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontWeight: 600 }}
-              >
-                <Mail size={16} /> Send Email
-              </button>
-              <button 
-                onClick={() => setNewAction({...newAction, action: 'create_reminder'})}
-                className="btn"
-                style={{ flex: 1, padding: '0.75rem', border: newAction.action === 'create_reminder' ? '2px solid var(--status-orange-fg)' : '1px solid var(--border)', background: newAction.action === 'create_reminder' ? 'rgba(234, 88, 12, 0.1)' : 'transparent', color: newAction.action === 'create_reminder' ? 'var(--status-orange-fg)' : 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontWeight: 600 }}
-              >
-                <CheckSquare size={16} /> Create Task
-              </button>
-            </div>
-          </div>
-
-          {newAction.action === 'send_email' ? (
-            <div className="animate-fade-in">
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Select Email Template</label>
-              <select 
+          <div className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                1. Trigger (When this happens...)
+              </label>
+              <select
                 className="input-field"
-                value={newAction.templateId}
-                onChange={(e) => setNewAction({...newAction, templateId: e.target.value})}
+                value={newAction.trigger}
+                onChange={(e) => setNewAction({ ...newAction, trigger: e.target.value })}
               >
-                <option value="">-- Select Template --</option>
-                {templates.map(t => (
-                  <option key={t.Template_ID} value={t.Template_ID}>{t.Title} (Subject: {t.Subject})</option>
+                {Object.entries(TRIGGERS).map(([key, info]) => (
+                  <option key={key} value={key}>
+                    [{info.category}] {info.label}
+                  </option>
                 ))}
               </select>
             </div>
-          ) : (
-            <div className="animate-fade-in">
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Reminder / Task Note</label>
-              <input 
-                type="text"
-                className="input-field"
-                value={newAction.reminderText}
-                onChange={(e) => setNewAction({...newAction, reminderText: e.target.value})}
-                placeholder="e.g. Call client to say hi"
-              />
-            </div>
-          )}
 
-          <button onClick={handleCreate} disabled={creating} className="btn btn-primary" style={{ marginTop: '0.5rem', width: 'auto', alignSelf: 'flex-start' }}>
-            {creating ? 'Saving...' : 'Add Automation'}
-          </button>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                2. Timing / Delay
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {DELAY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setNewAction({ ...newAction, delayDays: opt.value })}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                      newAction.delayDays === opt.value
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                3. Action (Do this...)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: "send_email", label: "Send Email", icon: Mail },
+                  { id: "create_reminder", label: "Create Task", icon: CheckSquare },
+                  { id: "create_notification", label: "Team Alert", icon: Bell },
+                ].map((act) => {
+                  const Icon = act.icon;
+                  const active = newAction.action === act.id;
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => setNewAction({ ...newAction, action: act.id })}
+                      className={`p-2.5 rounded-xl border text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                        active
+                          ? "border-teal-600 bg-teal-50 text-teal-800"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                      }`}
+                    >
+                      <Icon size={15} /> {act.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {newAction.action === "send_email" ? (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Email Template
+                </label>
+                <select
+                  className="input-field"
+                  value={newAction.templateId}
+                  onChange={(e) => setNewAction({ ...newAction, templateId: e.target.value })}
+                >
+                  <option value="">-- Select Email Template --</option>
+                  {emailTemplates.map((t) => (
+                    <option key={t.Template_ID} value={t.Template_ID}>
+                      {t.Title} {t.Subject ? `(Subject: ${t.Subject})` : ""}
+                    </option>
+                  ))}
+                </select>
+                {emailTemplates.length === 0 && (
+                  <p className="text-xs text-slate-500 mt-1.5 mb-0">
+                    No email templates yet —{" "}
+                    <Link href="/dashboard/templates?tab=email" className="text-teal-700 font-semibold">
+                      create or import starter templates
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  {newAction.action === "create_notification" ? "Notification Message" : "Reminder / Task Note"}
+                </label>
+                <input
+                  type="text"
+                  className="input-field"
+                  value={newAction.reminderText}
+                  onChange={(e) => setNewAction({ ...newAction, reminderText: e.target.value })}
+                  placeholder="e.g. Follow up with couple on wedding timeline"
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleCreate()}
+              disabled={creating}
+              className="btn btn-primary !py-2.5 !px-5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={15} /> {creating ? "Saving..." : "Add Automation Rule"}
+            </button>
+          </div>
+        </div>
+
+        {/* 1-Click Photography Workflow Recipes */}
+        <div className="lg:col-span-5 crm-card p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 m-0 flex items-center gap-2">
+              <Sparkles size={17} className="text-teal-700" /> Photography Studio Recipes
+            </h2>
+            <p className="text-xs text-slate-500 mt-1 mb-0">
+              Enable proven photography workflows in one click.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {WORKFLOW_RECIPES.map((recipe) => (
+              <div
+                key={recipe.title}
+                className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{recipe.title}</div>
+                    <p className="text-[11px] text-slate-500 mt-0.5 mb-0">{recipe.description}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() =>
+                      handleCreate({
+                        trigger: recipe.trigger,
+                        action: recipe.action,
+                        delayDays: recipe.delayDays,
+                        reminderText: recipe.reminderText,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-teal-500 hover:text-teal-700 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
+                  >
+                    + Add
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">
+                    {TRIGGERS[recipe.trigger]?.category}
+                  </span>
+                  <span>•</span>
+                  <span>{formatDelayLabel(recipe.delayDays)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

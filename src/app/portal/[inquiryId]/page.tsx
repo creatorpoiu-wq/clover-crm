@@ -22,6 +22,8 @@ import {
 import PayPalCheckoutButton from "@/components/PayPalCheckoutButton";
 import SquareCheckoutButton from "@/components/SquareCheckoutButton";
 import MessagesView from "@/components/portal/MessagesView";
+import TimelineShotListView from "@/components/portal/TimelineShotListView";
+import type { ShotListItem, TimelineBlock } from "@/lib/portal-planning-utils";
 
 function parseLocalDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -277,6 +279,41 @@ export default function ClientPortal() {
     }
   };
 
+  const handleSavePlanning = async (
+    weddingTimeline: TimelineBlock[],
+    shotList: ShotListItem[]
+  ): Promise<boolean> => {
+    if (!data) return false;
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-portal-pin": activePin,
+        },
+        body: JSON.stringify({
+          action: "save_planning",
+          inquiryId,
+          payload: {
+            weddingTimeline,
+            shotList,
+            clientName: data.client?.name,
+          },
+        }),
+      });
+      if (res.ok) {
+        showToast("Timeline & shot list saved!");
+        fetchPortalData();
+        return true;
+      }
+      showToast("Failed to save planning details.", true);
+      return false;
+    } catch {
+      showToast("Failed to save planning details.", true);
+      return false;
+    }
+  };
+
   const handleInvoicePayment = async (paypalDetails?: any) => {
     if (!payingInvoice) return;
     try {
@@ -455,6 +492,7 @@ export default function ClientPortal() {
 
   const tabs = [
     { id: "overview", label: "Overview", icon: Calendar },
+    { id: "planning", label: "Timeline & Shots", icon: ListTodo },
     { id: "messages", label: "Messages", icon: MessageSquare },
     { id: "documents", label: "Documents", icon: FileText },
     { id: "deliverables", label: "Deliverables", icon: DownloadCloud },
@@ -1034,8 +1072,36 @@ export default function ClientPortal() {
               {/* Invoices */}
               <section className="space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2 m-0">
-                  <DollarSign size={16} style={{ color: brandColor }} /> Invoices
+                  <DollarSign size={16} style={{ color: brandColor }} /> Payment Schedule &amp; Invoices
                 </h2>
+                {invoices.length > 0 && (() => {
+                  const totalScheduled = invoices.reduce((s: number, i: any) => s + Number(i.Total_Amount || 0), 0);
+                  const totalPaid = invoices
+                    .filter((i: any) => i.Status === "Paid")
+                    .reduce((s: number, i: any) => s + Number(i.Total_Amount || 0), 0);
+                  const remaining = Math.max(0, totalScheduled - totalPaid);
+                  const pctPaid = totalScheduled > 0 ? Math.min(100, Math.round((totalPaid / totalScheduled) * 100)) : 0;
+                  return (
+                    <div className="crm-card p-4 sm:p-5 bg-[#FAF9F6] border-[#E6E3DC] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800">
+                          Paid ${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of ${totalScheduled.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="font-semibold text-slate-600">
+                          {remaining > 0
+                            ? `$${remaining.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining`
+                            : "Paid in full"}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{ width: `${pctPaid}%`, backgroundColor: brandColor }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
                 {invoices.length === 0 ? (
                   <div className="crm-card p-5 text-sm text-slate-500">
                     No invoices available.
@@ -1049,11 +1115,11 @@ export default function ClientPortal() {
                       >
                         <div>
                           <div className="text-sm font-semibold text-slate-900">
-                            Invoice #{inv.Invoice_ID}
+                            {inv.Invoice_Items?.[0]?.Description || `Invoice #${inv.Invoice_ID}`}
                           </div>
                           <div className="text-xs text-slate-500 mt-1 tabular-nums">
-                            Due {formatReadableDate(inv.Due_Date)} • $
-                            {inv.Total_Amount}
+                            Invoice #{inv.Invoice_ID} • Due {formatReadableDate(inv.Due_Date)} • $
+                            {Number(inv.Total_Amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
                         </div>
                         <div className="flex items-center justify-between sm:justify-end gap-3">
@@ -1061,7 +1127,9 @@ export default function ClientPortal() {
                             className={`badge ${
                               inv.Status === "Paid"
                                 ? "badge-green"
-                                : "badge-orange"
+                                : inv.Status === "Overdue"
+                                  ? "bg-red-100 text-red-700"
+                                  : "badge-orange"
                             }`}
                           >
                             {inv.Status}
@@ -1131,6 +1199,18 @@ export default function ClientPortal() {
                 </section>
               )}
             </div>
+          )}
+
+          {/* TIMELINE & SHOT LIST TAB */}
+          {activeTab === "planning" && (
+            <TimelineShotListView
+              initialTimeline={event.weddingTimeline || []}
+              initialShotList={event.shotList || []}
+              eventTitle={`${client.name || "Client"} — ${event.serviceType || "Event"}`}
+              eventDate={event.eventDate}
+              brandColor={brandColor}
+              onSave={handleSavePlanning}
+            />
           )}
 
           {/* DELIVERABLES TAB */}

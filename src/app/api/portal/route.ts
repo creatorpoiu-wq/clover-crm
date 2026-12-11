@@ -150,7 +150,14 @@ export async function GET(req: NextRequest) {
           stage: inquiry.Pipeline_Stage,
           estimatedValue: inquiry.Estimated_Value,
           questionnaireData: stripInternalQuestionnaireKeys(inquiry.Questionnaire_Data),
-          deliverableMilestones: inquiry.Questionnaire_Data?.Deliverable_Milestones || null
+          deliverableMilestones: inquiry.Questionnaire_Data?.Deliverable_Milestones || null,
+          weddingTimeline: Array.isArray(inquiry.Questionnaire_Data?._wedding_timeline)
+            ? inquiry.Questionnaire_Data._wedding_timeline
+            : [],
+          shotList: Array.isArray(inquiry.Questionnaire_Data?._shot_list)
+            ? inquiry.Questionnaire_Data._shot_list
+            : [],
+          paymentSchedule: inquiry.Questionnaire_Data?._payment_schedule || null,
         },
         contracts: contracts || [],
         invoices: invoices || [],
@@ -216,12 +223,20 @@ export async function POST(req: NextRequest) {
 
     if (action === 'save_questionnaire') {
       const { questionnaireData } = payload;
-      // Preserve _portalPin and Deliverable_Milestones when updating questionnaire answers
+      // Preserve _portalPin and internal keys when updating questionnaire answers
+      const existingData =
+        inquiry.Questionnaire_Data && typeof inquiry.Questionnaire_Data === 'object'
+          ? inquiry.Questionnaire_Data
+          : {};
+      const preservedInternal: Record<string, any> = {};
+      for (const [k, v] of Object.entries(existingData)) {
+        if (k.startsWith('_') || k === 'Deliverable_Milestones') {
+          preservedInternal[k] = v;
+        }
+      }
       const merged = mergePortalPin(
         {
-          ...(inquiry.Questionnaire_Data?.Deliverable_Milestones
-            ? { Deliverable_Milestones: inquiry.Questionnaire_Data.Deliverable_Milestones }
-            : {}),
+          ...preservedInternal,
           ...(questionnaireData && typeof questionnaireData === 'object' ? questionnaireData : {}),
         },
         expectedPin
@@ -230,6 +245,42 @@ export async function POST(req: NextRequest) {
         Questionnaire_Data: merged
       }).eq('Inquiry_ID', parsedInquiryId);
       if (error) throw error;
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'save_planning') {
+      const { weddingTimeline, shotList, clientName } = payload || {};
+      const existingData =
+        inquiry.Questionnaire_Data && typeof inquiry.Questionnaire_Data === 'object'
+          ? inquiry.Questionnaire_Data
+          : {};
+      const merged = mergePortalPin(
+        {
+          ...existingData,
+          _wedding_timeline: Array.isArray(weddingTimeline) ? weddingTimeline : [],
+          _shot_list: Array.isArray(shotList) ? shotList : [],
+        },
+        expectedPin
+      );
+      const { error } = await supabase
+        .from('Inquiries')
+        .update({ Questionnaire_Data: merged })
+        .eq('Inquiry_ID', parsedInquiryId);
+      if (error) throw error;
+
+      // Notify studio owner of timeline/shot-list update
+      try {
+        await supabase.from('Notifications').insert({
+          user_id: inquiry.user_id,
+          Title: `Timeline & Shot List Updated`,
+          Message: `${clientName || 'Your client'} updated their shoot-day timeline (${Array.isArray(weddingTimeline) ? weddingTimeline.length : 0} blocks) and shot list (${Array.isArray(shotList) ? shotList.length : 0} shots).`,
+          Link: `/dashboard/pipeline`,
+          Is_Read: false,
+        });
+      } catch {
+        // non-blocking
+      }
+
       return NextResponse.json({ success: true });
     }
 

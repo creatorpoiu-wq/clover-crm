@@ -15,6 +15,14 @@ export interface PublicGalleryAlbum {
   Sort_Order?: number | null;
 }
 
+export interface GalleryProtectionSettings {
+  watermarkEnabled?: boolean;
+  watermarkText?: string;
+  expiresAt?: string;
+  hasDownloadPin?: boolean;
+  downloadPin?: string;
+}
+
 export interface PublicGalleryData {
   Gallery_ID: number;
   User_ID?: string | null;
@@ -28,6 +36,7 @@ export interface PublicGalleryData {
   Enable_Proofing?: boolean;
   Allow_Download?: boolean;
   Download_Url?: string | null;
+  protection?: GalleryProtectionSettings;
 }
 
 export type GalleryLayoutMode = "masonry" | "grid" | "editorial";

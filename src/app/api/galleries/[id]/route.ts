@@ -50,9 +50,35 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
     const { data: config } = await supabase
       .from('AppConfig')
-      .select('Custom_Domain, Company_Name')
+      .select('Custom_Domain, Company_Name, Email_Settings')
       .eq('user_id', gallery.User_ID)
       .single();
+
+    let parsedEmailSettings: Record<string, any> = {};
+    try {
+      parsedEmailSettings = JSON.parse(config?.Email_Settings || '{}') || {};
+    } catch {
+      parsedEmailSettings = {};
+    }
+    const rawProtection =
+      parsedEmailSettings?._gallery_protection?.[String(gallery.Gallery_ID)] || {};
+    const protection = {
+      watermarkEnabled: Boolean(rawProtection.watermarkEnabled),
+      watermarkText:
+        typeof rawProtection.watermarkText === 'string' && rawProtection.watermarkText.trim()
+          ? rawProtection.watermarkText.trim()
+          : config?.Company_Name || 'PROOF',
+      expiresAt: typeof rawProtection.expiresAt === 'string' ? rawProtection.expiresAt : '',
+      hasDownloadPin: Boolean(
+        typeof rawProtection.downloadPin === 'string' && rawProtection.downloadPin.trim().length > 0
+      ),
+      ...(isPublic
+        ? {}
+        : {
+            downloadPin:
+              typeof rawProtection.downloadPin === 'string' ? rawProtection.downloadPin : '',
+          }),
+    };
 
     // Server-side password verification for public requests — never leak Password or media when locked
     if (isPublic && gallery.Password && String(gallery.Password).trim().length > 0) {
@@ -108,7 +134,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return NextResponse.json({ 
       success: true, 
       locked: false,
-      data: { ...safeGallery, albums: albums || [], media: media || [] },
+      data: { ...safeGallery, protection, albums: albums || [], media: media || [] },
       customDomain: config?.Custom_Domain,
       companyName: config?.Company_Name
     });
@@ -128,7 +154,12 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     }
 
     const body = await request.json();
-    const { User_ID: _ignoredUserId, Gallery_ID: _ignoredGalleryId, ...safeUpdates } = body;
+    const {
+      User_ID: _ignoredUserId,
+      Gallery_ID: _ignoredGalleryId,
+      protection: protectionUpdate,
+      ...safeUpdates
+    } = body;
     
     const { data, error } = await supabase
       .from('Galleries')
@@ -140,7 +171,47 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
     if (error) throw error;
 
-    return NextResponse.json({ success: true, data });
+    let savedProtection: any = undefined;
+    if (protectionUpdate && typeof protectionUpdate === 'object') {
+      const { data: cfg } = await supabase
+        .from('AppConfig')
+        .select('Email_Settings, Company_Name')
+        .eq('user_id', user.id)
+        .single();
+      let settingsObj: Record<string, any> = {};
+      try {
+        settingsObj = JSON.parse(cfg?.Email_Settings || '{}') || {};
+      } catch {
+        settingsObj = {};
+      }
+      const nextMap = {
+        ...(settingsObj._gallery_protection && typeof settingsObj._gallery_protection === 'object'
+          ? settingsObj._gallery_protection
+          : {}),
+        [String(data.Gallery_ID)]: {
+          watermarkEnabled: Boolean(protectionUpdate.watermarkEnabled),
+          watermarkText: String(protectionUpdate.watermarkText || '').trim(),
+          downloadPin: String(protectionUpdate.downloadPin || '').replace(/\D/g, '').slice(0, 6),
+          expiresAt: String(protectionUpdate.expiresAt || '').trim(),
+        },
+      };
+      settingsObj._gallery_protection = nextMap;
+      await supabase
+        .from('AppConfig')
+        .update({ Email_Settings: JSON.stringify(settingsObj) })
+        .eq('user_id', user.id);
+
+      const stored = nextMap[String(data.Gallery_ID)];
+      savedProtection = {
+        ...stored,
+        hasDownloadPin: stored.downloadPin.length > 0,
+      };
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: savedProtection ? { ...data, protection: savedProtection } : data,
+    });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
@@ -165,6 +236,56 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     if (error) throw error;
 
     return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
+// Public Download PIN Verification
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+    const pinAttempt = String(body.pin || '').replace(/\D/g, '');
+
+    const supabase = createServiceClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+
+    const query = supabase.from('Galleries').select('Gallery_ID, User_ID');
+    if (isNaN(Number(id))) {
+      query.eq('Slug', id);
+    } else {
+      query.eq('Gallery_ID', id);
+    }
+    const { data: gallery, error } = await query.single();
+    if (error || !gallery) {
+      return NextResponse.json({ success: false, error: 'Gallery not found' }, { status: 404 });
+    }
+
+    const { data: cfg } = await supabase
+      .from('AppConfig')
+      .select('Email_Settings')
+      .eq('user_id', gallery.User_ID)
+      .single();
+
+    let settingsObj: Record<string, any> = {};
+    try {
+      settingsObj = JSON.parse(cfg?.Email_Settings || '{}') || {};
+    } catch {
+      settingsObj = {};
+    }
+
+    const expectedPin = String(
+      settingsObj?._gallery_protection?.[String(gallery.Gallery_ID)]?.downloadPin || ''
+    ).replace(/\D/g, '');
+
+    if (!expectedPin || pinAttempt === expectedPin) {
+      return NextResponse.json({ success: true, verified: true });
+    }
+
+    return NextResponse.json({ success: true, verified: false, error: 'Incorrect download PIN.' });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

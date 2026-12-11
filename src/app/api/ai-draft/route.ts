@@ -92,17 +92,74 @@ export async function POST(req: NextRequest) {
     // 4. Select best agent for this inquiry
     const agent = selectAgent(agents, (inquiry as any).Service_Type, (inquiry as any).Pipeline_Stage);
 
+    // 4b. Check live studio calendar availability & active packages for accuracy
+    const rawEventDate = (inquiry as any).Event_Date ? String((inquiry as any).Event_Date).slice(0, 10) : '';
+    let availabilityNote = 'Event date not yet specified by client.';
+    let availabilityStatus: 'unknown' | 'open' | 'conflict' = 'unknown';
+
+    if (rawEventDate && /^\d{4}-\d{2}-\d{2}$/.test(rawEventDate)) {
+      const [{ data: conflictingBookings }, { data: blockedDates }] = await Promise.all([
+        supabase
+          .from('Inquiries')
+          .select('Inquiry_ID, Service_Type, Pipeline_Stage')
+          .eq('user_id', user.id)
+          .eq('Event_Date', rawEventDate)
+          .neq('Inquiry_ID', inquiryId)
+          .in('Pipeline_Stage', ['Booked', 'Contract Signed', 'Active Project']),
+        supabase
+          .from('BlockedDates')
+          .select('Date, Reason')
+          .eq('user_id', user.id)
+          .eq('Date', rawEventDate),
+      ]);
+
+      if ((conflictingBookings && conflictingBookings.length > 0) || (blockedDates && blockedDates.length > 0)) {
+        availabilityStatus = 'conflict';
+        const reason = blockedDates?.[0]?.Reason || conflictingBookings?.[0]?.Service_Type || 'another booked event';
+        availabilityNote = `WARNING — ${rawEventDate} is ALREADY BOOKED / BLOCKED (${reason}). Politely let the client know this exact date is currently unavailable and offer adjacent dates or associate coverage if appropriate.`;
+      } else {
+        availabilityStatus = 'open';
+        availabilityNote = `CONFIRMED OPEN — ${rawEventDate} is currently OPEN on the studio calendar! Confirm we are available for their date.`;
+      }
+    }
+
+    const [{ data: packages }, { data: studioCfg }] = await Promise.all([
+      supabase
+        .from('Packages')
+        .select('Title, Price, Category, Description')
+        .eq('user_id', user.id)
+        .limit(8),
+      supabase
+        .from('AppConfig')
+        .select('Company_Name')
+        .eq('user_id', user.id)
+        .single(),
+    ]);
+
+    const packagesContext =
+      packages && packages.length > 0
+        ? packages
+            .map((p: any) => `- ${p.Title} (${p.Category || 'Package'}): $${p.Price}${p.Description ? ` — ${String(p.Description).slice(0, 110)}` : ''}`)
+            .join('\n')
+        : 'Custom studio packages available upon consultation.';
+
     // 5. Build Gemini prompt
     const systemPrompt = agent.System_Instructions;
 
-    const userPrompt = `You are responding to a client email on behalf of your studio.
+    const userPrompt = `You are responding to a client email on behalf of ${studioCfg?.Company_Name || 'your photography studio'}.
 
 CLIENT INFO:
 - Name: ${contact.Name}
 - Email: ${contact.Email}
 - Service: ${(inquiry as any).Service_Type || 'Photography'}
 - Pipeline Stage: ${(inquiry as any).Pipeline_Stage || 'New Inquiry'}
-${(inquiry as any).Event_Date ? `- Event Date: ${new Date((inquiry as any).Event_Date).toLocaleDateString()}` : ''}
+${rawEventDate ? `- Requested Event Date: ${rawEventDate}` : ''}
+
+LIVE STUDIO CALENDAR AVAILABILITY:
+${availabilityNote}
+
+STUDIO PACKAGES & PRICING REFERENCE (use only if client asks about pricing or packages):
+${packagesContext}
 
 CONVERSATION THREAD (most recent at the bottom):
 ${threadContext || 'No previous messages — this is a new inquiry or first contact.'}
@@ -110,6 +167,7 @@ ${threadContext || 'No previous messages — this is a new inquiry or first cont
 TASK:
 Write a professional, warm email reply to the most recent client message. 
 - Match the persona and tone from your instructions above
+- Respect the LIVE STUDIO CALENDAR AVAILABILITY status above (never promise a date marked ALREADY BOOKED / BLOCKED)
 - Keep it concise (2-4 short paragraphs max)
 - Use the client's first name
 - Do NOT include a subject line in the body
@@ -156,7 +214,7 @@ Reply only with the email body — no subject line, no extra commentary.`;
         : null,
     };
 
-    return NextResponse.json({ success: true, draft });
+    return NextResponse.json({ success: true, draft, availabilityStatus });
   } catch (error: any) {
     console.error('AI Draft Error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

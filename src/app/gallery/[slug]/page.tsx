@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import {
   Download,
   X,
@@ -17,6 +18,9 @@ import {
   MessageCircle,
   Loader2,
   UserCheck,
+  Clock,
+  ShoppingBag,
+  KeyRound,
 } from "lucide-react";
 import {
   formatGalleryAlbumName,
@@ -78,6 +82,12 @@ export default function PublicGallery() {
   // Share & Download modals
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
+  const [downloadPinUnlocked, setDownloadPinUnlocked] = useState(false);
+  const [isDownloadPinModalOpen, setIsDownloadPinModalOpen] = useState(false);
+  const [downloadPinInput, setDownloadPinInput] = useState("");
+  const [downloadPinError, setDownloadPinError] = useState("");
+  const [isVerifyingDownloadPin, setIsVerifyingDownloadPin] = useState(false);
+  const [pendingDownloadAction, setPendingDownloadAction] = useState<(() => void) | null>(null);
   const [shareUrl, setShareUrl] = useState("");
   const [isCopied, setIsCopied] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
@@ -101,7 +111,10 @@ export default function PublicGallery() {
   useEffect(() => {
     setShareUrl(window.location.href);
     setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
-  }, []);
+    if (typeof window !== "undefined" && sessionStorage.getItem(`gallery_dlpin_${slug}`) === "1") {
+      setDownloadPinUnlocked(true);
+    }
+  }, [slug]);
 
   const loadGalleryFromServer = useCallback(
     async (passwordAttempt?: string) => {
@@ -384,15 +397,59 @@ export default function PublicGallery() {
     }, 150);
   };
 
+  const requireDownloadPinOrRun = (action: () => void) => {
+    if (gallery?.protection?.hasDownloadPin && !downloadPinUnlocked) {
+      setPendingDownloadAction(() => action);
+      setDownloadPinInput("");
+      setDownloadPinError("");
+      setIsDownloadPinModalOpen(true);
+      return;
+    }
+    action();
+  };
+
+  const handleVerifyDownloadPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!downloadPinInput.trim()) return;
+    setIsVerifyingDownloadPin(true);
+    setDownloadPinError("");
+    try {
+      const res = await fetch(`/api/galleries/${slug}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: downloadPinInput.trim() }),
+      });
+      const data = await res.json();
+      if (data.success && data.verified) {
+        setDownloadPinUnlocked(true);
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem(`gallery_dlpin_${slug}`, "1");
+        }
+        setIsDownloadPinModalOpen(false);
+        const fn = pendingDownloadAction;
+        setPendingDownloadAction(null);
+        if (fn) fn();
+      } else {
+        setDownloadPinError(data.error || "Incorrect download PIN. Please try again.");
+      }
+    } catch {
+      setDownloadPinError("Unable to verify PIN right now. Please try again.");
+    } finally {
+      setIsVerifyingDownloadPin(false);
+    }
+  };
+
   const handleDownloadSingle = (photo: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const filename = photo.File_Name || `photo-${photo.Media_ID}.jpg`;
-    const link = document.createElement("a");
-    link.href = `/api/gallery-download?url=${encodeURIComponent(photo.Url)}&filename=${encodeURIComponent(filename)}`;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    requireDownloadPinOrRun(() => {
+      const filename = photo.File_Name || `photo-${photo.Media_ID}.jpg`;
+      const link = document.createElement("a");
+      link.href = `/api/gallery-download?url=${encodeURIComponent(photo.Url)}&filename=${encodeURIComponent(filename)}`;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
   };
 
   const handleDownloadZip = async (items: any[], archiveLabel: string) => {
@@ -703,13 +760,45 @@ export default function PublicGallery() {
         favoritesCount={favorites.length}
         showFavoritesOnly={showFavoritesOnly}
         onToggleFavoritesOnly={() => setShowFavoritesOnly(!showFavoritesOnly)}
-        onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
+        onOpenDownloadModal={() => requireDownloadPinOrRun(() => setIsDownloadModalOpen(true))}
         onOpenShareModal={() => setIsShareModalOpen(true)}
         onStartSlideshow={() => {
           setLightboxIndex(0);
           setIsSlideshowPlaying(true);
         }}
       />
+
+      {/* Expiration Countdown Banner */}
+      {gallery.protection?.expiresAt && (() => {
+        const expDate = new Date(`${gallery.protection.expiresAt.slice(0, 10)}T23:59:59`);
+        if (Number.isNaN(expDate.getTime())) return null;
+        const diffDays = Math.ceil((expDate.getTime() - Date.now()) / (1000 * 3600 * 24));
+        const formattedExp = expDate.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+        return (
+          <div className="bg-stone-900 text-stone-100 border-b border-stone-800 px-4 py-2.5">
+            <div className="max-w-[2000px] mx-auto flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-center sm:text-left">
+                <Clock size={14} className="text-amber-300 shrink-0" />
+                <span>
+                  {diffDays > 0
+                    ? `Gallery archives in ${diffDays} ${diffDays === 1 ? "day" : "days"} (${formattedExp}) — Download your favorites or order heirloom prints.`
+                    : `Gallery archive date reached (${formattedExp}) — Order prints or download your keepsakes soon.`}
+                </span>
+              </div>
+              <Link
+                href={`/gallery/${slug}/store`}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-stone-950 font-bold text-[11px] tracking-wide hover:bg-stone-200 transition-colors shrink-0"
+              >
+                <ShoppingBag size={12} /> Order Prints
+              </Link>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main Media Canvas */}
       <main
@@ -743,14 +832,26 @@ export default function PublicGallery() {
                   <div
                     key={photo.Media_ID}
                     onClick={() => setLightboxIndex(index)}
+                    onContextMenu={gallery.protection?.watermarkEnabled ? (e) => e.preventDefault() : undefined}
                     className="group mb-2.5 sm:mb-3.5 relative break-inside-avoid cursor-pointer overflow-hidden rounded-sm bg-stone-200/70"
                   >
                     <img
                       src={photo.Url}
                       alt={photo.Caption || photo.File_Name || ""}
                       loading="lazy"
+                      draggable={!gallery.protection?.watermarkEnabled}
                       className="w-full block bg-stone-100 transition-transform duration-500 group-hover:scale-[1.015]"
                     />
+                    {gallery.protection?.watermarkEnabled && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
+                      >
+                        <span className="-rotate-24 text-white/40 text-xs sm:text-sm font-bold tracking-[0.26em] uppercase drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)] px-2 text-center">
+                          {gallery.protection.watermarkText || companyName || "PROOF"}
+                        </span>
+                      </div>
+                    )}
                     {gallery.Enable_Proofing && (
                       <button
                         type="button"
@@ -788,14 +889,26 @@ export default function PublicGallery() {
                   <div
                     key={photo.Media_ID}
                     onClick={() => setLightboxIndex(index)}
+                    onContextMenu={gallery.protection?.watermarkEnabled ? (e) => e.preventDefault() : undefined}
                     className="group relative aspect-[4/3] cursor-pointer overflow-hidden rounded-md bg-stone-200/70"
                   >
                     <img
                       src={photo.Thumbnail_Url || photo.Url}
                       alt={photo.Caption || photo.File_Name || ""}
                       loading="lazy"
+                      draggable={!gallery.protection?.watermarkEnabled}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
+                    {gallery.protection?.watermarkEnabled && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
+                      >
+                        <span className="-rotate-24 text-white/40 text-[11px] font-bold tracking-[0.24em] uppercase drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)] px-2 text-center">
+                          {gallery.protection.watermarkText || companyName || "PROOF"}
+                        </span>
+                      </div>
+                    )}
                     {gallery.Enable_Proofing && (
                       <button
                         type="button"
@@ -838,13 +951,27 @@ export default function PublicGallery() {
                       index % 3 === 0 ? "md:col-span-2" : ""
                     }`}
                   >
-                    <div className="relative overflow-hidden bg-stone-100">
+                    <div
+                      className="relative overflow-hidden bg-stone-100"
+                      onContextMenu={gallery.protection?.watermarkEnabled ? (e) => e.preventDefault() : undefined}
+                    >
                       <img
                         src={photo.Url}
                         alt={photo.Caption || photo.File_Name || ""}
                         loading="lazy"
+                        draggable={!gallery.protection?.watermarkEnabled}
                         className="w-full max-h-[82dvh] object-cover block transition-transform duration-700 group-hover:scale-[1.015]"
                       />
+                      {gallery.protection?.watermarkEnabled && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
+                        >
+                          <span className="-rotate-24 text-white/40 text-sm sm:text-base font-bold tracking-[0.28em] uppercase drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)]">
+                            {gallery.protection.watermarkText || companyName || "PROOF"}
+                          </span>
+                        </div>
+                      )}
                       {gallery.Enable_Proofing && (
                         <button
                           type="button"
@@ -923,6 +1050,8 @@ export default function PublicGallery() {
           favorites={favorites}
           enableProofing={gallery.Enable_Proofing}
           allowDownload={gallery.Allow_Download !== false}
+          watermarkEnabled={Boolean(gallery.protection?.watermarkEnabled)}
+          watermarkText={gallery.protection?.watermarkText || companyName || "PROOF"}
           isSlideshowPlaying={isSlideshowPlaying}
           activeThumbRef={activeThumbRef}
           onSelectIndex={(idx) => {
@@ -988,6 +1117,63 @@ export default function PublicGallery() {
               </button>
             </>
           )}
+        </div>
+      )}
+
+      {/* Download PIN Verification Modal */}
+      {isDownloadPinModalOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enter download PIN"
+          onClick={() => setIsDownloadPinModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="modal-box max-w-[400px] w-full p-6 text-center"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-stone-100 text-stone-800 flex items-center justify-center mx-auto mb-3">
+              <KeyRound size={20} />
+            </div>
+            <h2 className="text-base font-extrabold text-slate-900 mb-1">
+              Enter Download PIN
+            </h2>
+            <p className="text-xs text-slate-500 mb-4">
+              High-resolution downloads for this gallery are protected with a client PIN.
+            </p>
+            <form onSubmit={handleVerifyDownloadPin} className="space-y-3">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                placeholder="Enter PIN (e.g. 2468)"
+                value={downloadPinInput}
+                onChange={(e) => setDownloadPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="w-full text-center text-lg font-mono font-bold tracking-[0.35em] px-4 py-2.5 rounded-xl border-2 border-slate-200 focus:border-stone-900 focus:outline-none"
+              />
+              {downloadPinError && (
+                <div className="text-xs font-semibold text-red-600">{downloadPinError}</div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsDownloadPinModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 bg-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isVerifyingDownloadPin || downloadPinInput.length < 4}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                >
+                  {isVerifyingDownloadPin ? "Verifying..." : "Unlock Downloads"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

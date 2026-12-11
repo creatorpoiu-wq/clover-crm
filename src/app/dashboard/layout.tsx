@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import NotificationBell from "@/components/NotificationBell";
+import GlobalCommandPalette from "@/components/GlobalCommandPalette";
 
 const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/dashboard/pipeline", title: "Projects" },
@@ -109,6 +110,7 @@ export default function DashboardLayout({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <GlobalCommandPalette />
           <NotificationBell />
         </div>
       </header>

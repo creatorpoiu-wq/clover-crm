@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Save, Mail, FileSignature, ReceiptText, Eye, EyeOff, Palette } from "lucide-react";
+import { Save, Mail, FileSignature, ReceiptText, Eye, EyeOff, Palette, Send } from "lucide-react";
 import ImageUploadInput from "@/components/ui/ImageUploadInput";
 
 type EmailType = "proposal" | "contract" | "invoice" | "reminder" | "global";
@@ -113,7 +113,8 @@ export default function EmailSettingsPage() {
   const [tab, setTab] = useState<EmailType>("proposal");
   const [settings, setSettings] = useState<Record<EmailType, any>>(DEFAULTS);
   const [saving, setSaving] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
+  const [sendingTest, setSendingTest] = useState(false);
+  const [showPreview, setShowPreview] = useState(true);
   const [companyName, setCompanyName] = useState('');
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
@@ -186,7 +187,36 @@ export default function EmailSettingsPage() {
             Customise the text, buttons, and style for every email type sent from your CRM.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            disabled={sendingTest}
+            onClick={async () => {
+              setSendingTest(true);
+              try {
+                const res = await fetch("/api/email-settings/test", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ tab, settings }),
+                });
+                const d = await res.json();
+                if (res.ok && d.success) {
+                  showToast(d.message || "Test email sent to your studio inbox!", "success");
+                } else {
+                  showToast(d.error || "Could not send test email.", "error");
+                }
+              } catch {
+                showToast("Network error sending test email.", "error");
+              } finally {
+                setSendingTest(false);
+              }
+            }}
+            className="btn btn-outline"
+            style={{ width: "auto", display: "flex", alignItems: "center", gap: 8 }}
+          >
+            <Send size={15} />
+            {sendingTest ? "Sending Test..." : "Send Test Email"}
+          </button>
           <button
             onClick={() => setShowPreview(p => !p)}
             className="btn btn-outline"
