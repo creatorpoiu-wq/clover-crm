@@ -111,8 +111,11 @@ export async function POST(req: NextRequest) {
       // Wrap with global branding
       personalizedBody = wrapWithGlobalBranding(personalizedBody, companyName, emailSettings.global, undefined, 'Marketing Campaign');
 
-      // Inject tracking pixel
-      personalizedBody += `<img src="${trackingPixelUrl}" width="1" height="1" style="display:none;" alt="" />`;
+      // Inject tracking pixel before </body> so it stays valid HTML
+      const pixelTag = `<img src="${trackingPixelUrl}" width="1" height="1" style="display:none;" alt="" />`;
+      personalizedBody = /<\/body>/i.test(personalizedBody)
+        ? personalizedBody.replace(/<\/body>/i, `${pixelTag}</body>`)
+        : `${personalizedBody}${pixelTag}`;
 
       try {
         await transporter.sendMail({

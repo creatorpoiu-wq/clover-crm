@@ -125,8 +125,14 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
   const sigPadRef = useRef<any>(null);
 
   useEffect(() => {
-    const customDomain = window.location.hostname;
-    fetch(`/api/sessions?customDomain=${customDomain}&slug=${resolvedParams.slug}`)
+    const hostname = window.location.hostname;
+    const isCustomDomain = Boolean(
+      hostname && hostname !== 'localhost' && !hostname.includes('vercel.app')
+    );
+    const query = isCustomDomain
+      ? `/api/sessions?customDomain=${encodeURIComponent(hostname)}&slug=${encodeURIComponent(resolvedParams.slug)}`
+      : `/api/sessions?slug=${encodeURIComponent(resolvedParams.slug)}`;
+    fetch(query)
       .then(r => r.json())
       .then(async d => {
         if (d.success && d.session) {

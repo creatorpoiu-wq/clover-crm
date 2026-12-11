@@ -41,15 +41,19 @@ export default function ReportsPage() {
     // Get headers from first object
     const headers = Object.keys(data.rawData[0]);
     
-    // Convert to CSV string
+    // Convert to CSV string with RFC 4180 escaping
+    const escapeCsvCell = (raw: any) => {
+      const val = raw === null || raw === undefined ? "" : String(raw);
+      if (/[",\r\n]/.test(val)) {
+        return `"${val.replace(/"/g, '""')}"`;
+      }
+      return val;
+    };
+
     const csvContent = [
-      headers.join(","),
-      ...data.rawData.map(row => headers.map(header => {
-        // Handle commas in strings
-        const val = row[header] === null ? "" : String(row[header]);
-        return val.includes(",") ? `"${val}"` : val;
-      }).join(","))
-    ].join("\\n");
+      headers.map(escapeCsvCell).join(","),
+      ...data.rawData.map(row => headers.map(header => escapeCsvCell(row[header])).join(","))
+    ].join("\n");
 
     // Create and download Blob
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -60,6 +64,7 @@ export default function ReportsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const totalInquiries = data?.overallStats.total || 1; // Prevent div by 0

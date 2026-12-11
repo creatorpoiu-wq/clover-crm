@@ -277,7 +277,7 @@ export default function ClientPortal() {
     }
   };
 
-  const handleInvoicePayment = async () => {
+  const handleInvoicePayment = async (paypalDetails?: any) => {
     if (!payingInvoice) return;
     try {
       const res = await fetch("/api/portal", {
@@ -289,7 +289,11 @@ export default function ClientPortal() {
         body: JSON.stringify({
           action: "mark_paid",
           inquiryId,
-          payload: { invoiceId: payingInvoice.Invoice_ID },
+          payload: {
+            invoiceId: payingInvoice.Invoice_ID,
+            paypalOrderId: paypalDetails?.id || null,
+            paypalStatus: paypalDetails?.status || null,
+          },
         }),
       });
       if (res.ok) {
@@ -297,7 +301,8 @@ export default function ClientPortal() {
         setPayingInvoice(null);
         fetchPortalData();
       } else {
-        showToast("Payment verification failed.", true);
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Payment verification failed.", true);
       }
     } catch {
       showToast("Error verifying payment.", true);
@@ -1432,17 +1437,19 @@ export default function ClientPortal() {
                         appId={vendor.squareAppId}
                         locationId={vendor.squareLocationId}
                         onSuccess={async (paymentToken) => {
-                          const res = await fetch("/api/public-booking/submit", {
+                          const res = await fetch("/api/portal", {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
+                            headers: {
+                              "Content-Type": "application/json",
+                              "x-portal-pin": activePin,
+                            },
                             body: JSON.stringify({
-                              userId: vendor.id,
-                              questionnaire: data.event.questionnaireData || {},
-                              totalAmount: payingInvoice.Total_Amount,
-                              depositAmount: payingInvoice.Total_Amount,
-                              paymentChoice: "full",
-                              paymentMethod: "square",
-                              squareToken: paymentToken,
+                              action: "pay_invoice_square",
+                              inquiryId,
+                              payload: {
+                                invoiceId: payingInvoice.Invoice_ID,
+                                squareToken: paymentToken,
+                              },
                             }),
                           });
                           const apiData = await res.json();
@@ -1450,7 +1457,9 @@ export default function ClientPortal() {
                             showToast("Payment failed: " + apiData.error, true);
                             throw new Error(apiData.error);
                           }
-                          await handleInvoicePayment();
+                          showToast("Payment successful!");
+                          setPayingInvoice(null);
+                          fetchPortalData();
                         }}
                         onError={(err) =>
                           showToast("Square payment failed: " + err.message, true)

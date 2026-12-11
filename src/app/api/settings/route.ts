@@ -43,14 +43,16 @@ export async function GET() {
         businessAddress: config.Business_Address || '',
         brandColor: config.Brand_Color || '#0f172a',
         twilioSid: config.Twilio_Account_SID || '',
-        twilioAuthToken: config.Twilio_Auth_Token || '',
+        twilioAuthToken: '',
+        hasTwilioAuthToken: !!(config.Twilio_Auth_Token && config.Twilio_Auth_Token.length > 0),
         twilioPhone: config.Twilio_Phone_Number || '',
         businessSlug: config.Business_Slug || '',
         customDomain: config.Custom_Domain || '',
         paypalClientId: config.Paypal_Client_Id || '',
         squareAppId: config.Square_App_Id || '',
         squareLocationId: config.Square_Location_Id || '',
-        squareAccessToken: config.Square_Access_Token || '',
+        squareAccessToken: '',
+        hasSquareAccessToken: !!(config.Square_Access_Token && config.Square_Access_Token.length > 0),
         enablePaypal: config.Enable_Paypal ?? true,
         enableSquare: config.Enable_Square ?? false,
       }
@@ -64,7 +66,8 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
-    const { companyName, firstName, lastName, contactEmail, website, phone, timeZone, dateFormat, emailUser, emailPass, businessLogo, businessAddress, brandColor, twilioSid, twilioAuthToken, twilioPhone, businessSlug, paypalClientId, squareAppId, squareLocationId, squareAccessToken, enablePaypal, enableSquare } = await req.json();
+    const body = await req.json();
+    const { companyName, firstName, lastName, contactEmail, website, phone, timeZone, dateFormat, emailUser, emailPass, businessLogo, businessAddress, brandColor, twilioSid, twilioAuthToken, twilioPhone, businessSlug, paypalClientId, squareAppId, squareLocationId, squareAccessToken, enablePaypal, enableSquare } = body;
     
     // Check if the user has an AppConfig row
     const { data: userAuth } = await supabase.auth.getUser();
@@ -79,32 +82,38 @@ export async function POST(req: NextRequest) {
 
     const payload: any = {
       user_id: userAuth.user.id,
-      Company_Name: companyName,
-      First_Name: firstName,
-      Last_Name: lastName,
-      Contact_Email: contactEmail,
-      Website: website,
-      Phone: phone,
-      Time_Zone: timeZone,
-      Date_Format: dateFormat,
-      Email_User: emailUser,
-      Business_Logo: businessLogo,
-      Business_Address: businessAddress,
-      Brand_Color: brandColor,
-      Twilio_Account_SID: twilioSid,
-      Twilio_Auth_Token: twilioAuthToken,
-      Twilio_Phone_Number: twilioPhone,
-      Business_Slug: businessSlug,
-      Paypal_Client_Id: paypalClientId,
-      Square_App_Id: squareAppId,
-      Square_Location_Id: squareLocationId,
-      Square_Access_Token: squareAccessToken,
-      Enable_Paypal: enablePaypal ?? true,
-      Enable_Square: enableSquare ?? false,
     };
 
-    if (emailPass && emailPass.trim() !== '') {
-      payload.Email_Pass = emailPass;
+    if (companyName !== undefined) payload.Company_Name = companyName;
+    if (firstName !== undefined) payload.First_Name = firstName;
+    if (lastName !== undefined) payload.Last_Name = lastName;
+    if (contactEmail !== undefined) payload.Contact_Email = contactEmail;
+    if (website !== undefined) payload.Website = website;
+    if (phone !== undefined) payload.Phone = phone;
+    if (timeZone !== undefined) payload.Time_Zone = timeZone;
+    if (dateFormat !== undefined) payload.Date_Format = dateFormat;
+    if (emailUser !== undefined) payload.Email_User = emailUser;
+    if (businessLogo !== undefined) payload.Business_Logo = businessLogo;
+    if (businessAddress !== undefined) payload.Business_Address = businessAddress;
+    if (brandColor !== undefined) payload.Brand_Color = brandColor;
+    if (twilioSid !== undefined) payload.Twilio_Account_SID = twilioSid;
+    if (twilioPhone !== undefined) payload.Twilio_Phone_Number = twilioPhone;
+    if (businessSlug !== undefined) payload.Business_Slug = businessSlug;
+    if (paypalClientId !== undefined) payload.Paypal_Client_Id = paypalClientId;
+    if (squareAppId !== undefined) payload.Square_App_Id = squareAppId;
+    if (squareLocationId !== undefined) payload.Square_Location_Id = squareLocationId;
+    if (enablePaypal !== undefined) payload.Enable_Paypal = Boolean(enablePaypal);
+    if (enableSquare !== undefined) payload.Enable_Square = Boolean(enableSquare);
+
+    // Only update secrets when explicitly entered (never wipe existing secrets with blank strings)
+    if (typeof emailPass === 'string' && emailPass.trim() !== '') {
+      payload.Email_Pass = emailPass.trim();
+    }
+    if (typeof twilioAuthToken === 'string' && twilioAuthToken.trim() !== '') {
+      payload.Twilio_Auth_Token = twilioAuthToken.trim();
+    }
+    if (typeof squareAccessToken === 'string' && squareAccessToken.trim() !== '') {
+      payload.Square_Access_Token = squareAccessToken.trim();
     }
 
     let error;

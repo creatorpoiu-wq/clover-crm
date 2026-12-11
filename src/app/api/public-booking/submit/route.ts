@@ -32,26 +32,35 @@ export async function POST(req: NextRequest) {
     // 1. Fetch vendor AppConfig to get Square Access Token & branding
     const { data: appConfig } = await supabase
       .from('AppConfig')
-      .select('Company_Name, Email_User, Email_Pass, Square_Access_Token, Email_Settings, Custom_Domain')
+      .select('Company_Name, Email_User, Email_Pass, Square_Access_Token, Square_App_Id, Email_Settings, Custom_Domain')
       .eq('user_id', userId)
       .single();
 
-    // 1b. Process Square Payment if selected
-    if (paymentMethod === 'square' && squareToken) {
+    // 1b. Process Square Payment if selected — require squareToken & verify COMPLETED status
+    let squareChargeCompleted = false;
+    if (paymentMethod === 'square') {
+      if (!squareToken) {
+        return NextResponse.json({ success: false, error: 'Missing Square payment token.' }, { status: 400 });
+      }
       if (!appConfig?.Square_Access_Token) {
         return NextResponse.json({ success: false, error: 'Vendor has not configured Square payments properly.' }, { status: 400 });
       }
 
       try {
+        const isSandbox =
+          process.env.SQUARE_ENVIRONMENT === 'sandbox' ||
+          String(appConfig.Square_App_Id || '').startsWith('sandbox-');
         const squareClient = new SquareClient({
           token: appConfig.Square_Access_Token,
-          environment: SquareEnvironment.Production, 
+          environment: isSandbox ? SquareEnvironment.Sandbox : SquareEnvironment.Production,
         });
 
-        // Convert depositAmount to cents for Square
-        const amountInCents = Math.round(depositAmount * 100);
+        const amountInCents = Math.round(Number(depositAmount) * 100);
+        if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
+          return NextResponse.json({ success: false, error: 'Invalid payment amount.' }, { status: 400 });
+        }
 
-        await squareClient.payments.create({
+        const paymentRes = await squareClient.payments.create({
           sourceId: squareToken,
           idempotencyKey: crypto.randomUUID(),
           amountMoney: {
@@ -60,6 +69,14 @@ export async function POST(req: NextRequest) {
           },
           note: `Booking retainer for ${pkg?.Name || 'Session'}`,
         });
+
+        if (paymentRes.payment?.status !== 'COMPLETED') {
+          return NextResponse.json(
+            { success: false, error: `Square payment did not complete (status: ${paymentRes.payment?.status || 'unknown'}).` },
+            { status: 400 }
+          );
+        }
+        squareChargeCompleted = true;
       } catch (err: any) {
         console.error('Square Payment Error:', err);
         let msg = 'Payment failed.';
@@ -267,7 +284,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const isPaid = paymentMethod === 'paypal' || paymentMethod === 'square' || paymentMethod === 'receipt' || !!receiptUrl;
+      const isPaid = paymentMethod === 'paypal' || squareChargeCompleted || paymentMethod === 'receipt' || !!receiptUrl;
       const status = isPaid ? (paymentChoice === 'full' ? 'Paid' : 'Partially Paid') : 'Unpaid';
 
       let finalInvoiceTotal = totalAmount;

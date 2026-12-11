@@ -1,34 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createClient as createServerClient } from '@/utils/supabase/server';
 import twilio from 'twilio';
 import nodemailer from 'nodemailer';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 
+export async function GET(req: NextRequest) {
+  return handleProcessReminders(req);
+}
+
 export async function POST(req: NextRequest) {
+  return handleProcessReminders(req);
+}
+
+async function handleProcessReminders(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const testMode = searchParams.get('test');
 
-    // To process reminders via CRON (without a user session), we must bypass RLS.
-    // If SUPABASE_SERVICE_ROLE_KEY is not available, this endpoint will only process reminders for the currently logged-in user (if called from the browser).
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-    
-    // We create a fresh client here (not using the @/utils/supabase/server) so we can pass the service role key if it exists
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // If test mode is requested, we need to know WHICH user is testing it.
-    // For test mode, we'll try to extract the user from the auth header or assume the first config.
+    // Check authenticated studio user (via cookies or Bearer JWT) or Vercel CRON_SECRET
+    const serverSupabase = await createServerClient();
+    const { data: { user: cookieUser } } = await serverSupabase.auth.getUser();
+    const authHeader = req.headers.get('authorization') || '';
+    const cronSecret = process.env.CRON_SECRET;
+    const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+
+    let authedUser = cookieUser;
+    if (!authedUser && authHeader.startsWith('Bearer ') && !isCronAuthorized) {
+      const { data: { user: tokenUser } } = await supabase.auth.getUser(authHeader.replace('Bearer ', ''));
+      authedUser = tokenUser;
+    }
+
     if (testMode === 'sms') {
-      const authHeader = req.headers.get('Authorization');
-      if (!authHeader) {
+      if (!authedUser) {
         return NextResponse.json({ success: false, error: 'Unauthorized to test SMS' }, { status: 401 });
       }
-      
-      const { data: { user } } = await supabase.auth.getUser(authHeader.replace('Bearer ', ''));
-      if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
-      const { data: config } = await supabase.from('AppConfig').select('*').eq('user_id', user.id).single();
+      const { data: config } = await supabase.from('AppConfig').select('*').eq('user_id', authedUser.id).single();
       if (!config || !config.Twilio_Account_SID || !config.Twilio_Auth_Token || !config.Twilio_Phone_Number) {
         return NextResponse.json({ success: false, error: 'Twilio is not configured.' }, { status: 400 });
       }
@@ -47,10 +59,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Normal processing mode: Query due reminders for ALL users
-    const today = new Date().toISOString().split('T')[0];
+    // Require either CRON_SECRET (for all-tenant cron) or an authenticated studio user (scoped to their own reminders)
+    if (!isCronAuthorized && !authedUser) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Normal processing mode: end-of-day UTC boundary avoids 1-day delay on ISO timestamps
+    const endOfToday = `${new Date().toISOString().split('T')[0]}T23:59:59.999Z`;
     
-    const { data: dueReminders, error: remError } = await supabase
+    let reminderQuery = supabase
       .from('Reminders')
       .select(`
         Reminder_ID, 
@@ -61,7 +78,13 @@ export async function POST(req: NextRequest) {
         Inquiries!inner ( Event_Date, Contacts!inner ( Name, Email, Phone ) )
       `)
       .eq('Is_Completed', 0)
-      .lte('Due_Date', today);
+      .lte('Due_Date', endOfToday);
+
+    if (!isCronAuthorized && authedUser) {
+      reminderQuery = reminderQuery.eq('user_id', authedUser.id);
+    }
+
+    const { data: dueReminders, error: remError } = await reminderQuery;
 
     if (remError) throw remError;
 

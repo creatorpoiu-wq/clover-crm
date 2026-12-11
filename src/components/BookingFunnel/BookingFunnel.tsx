@@ -85,10 +85,11 @@ export default function BookingFunnel() {
       ? fetch(`/api/public-booking?type=packages${isCustomDomain ? `&customDomain=${hostname}` : ''}${urlUserId ? `&userId=${urlUserId}` : ''}`)
           .then(res => res.json())
           .then(data => { 
-            if (data.success) {
-              const weddingPkgs = data.packages.filter((p: any) => p.Sessions?.Service_Type?.toLowerCase().includes('wedding'));
-              setPackages(weddingPkgs);
-              return weddingPkgs;
+            if (data.success && Array.isArray(data.packages)) {
+              const allPkgs = data.packages;
+              const weddingPkgs = allPkgs.filter((p: any) => p.Sessions?.Service_Type?.toLowerCase().includes('wedding'));
+              setPackages(weddingPkgs.length > 0 ? weddingPkgs : allPkgs);
+              return allPkgs;
             } 
             return [];
           })
@@ -96,17 +97,20 @@ export default function BookingFunnel() {
       : fetch('/api/packages?type=packages')
           .then(res => res.json())
           .then(data => { 
-            if (data.success) {
-              const weddingPkgs = data.packages.filter((p: any) => p.Sessions?.Service_Type?.toLowerCase().includes('wedding'));
-              setPackages(weddingPkgs);
-            } 
+            if (data.success && Array.isArray(data.packages)) {
+              const allPkgs = data.packages;
+              const weddingPkgs = allPkgs.filter((p: any) => p.Sessions?.Service_Type?.toLowerCase().includes('wedding'));
+              setPackages(weddingPkgs.length > 0 ? weddingPkgs : allPkgs);
+              return allPkgs;
+            }
+            return [];
           })
-          .catch(() => {});
+          .catch(() => []);
 
-    Promise.all([pkgFetch, settingsFetch]).then(([weddingPkgs]) => {
-      // If we have a specific package for this proposal, auto-select it
-      if (proposalPkgId && weddingPkgs && Array.isArray(weddingPkgs)) {
-        const targetPkg = weddingPkgs.find((p: any) => p.Package_ID == proposalPkgId);
+    Promise.all([pkgFetch, settingsFetch]).then(([allPkgs]) => {
+      // If we have a specific package for this proposal, auto-select it from ALL packages (not just wedding-labeled ones)
+      if (proposalPkgId && allPkgs && Array.isArray(allPkgs)) {
+        const targetPkg = allPkgs.find((p: any) => String(p.Package_ID) === String(proposalPkgId));
         if (targetPkg) setSelectedPackage(targetPkg);
       }
     }).finally(() => setLoading(false));

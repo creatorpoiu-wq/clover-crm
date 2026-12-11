@@ -14,9 +14,10 @@ interface DatePickerProps {
   required?: boolean;
   style?: React.CSSProperties;
   popperPlacement?: any;
+  allowPastDates?: boolean;
 }
 
-export function DatePicker({ value, onChange, userId, className, placeholder = "Select a date", required, style, popperPlacement = "auto" }: DatePickerProps) {
+export function DatePicker({ value, onChange, userId, className, placeholder = "Select a date", required, style, popperPlacement = "auto", allowPastDates }: DatePickerProps) {
   const [blockedDates, setBlockedDates] = useState<Date[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -82,7 +83,7 @@ export function DatePicker({ value, onChange, userId, className, placeholder = "
         required={required}
         disabled={isLoading}
         dateFormat="MMMM d, yyyy"
-        minDate={new Date()} // Prevent booking in the past
+        minDate={(allowPastDates ?? !userId) ? undefined : new Date()}
         showYearDropdown
         showMonthDropdown
         dropdownMode="select"

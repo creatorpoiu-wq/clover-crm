@@ -18,8 +18,9 @@ export async function proxy(request: NextRequest) {
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
         
-        if (supabaseUrl && supabaseKey) {
-          const res = await fetch(`${supabaseUrl}/rest/v1/AppConfig?Custom_Domain=eq.${hostname}&select=Website`, {
+        const cleanHost = hostname.split(':')[0].toLowerCase().trim();
+        if (supabaseUrl && supabaseKey && /^[a-z0-9.-]+$/.test(cleanHost)) {
+          const res = await fetch(`${supabaseUrl}/rest/v1/AppConfig?Custom_Domain=eq.${encodeURIComponent(cleanHost)}&select=Website`, {
             headers: {
               'apikey': supabaseKey,
               'Authorization': `Bearer ${supabaseKey}`
@@ -29,9 +30,18 @@ export async function proxy(request: NextRequest) {
           if (res.ok) {
             const data = await res.json();
             if (data && data.length > 0 && data[0].Website) {
-              let targetUrl = data[0].Website;
-              if (!targetUrl.startsWith('http')) targetUrl = `https://${targetUrl}`;
-              return NextResponse.redirect(targetUrl);
+              let targetUrl = String(data[0].Website).trim();
+              if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+                targetUrl = `https://${targetUrl}`;
+              }
+              try {
+                const parsed = new URL(targetUrl);
+                if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                  return NextResponse.redirect(parsed.toString());
+                }
+              } catch {
+                // Ignore malformed redirect URL
+              }
             }
           }
         }

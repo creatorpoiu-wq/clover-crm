@@ -395,7 +395,10 @@ export default function FormsDashboard() {
 
                 {/* Fields Canvas */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', minHeight: '100px', alignItems: 'flex-start' }}>
-                  {(editingForm.fields || []).filter(f => f.type !== '_style_config').map((field, idx) => {
+                  {(editingForm.fields || [])
+                    .map((field, originalIdx) => ({ field, originalIdx }))
+                    .filter(({ field }) => field.type !== '_style_config')
+                    .map(({ field, originalIdx: idx }) => {
                     const isSelected = selectedFieldIdx === idx;
                     const isHalf = field.width === 'half';
                     const styleConfig = editingForm.fields?.find(f => f.type === '_style_config') || {
@@ -486,7 +489,7 @@ export default function FormsDashboard() {
                   })}
                   
                   {/* Empty State */}
-                  {(editingForm.fields || []).length === 0 && (
+                  {(editingForm.fields || []).filter(f => f.type !== '_style_config').length === 0 && (
                     <div style={{ padding: '3rem', textAlign: 'center', border: '2px dashed var(--border)', borderRadius: 8, color: 'var(--muted)' }}>
                       Drag and drop fields here
                     </div>

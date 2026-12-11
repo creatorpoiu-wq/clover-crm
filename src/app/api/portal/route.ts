@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { SquareClient, SquareEnvironment } from 'square';
+import crypto from 'crypto';
 import {
   ensurePortalPin,
   getPortalPinFromData,
@@ -231,9 +233,83 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
+    if (action === 'pay_invoice_square') {
+      const { invoiceId, squareToken } = payload || {};
+      if (!invoiceId || !squareToken) {
+        return NextResponse.json({ success: false, error: 'Missing invoiceId or payment token' }, { status: 400 });
+      }
+
+      const { data: invoiceRow, error: invErr } = await supabase
+        .from('Invoices')
+        .select('Invoice_ID, Total_Amount, Status')
+        .eq('Invoice_ID', invoiceId)
+        .eq('Inquiry_ID', parsedInquiryId)
+        .single();
+
+      if (invErr || !invoiceRow) {
+        return NextResponse.json({ success: false, error: 'Invalid invoice or unauthorized' }, { status: 403 });
+      }
+      if (invoiceRow.Status === 'Paid') {
+        return NextResponse.json({ success: true, alreadyPaid: true });
+      }
+
+      const { data: appConfig } = await supabase
+        .from('AppConfig')
+        .select('Square_Access_Token, Square_App_Id')
+        .eq('user_id', inquiry.user_id)
+        .single();
+
+      if (!appConfig?.Square_Access_Token) {
+        return NextResponse.json({ success: false, error: 'Square payments are not configured by this studio.' }, { status: 400 });
+      }
+
+      const isSandbox =
+        process.env.SQUARE_ENVIRONMENT === 'sandbox' ||
+        String(appConfig.Square_App_Id || '').startsWith('sandbox-');
+      const squareClient = new SquareClient({
+        token: appConfig.Square_Access_Token,
+        environment: isSandbox ? SquareEnvironment.Sandbox : SquareEnvironment.Production,
+      });
+
+      const amountInCents = Math.round(Number(invoiceRow.Total_Amount) * 100);
+      if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
+        return NextResponse.json({ success: false, error: 'Invalid invoice amount' }, { status: 400 });
+      }
+
+      const paymentRes = await squareClient.payments.create({
+        sourceId: squareToken,
+        idempotencyKey: crypto.randomUUID(),
+        amountMoney: { amount: BigInt(amountInCents), currency: 'USD' },
+        note: `Invoice #${invoiceRow.Invoice_ID} payment via Client Portal`,
+      });
+
+      if (paymentRes.payment?.status !== 'COMPLETED') {
+        return NextResponse.json(
+          { success: false, error: `Payment was not completed (status: ${paymentRes.payment?.status || 'unknown'}).` },
+          { status: 400 }
+        );
+      }
+
+      const { error } = await supabase
+        .from('Invoices')
+        .update({ Status: 'Paid' })
+        .eq('Invoice_ID', invoiceRow.Invoice_ID);
+
+      if (error) throw error;
+      return NextResponse.json({ success: true, paymentId: paymentRes.payment?.id });
+    }
+
     if (action === 'mark_paid') {
-      const { invoiceId } = payload;
+      const { invoiceId, paypalOrderId, paypalStatus } = payload || {};
       if (!invoiceId) return NextResponse.json({ success: false, error: 'Missing invoiceId' }, { status: 400 });
+
+      // Require completed PayPal capture proof to prevent free client-side invoice marking
+      if (!paypalOrderId || paypalStatus !== 'COMPLETED') {
+        return NextResponse.json(
+          { success: false, error: 'Verified payment confirmation is required to mark this invoice paid.' },
+          { status: 400 }
+        );
+      }
 
       // Verify the invoice belongs to this inquiry to prevent unauthorized updates
       const { data: invoiceCheck, error: checkError } = await supabase

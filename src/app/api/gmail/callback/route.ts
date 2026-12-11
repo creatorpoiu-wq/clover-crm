@@ -1,15 +1,21 @@
 export const dynamic = 'force-dynamic';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { createClient } from '@/utils/supabase/server';
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const url = new URL(req.url);
   const code = url.searchParams.get('code');
+  const stateParam = url.searchParams.get('state');
+  const stateCookie = req.cookies.get('gmail_oauth_state')?.value;
 
   if (!code) {
     return NextResponse.redirect(new URL('/dashboard/settings?error=NoCode', req.url));
+  }
+
+  if (!stateParam || !stateCookie || stateParam !== stateCookie) {
+    return NextResponse.redirect(new URL('/dashboard/settings?error=InvalidState', req.url));
   }
 
   const { data: { user } } = await supabase.auth.getUser();
@@ -42,7 +48,9 @@ export async function GET(req: Request) {
       if (error) throw error;
     }
     
-    return NextResponse.redirect(new URL('/dashboard/settings?success=connected', req.url));
+    const res = NextResponse.redirect(new URL('/dashboard/settings?success=connected', req.url));
+    res.cookies.delete('gmail_oauth_state');
+    return res;
   } catch (error) {
     console.error("Error retrieving token", error);
     return NextResponse.redirect(new URL('/dashboard/settings?error=TokenError', req.url));

@@ -491,9 +491,13 @@ export default function FinancePage() {
               {/* P&L Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
                 <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Revenue (Paid)</div>
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Revenue (Paid &amp; Deposits)</div>
                   <div className="text-2xl font-bold text-teal-700 tabular-nums">
-                    {formatCurrency(invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0))}
+                    {formatCurrency(
+                      invoices
+                        .filter(i => ['Paid', 'Partially Paid', 'Deposit Paid'].includes(i.Status))
+                        .reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0)
+                    )}
                   </div>
                 </div>
                 <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
@@ -506,7 +510,9 @@ export default function FinancePage() {
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Net Margin</div>
                   <div className="text-2xl font-bold text-emerald-700 tabular-nums">
                     {formatCurrency(
-                      invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0) - 
+                      invoices
+                        .filter(i => ['Paid', 'Partially Paid', 'Deposit Paid'].includes(i.Status))
+                        .reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0) - 
                       expenses.reduce((sum, e) => sum + (Number(e.Amount) || 0), 0)
                     )}
                   </div>

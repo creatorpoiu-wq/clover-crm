@@ -36,8 +36,31 @@ export async function GET(
       .eq('id', popup.id)
       .then();
 
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://clover-crm.vercel.app';
+    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || req.nextUrl.origin || 'https://clover-crm.vercel.app';
     const submitUrl = `${baseUrl}/api/popups/submit`;
+
+    const escapeHtml = (str: string) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/`/g, '&#96;')
+        .replace(/\$\{/g, '&#36;{');
+
+    const safeFontHeader = String(popup.font_header || 'Forum').replace(/[^a-zA-Z0-9 _-]/g, '');
+    const safeFontBody = String(popup.font_body || 'Alata').replace(/[^a-zA-Z0-9 _-]/g, '');
+    const safeFontHeaderSize = String(popup.font_header_size || '32px').replace(/[;{}<>]/g, '');
+    const safeFontBodySize = String(popup.font_body_size || '15px').replace(/[;{}<>]/g, '');
+    const safeModalRadius = String(popup.modal_radius || '16px').replace(/[;{}<>]/g, '');
+    const safeButtonColor = String(popup.button_color || '#3b82f6').replace(/[;{}<>]/g, '');
+    const safeButtonRadius = String(popup.button_radius || '8px').replace(/[;{}<>]/g, '');
+    const safeImageUrl = typeof popup.image_url === 'string' && /^https?:\/\//i.test(popup.image_url) ? popup.image_url : '';
+    const safeHeadlineHtml = escapeHtml(popup.headline || '');
+    const safeDescHtml = escapeHtml(popup.description || '');
+    const safeButtonTextHtml = escapeHtml(popup.button_text || 'Subscribe');
+    const safeButtonTextJs = JSON.stringify(popup.button_text || 'Subscribe');
 
     // Construct the Javascript widget
     // Note: We use vanilla JS to ensure it works on any platform (Wordpress, Shopify, static HTML, etc)
@@ -50,7 +73,7 @@ export async function GET(
   
   // Import Google Fonts
   style.innerHTML = \`
-    @import url('https://fonts.googleapis.com/css2?family=\${(popup.font_header || 'Forum').replace(/ /g, '+')}:wght@400;700&family=\${(popup.font_body || 'Alata').replace(/ /g, '+')}:wght@400;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=${safeFontHeader.replace(/ /g, '+')}:wght@400;700&family=${safeFontBody.replace(/ /g, '+')}:wght@400;700&display=swap');
     
     .crm-popup-overlay {
       position: fixed;
@@ -64,7 +87,7 @@ export async function GET(
       opacity: 0;
       visibility: hidden;
       transition: opacity 0.3s ease, visibility 0.3s ease;
-      font-family: \${popup.font_body ? '"' + popup.font_body + '"' : '"Alata"'}, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: "${safeFontBody}", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
     .crm-popup-overlay.crm-show {
       opacity: 1;
@@ -72,7 +95,7 @@ export async function GET(
     }
     .crm-popup-container {
       background: white;
-      border-radius: ${popup.modal_radius || '16px'};
+      border-radius: ${safeModalRadius};
       width: 90%;
       max-width: 400px;
       overflow: hidden;
@@ -112,15 +135,15 @@ export async function GET(
     }
     .crm-popup-title {
       margin: 0 0 12px 0;
-      font-family: \${popup.font_header ? '"' + popup.font_header + '"' : '"Forum"'}, serif;
-      font-size: \${popup.font_header_size || '32px'};
+      font-family: "${safeFontHeader}", serif;
+      font-size: ${safeFontHeaderSize};
       font-weight: 700;
       color: #0f172a;
       line-height: 1.2;
     }
     .crm-popup-desc {
       margin: 0 0 24px 0;
-      font-size: \${popup.font_body_size || '15px'};
+      font-size: ${safeFontBodySize};
       color: #475569;
       line-height: 1.5;
     }
@@ -136,15 +159,15 @@ export async function GET(
       transition: border-color 0.2s;
     }
     .crm-popup-input:focus {
-      border-color: ${popup.button_color || '#3b82f6'};
+      border-color: ${safeButtonColor};
     }
     .crm-popup-btn {
       width: 100%;
       padding: 14px 16px;
-      background-color: ${popup.button_color || '#3b82f6'};
+      background-color: ${safeButtonColor};
       color: white;
       border: none;
-      border-radius: ${popup.button_radius || '8px'};
+      border-radius: ${safeButtonRadius};
       font-size: 16px;
       font-weight: 600;
       cursor: pointer;
@@ -181,8 +204,8 @@ export async function GET(
   overlay.className = 'crm-popup-overlay';
   
   let imageHtml = '';
-  if (${popup.image_url ? 'true' : 'false'}) {
-    imageHtml = \`<div class="crm-popup-image" style="background-image: url('${popup.image_url}')"></div>\`;
+  if (${safeImageUrl ? 'true' : 'false'}) {
+    imageHtml = \`<div class="crm-popup-image" style="background-image: url('${escapeHtml(safeImageUrl)}')"></div>\`;
   }
 
   const layout = '${popup.layout || 'image-top'}';
@@ -206,13 +229,13 @@ export async function GET(
       <button class="crm-popup-close" id="crm-close-btn">&times;</button>
       \${imageHtml}
       <div class="crm-popup-content" id="crm-popup-form">
-        <h2 class="crm-popup-title">${popup.headline.replace(/'/g, "\\'")}</h2>
-        <p class="crm-popup-desc">${(popup.description || '').replace(/'/g, "\\'")}</p>
+        <h2 class="crm-popup-title">${safeHeadlineHtml}</h2>
+        <p class="crm-popup-desc">${safeDescHtml}</p>
         <input type="text" id="crm-popup-name" class="crm-popup-input" placeholder="Your Name" required />
         <input type="email" id="crm-popup-email" class="crm-popup-input" placeholder="Your Email Address" required />
         <!-- Honeypot for spam -->
         <input type="text" id="crm-popup-hp" style="display:none" tabindex="-1" autocomplete="off" />
-        <button id="crm-popup-submit" class="crm-popup-btn">${popup.button_text || 'Subscribe'}</button>
+        <button id="crm-popup-submit" class="crm-popup-btn">${safeButtonTextHtml}</button>
       </div>
       <div class="crm-popup-success" id="crm-popup-success">
         <div class="crm-popup-success-icon">✓</div>
@@ -271,12 +294,12 @@ export async function GET(
       } else {
         alert('An error occurred. Please try again.');
         submitBtn.disabled = false;
-        submitBtn.innerText = '${popup.button_text || 'Subscribe'}';
+        submitBtn.innerText = ${safeButtonTextJs};
       }
     } catch (e) {
       alert('Network error. Please try again.');
       submitBtn.disabled = false;
-      submitBtn.innerText = '${popup.button_text || 'Subscribe'}';
+      submitBtn.innerText = ${safeButtonTextJs};
     }
   });
 

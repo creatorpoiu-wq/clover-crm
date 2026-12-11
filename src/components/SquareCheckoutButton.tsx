@@ -26,6 +26,7 @@ export default function SquareCheckoutButton({ appId, locationId, amount, onSucc
               await onSuccess(token.token);
             } catch (err: any) {
               onError(err);
+            } finally {
               setProcessing(false);
             }
           } else if (token.status === 'Error' && token.errors && token.errors.length > 0) {

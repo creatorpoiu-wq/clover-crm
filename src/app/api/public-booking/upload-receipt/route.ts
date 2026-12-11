@@ -21,6 +21,16 @@ function getR2Client() {
   });
 }
 
+const ALLOWED_RECEIPT_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'application/pdf',
+]);
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -28,6 +38,14 @@ export async function POST(request: Request) {
 
     if (!filename || !contentType) {
       return NextResponse.json({ success: false, error: 'Missing required parameters (filename, contentType)' }, { status: 400 });
+    }
+
+    const normalizedMime = String(contentType).toLowerCase().split(';')[0].trim();
+    if (!ALLOWED_RECEIPT_MIME_TYPES.has(normalizedMime)) {
+      return NextResponse.json(
+        { success: false, error: 'Unsupported file type. Please upload a JPEG, PNG, WEBP, HEIC, or PDF receipt.' },
+        { status: 400 }
+      );
     }
 
     const bucketName = process.env.R2_BUCKET_NAME;

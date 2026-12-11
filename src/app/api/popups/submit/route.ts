@@ -7,13 +7,23 @@ function getServiceClient() {
   return createServiceClient(url, key);
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { popupId, name, email } = body;
 
     if (!popupId || !email) {
-      return NextResponse.json({ success: false, error: 'Missing required fields' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Missing required fields' }, { status: 400, headers: CORS_HEADERS });
     }
 
     const supabase = getServiceClient();
@@ -26,7 +36,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (!popup || !popup.user_id) {
-      return NextResponse.json({ success: false, error: 'Popup not found' }, { status: 404 });
+      return NextResponse.json({ success: false, error: 'Popup not found' }, { status: 404, headers: CORS_HEADERS });
     }
 
     const userId = popup.user_id;
@@ -79,16 +89,39 @@ export async function POST(req: NextRequest) {
       contactId = newContact.Contact_ID;
     }
 
-    // 3. Increment Conversion Count
+    // 3. Record in Newsletter_Subscribers if table exists (best effort)
+    try {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      const { data: existingSub } = await supabase
+        .from('Newsletter_Subscribers')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+
+      if (!existingSub) {
+        await supabase.from('Newsletter_Subscribers').insert({
+          user_id: userId,
+          email: normalizedEmail,
+          name: name || null,
+          source: tagName,
+          status: 'Subscribed',
+        });
+      }
+    } catch {
+      // Ignore if Newsletter_Subscribers table/columns differ
+    }
+
+    // 4. Increment Conversion Count
     await supabase
       .from('Marketing_Popups')
       .update({ conversion_count: (popup.conversion_count || 0) + 1 })
       .eq('id', popupId);
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true }, { headers: CORS_HEADERS });
 
   } catch (err: any) {
     console.error("Popup submit error:", err);
-    return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500, headers: CORS_HEADERS });
   }
 }

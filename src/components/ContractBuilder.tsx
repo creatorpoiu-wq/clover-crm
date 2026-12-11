@@ -557,10 +557,15 @@ export default function ContractBuilder({ onClose, onSave, onDraftSaved, initial
       return;
     }
     setIsSending(true);
-    // Resolve variables in content
+    // Resolve explicit bracketed/brace variables only (never replace bare English words like "Amount")
     let resolvedContent = editor.getHTML();
     Object.entries(variables).forEach(([key, val]) => {
-      if (val) resolvedContent = resolvedContent.replace(new RegExp(key, 'g'), val);
+      if (!val) return;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      resolvedContent = resolvedContent
+        .replace(new RegExp(`\\[${escaped}\\]`, 'g'), val)
+        .replace(new RegExp(`\\{\\{${escaped}\\}\\}`, 'g'), val)
+        .replace(new RegExp(`\\{${escaped}\\}`, 'g'), val);
     });
     try {
       const res = await fetch('/api/contract-actions', {

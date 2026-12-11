@@ -96,7 +96,10 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
     setErrorMsg('');
     try {
       let finalReceiptUrl = receiptUrl;
-      const requireUpload = funnelSettings?.requireReceiptUpload && activeMethodId !== 'paypal';
+      const requireUpload =
+        funnelSettings?.requireReceiptUpload &&
+        activeMethodId !== 'paypal' &&
+        activeMethodId !== 'square';
 
       if (requireUpload && !receiptFile && !finalReceiptUrl) {
         throw new Error('Please upload a screenshot or receipt of your payment to continue.');

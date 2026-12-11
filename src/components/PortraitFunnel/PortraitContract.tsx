@@ -31,27 +31,40 @@ export default function PortraitContract({
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // If URL has contractId, use it (sent from Contract Builder)
     const urlParams = new URLSearchParams(window.location.search);
     const urlContractId = urlParams.get('contractId');
 
-    const fetchTemplate = () => {
-      fetch('/api/contracts')
+    if (urlContractId) {
+      fetch(`/api/public-booking?type=contract&contractId=${encodeURIComponent(urlContractId)}`)
         .then(res => res.json())
-        .then(tData => {
-          if (urlContractId && tData.templates) {
-            const matched = tData.templates.find((t: any) => String(t.Template_ID) === String(urlContractId));
-            if (matched) { setTemplate(matched); setLoading(false); return; }
+        .then(data => {
+          if (data.success && data.contract) {
+            setTemplate({ Content: data.contract.Contract_Text, Name: data.contract.Contract_Title });
           }
-          if (vendorInfo?.portraitSettings?.Contract_Template_ID && tData.templates) {
-            const matched = tData.templates.find((t: any) => t.Template_ID === vendorInfo.portraitSettings.Contract_Template_ID);
-            if (matched) setTemplate(matched);
-          }
-          setLoading(false);
         })
-        .catch(() => setLoading(false));
-    };
-    fetchTemplate();
+        .catch(() => {})
+        .finally(() => setLoading(false));
+      return;
+    }
+
+    const templateId =
+      vendorInfo?.contractTemplateId ||
+      vendorInfo?.portraitSettings?.Contract_Template_ID ||
+      vendorInfo?.Contract_Template_ID;
+
+    if (templateId) {
+      fetch(`/api/public-booking?type=contract_template&templateId=${encodeURIComponent(String(templateId))}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.template) {
+            setTemplate(data.template);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false));
+    } else {
+      setLoading(false);
+    }
   }, [vendorInfo]);
 
   useEffect(() => {

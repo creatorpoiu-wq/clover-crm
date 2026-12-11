@@ -56,8 +56,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Missing required fields.' }, { status: 400 });
     }
 
-    // Combine date and time
-    const startTime = new Date(`${date}T${time}`).toISOString();
+    // Combine date and time safely (supports 24h "14:00", "14:00:00", or 12h "2:00 PM")
+    let normalizedTime = String(time).trim();
+    const ampmMatch = normalizedTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+    if (ampmMatch) {
+      let hours = parseInt(ampmMatch[1], 10);
+      const minutes = ampmMatch[2];
+      const seconds = ampmMatch[3] || '00';
+      const meridiem = ampmMatch[4].toUpperCase();
+      if (meridiem === 'PM' && hours < 12) hours += 12;
+      if (meridiem === 'AM' && hours === 12) hours = 0;
+      normalizedTime = `${String(hours).padStart(2, '0')}:${minutes}:${seconds}`;
+    } else if (/^\d{1,2}:\d{2}$/.test(normalizedTime)) {
+      const [h, m] = normalizedTime.split(':');
+      normalizedTime = `${h.padStart(2, '0')}:${m}:00`;
+    }
+
+    const parsedStart = new Date(`${date}T${normalizedTime}`);
+    if (Number.isNaN(parsedStart.getTime())) {
+      return NextResponse.json({ success: false, error: 'Invalid date or time format.' }, { status: 400 });
+    }
+    const startTime = parsedStart.toISOString();
 
     // 1. Find or Create Contact
     let contactId = null;

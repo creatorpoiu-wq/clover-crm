@@ -13,7 +13,9 @@ function createWindow() {
     height: 800,
     title: "CLOVER",
     webPreferences: {
-      nodeIntegration: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
     },
   });
 

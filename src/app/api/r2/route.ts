@@ -1,6 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 
+const SAFE_INLINE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+]);
+
 function getR2Client() {
   return new S3Client({
     region: 'auto',
@@ -15,8 +28,8 @@ function getR2Client() {
 export async function GET(request: NextRequest) {
   const key = request.nextUrl.searchParams.get('key');
 
-  if (!key) {
-    return new NextResponse('Missing key', { status: 400 });
+  if (!key || key.includes('..') || key.startsWith('/')) {
+    return new NextResponse('Invalid key', { status: 400 });
   }
 
   try {
@@ -32,16 +45,29 @@ export async function GET(request: NextRequest) {
       return new NextResponse('Not found', { status: 404 });
     }
 
-    const contentType = response.ContentType || 'application/octet-stream';
-    const body = response.Body as ReadableStream;
+    const rawType = (response.ContentType || 'application/octet-stream').toLowerCase().split(';')[0].trim();
+    const isSafeInline = SAFE_INLINE_TYPES.has(rawType);
+    const contentType = isSafeInline ? rawType : 'application/octet-stream';
 
-    return new NextResponse(body, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=31536000, immutable',
-      },
-    });
+    // Prefer AWS SDK v3 web stream conversion when available
+    const body =
+      typeof (response.Body as any).transformToWebStream === 'function'
+        ? (response.Body as any).transformToWebStream()
+        : (response.Body as unknown as ReadableStream);
+
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
+    };
+
+    if (!isSafeInline) {
+      const safeName = key.split('/').pop()?.replace(/[^a-zA-Z0-9._-]/g, '_') || 'download';
+      headers['Content-Disposition'] = `attachment; filename="${safeName}"`;
+    }
+
+    return new NextResponse(body, { status: 200, headers });
   } catch (err: any) {
     console.error('R2 proxy error:', err);
     if (err.name === 'NoSuchKey') {

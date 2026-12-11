@@ -101,9 +101,15 @@ export function processContractVariables(html: string, data: ContractVariableDat
     if (dictionary[cleanKey] !== undefined && dictionary[cleanKey] !== '') {
       return dictionary[cleanKey];
     }
-    for (const [dictKey, dictVal] of Object.entries(dictionary)) {
-      if (dictVal && (cleanKey.includes(dictKey) || dictKey.includes(cleanKey))) {
-        return dictVal;
+    if (cleanKey.length >= 3) {
+      for (const [dictKey, dictVal] of Object.entries(dictionary)) {
+        if (
+          dictVal &&
+          dictKey.length >= 3 &&
+          (cleanKey.includes(dictKey) || dictKey.includes(cleanKey))
+        ) {
+          return dictVal;
+        }
       }
     }
     return null;
@@ -168,6 +174,8 @@ export function syncContractFormDOM(containerEl: HTMLElement | null) {
         if (opt.selected) opt.setAttribute('selected', 'selected');
         else opt.removeAttribute('selected');
       });
+    } else if (el.tagName === 'TEXTAREA') {
+      el.textContent = el.value;
     } else {
       el.setAttribute('value', el.value);
     }
