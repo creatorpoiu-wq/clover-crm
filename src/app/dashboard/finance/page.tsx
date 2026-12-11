@@ -453,65 +453,79 @@ export default function FinancePage() {
         </div>
       )}
 
-      <div className="glass-panel p-0 overflow-hidden">
-        <div style={{ display: "flex", borderBottom: "1px solid var(--border)", overflowX: "auto" }}>
-          <button onClick={() => setActiveTab("overview")} style={{ padding: "1rem 1.5rem", fontWeight: 700, borderBottom: activeTab === "overview" ? "2px solid var(--primary)" : "2px solid transparent", color: activeTab === "overview" ? "var(--primary)" : "var(--muted)", background: "transparent", borderTop: "none", borderLeft: "none", borderRight: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <PieChart size={18} /> Overview & Expenses
-          </button>
-          <button onClick={() => setActiveTab("invoices")} style={{ padding: "1rem 1.5rem", fontWeight: 700, borderBottom: activeTab === "invoices" ? "2px solid var(--primary)" : "2px solid transparent", color: activeTab === "invoices" ? "var(--primary)" : "var(--muted)", background: "transparent", borderTop: "none", borderLeft: "none", borderRight: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <DollarSign size={18} /> Invoices
-          </button>
-          <button onClick={() => setActiveTab("proposals")} style={{ padding: "1rem 1.5rem", fontWeight: 700, borderBottom: activeTab === "proposals" ? "2px solid var(--primary)" : "2px solid transparent", color: activeTab === "proposals" ? "var(--primary)" : "var(--muted)", background: "transparent", borderTop: "none", borderLeft: "none", borderRight: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <FileText size={18} /> Proposals
-          </button>
-          <button onClick={() => setActiveTab("contracts")} style={{ padding: "1rem 1.5rem", fontWeight: 700, borderBottom: activeTab === "contracts" ? "2px solid var(--primary)" : "2px solid transparent", color: activeTab === "contracts" ? "var(--primary)" : "var(--muted)", background: "transparent", borderTop: "none", borderLeft: "none", borderRight: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <FileText size={18} /> Contracts
-          </button>
+      <div className="crm-card overflow-hidden">
+        <div className="tabs-scroll px-2" role="tablist" aria-label="Finance sections">
+          {[
+            { id: "overview", label: "Overview & Expenses", icon: PieChart },
+            { id: "invoices", label: "Invoices", icon: DollarSign },
+            { id: "proposals", label: "Proposals", icon: FileText },
+            { id: "contracts", label: "Contracts", icon: FileText },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer bg-transparent border-t-0 border-x-0 whitespace-nowrap ${
+                  active
+                    ? "border-teal-700 text-teal-700"
+                    : "border-transparent text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <Icon size={16} aria-hidden="true" />
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="p-4 md:p-8">
+        <div className="p-4 sm:p-6">
           
           {/* OVERVIEW & EXPENSES TAB */}
           {activeTab === "overview" && (
             <div className="animate-fade-in">
               {/* P&L Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-8">
-                <div style={{ padding: "1.5rem", borderRadius: "12px", border: "1px solid var(--border)", backgroundColor: "var(--background)" }}>
-                  <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--muted)", marginBottom: "0.5rem" }}>Total Revenue (Paid)</div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--primary)" }}>
-                    {formatCurrency(invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + i.Total_Amount, 0))}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
+                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Revenue (Paid)</div>
+                  <div className="text-2xl font-bold text-teal-700 tabular-nums">
+                    {formatCurrency(invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0))}
                   </div>
                 </div>
-                <div style={{ padding: "1.5rem", borderRadius: "12px", border: "1px solid var(--border)", backgroundColor: "var(--background)" }}>
-                  <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--muted)", marginBottom: "0.5rem" }}>Total Expenses</div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--status-red-fg)" }}>
-                    {formatCurrency(expenses.reduce((sum, e) => sum + Number(e.Amount), 0))}
+                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Total Expenses</div>
+                  <div className="text-2xl font-bold text-red-700 tabular-nums">
+                    {formatCurrency(expenses.reduce((sum, e) => sum + (Number(e.Amount) || 0), 0))}
                   </div>
                 </div>
-                <div style={{ padding: "1.5rem", borderRadius: "12px", border: "1px solid var(--border)", backgroundColor: "var(--background)" }}>
-                  <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--muted)", marginBottom: "0.5rem" }}>Net Margin</div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--status-green-fg)" }}>
+                <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/60">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Net Margin</div>
+                  <div className="text-2xl font-bold text-emerald-700 tabular-nums">
                     {formatCurrency(
-                      invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + i.Total_Amount, 0) - 
-                      expenses.reduce((sum, e) => sum + Number(e.Amount), 0)
+                      invoices.filter(i => i.Status === 'Paid').reduce((sum, i) => sum + (Number(i.Total_Amount) || 0), 0) - 
+                      expenses.reduce((sum, e) => sum + (Number(e.Amount) || 0), 0)
                     )}
                   </div>
                 </div>
               </div>
 
               {/* Expenses List */}
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-                <h3 className="section-header !mb-0 !pb-0 !border-none">Logged Expenses</h3>
-                <button onClick={() => setShowExpenseForm(true)} className="btn btn-outline w-full md:w-auto flex items-center justify-center gap-2">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                <h3 className="text-base font-semibold text-slate-900 m-0">Logged Expenses</h3>
+                <button type="button" onClick={() => setShowExpenseForm(true)} className="btn btn-outline w-full sm:w-auto">
                   <Plus size={16} /> Log Expense
                 </button>
               </div>
 
               {showExpenseForm && (
-                <form onSubmit={handleCreateExpense} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 2fr auto", gap: "1rem", alignItems: "end", marginBottom: "1.5rem", padding: "1.5rem", borderRadius: "12px", backgroundColor: "var(--muted-bg)", border: "1px solid var(--border)" }}>
-                  <div>
-                    <label className="label" style={{ fontSize: "0.75rem" }}>Category</label>
-                    <select className="input" style={{ fontSize: "0.875rem", padding: "0.6rem", textAlign: "left", letterSpacing: "normal" }} value={expenseForm.category} onChange={e => setExpenseForm({...expenseForm, category: e.target.value})} required>
+                <form onSubmit={handleCreateExpense} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end mb-6 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <select value={expenseForm.category} onChange={e => setExpenseForm({...expenseForm, category: e.target.value})} required>
                       <option value="Software">Software & Subscriptions</option>
                       <option value="Equipment">Equipment</option>
                       <option value="Travel">Travel</option>
@@ -519,27 +533,27 @@ export default function FinancePage() {
                       <option value="Other">Other</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="label" style={{ fontSize: "0.75rem" }}>Amount ($)</label>
-                    <input type="number" step="0.01" className="input" style={{ fontSize: "0.875rem", padding: "0.6rem", textAlign: "left", letterSpacing: "normal" }} value={expenseForm.amount} onChange={e => setExpenseForm({...expenseForm, amount: e.target.value})} required placeholder="0.00" />
+                  <div className="form-group">
+                    <label className="form-label">Amount ($)</label>
+                    <input type="number" step="0.01" value={expenseForm.amount} onChange={e => setExpenseForm({...expenseForm, amount: e.target.value})} required placeholder="0.00" />
                   </div>
-                  <div>
-                    <label className="label" style={{ fontSize: "0.75rem" }}>Date</label>
-                    <DatePicker className="input" style={{ fontSize: "0.875rem", padding: "0.6rem", textAlign: "left", letterSpacing: "normal" }} value={expenseForm.date} onChange={val => setExpenseForm({...expenseForm, date: val})} required />
+                  <div className="form-group">
+                    <label className="form-label">Date</label>
+                    <DatePicker className="input" value={expenseForm.date} onChange={val => setExpenseForm({...expenseForm, date: val})} required />
                   </div>
-                  <div>
-                    <label className="label" style={{ fontSize: "0.75rem" }}>Description</label>
-                    <input type="text" className="input" style={{ fontSize: "0.875rem", padding: "0.6rem", textAlign: "left", letterSpacing: "normal" }} value={expenseForm.description} onChange={e => setExpenseForm({...expenseForm, description: e.target.value})} placeholder="Optional description" />
+                  <div className="form-group">
+                    <label className="form-label">Description</label>
+                    <input type="text" value={expenseForm.description} onChange={e => setExpenseForm({...expenseForm, description: e.target.value})} placeholder="Optional description" />
                   </div>
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <button type="button" onClick={() => setShowExpenseForm(false)} className="btn btn-outline" style={{ padding: "0.5rem" }}>Cancel</button>
-                    <button type="submit" className="btn btn-primary" style={{ padding: "0.5rem 1rem" }}>Save</button>
+                  <div className="flex gap-2 sm:col-span-2 lg:col-span-1 justify-end">
+                    <button type="button" onClick={() => setShowExpenseForm(false)} className="btn-cancel flex-1 lg:flex-none">Cancel</button>
+                    <button type="submit" className="btn-save flex-1 lg:flex-none">Save</button>
                   </div>
                 </form>
               )}
 
-              {loadingExpenses ? <div className="text-slate-500">Loading expenses...</div> : (
-                <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
+              {loadingExpenses ? <div className="text-slate-500 text-sm py-4">Loading expenses...</div> : (
+                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Logged expenses">
                   <table className="w-full border-collapse text-left min-w-[700px]">
                     <thead>
                       <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)", fontSize: "0.75rem", textTransform: "uppercase" }}>
@@ -582,8 +596,8 @@ export default function FinancePage() {
                 </button>
               </div>
 
-              {loadingInvoices ? <div className="text-slate-500">Loading...</div> : (
-                <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
+              {loadingInvoices ? <div className="text-slate-500 text-sm py-4">Loading...</div> : (
+                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Client invoices">
                   <table className="w-full border-collapse text-left min-w-[800px]">
                     <thead>
                       <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)", fontSize: "0.75rem", textTransform: "uppercase" }}>
@@ -618,7 +632,14 @@ export default function FinancePage() {
                             </select>
                           </td>
                           <td style={{ padding: "1rem 0.5rem", textAlign: "right" }}>
-                            <button onClick={() => deleteInvoice(inv.Invoice_ID)} className="btn btn-outline" style={{ padding: "0.5rem", width: "auto", color: "var(--status-red-fg)", borderColor: "var(--status-red)" }}><Trash2 size={16} /></button>
+                            <button
+                              type="button"
+                              onClick={() => deleteInvoice(inv.Invoice_ID)}
+                              className={confirmDeleteId === `inv-${inv.Invoice_ID}` ? "btn-danger-solid px-2.5 min-h-[32px] text-xs" : "btn btn-outline px-2.5 min-h-[32px] text-red-600 border-red-200 hover:bg-red-50"}
+                              aria-label="Delete invoice"
+                            >
+                              {confirmDeleteId === `inv-${inv.Invoice_ID}` ? "Confirm?" : <Trash2 size={15} />}
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -689,8 +710,8 @@ export default function FinancePage() {
               </div>
 
 
-              {loadingContracts ? <div className="text-slate-500">Loading...</div> : (
-                <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
+              {loadingContracts ? <div className="text-slate-500 text-sm py-4">Loading...</div> : (
+                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Contracts and proposals">
                   <table className="w-full border-collapse text-left min-w-[800px]">
                     <thead>
                       <tr style={{ borderBottom: "2px solid var(--border)", color: "var(--muted)", fontSize: "0.75rem", textTransform: "uppercase" }}>

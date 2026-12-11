@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Bell, X, User, Mail, FileText, DollarSign, CheckCircle, ClipboardList, Calendar } from "lucide-react";
+import {
+  Bell,
+  X,
+  User,
+  Mail,
+  DollarSign,
+  CheckCircle,
+  ClipboardList,
+  Calendar,
+} from "lucide-react";
 import Link from "next/link";
 
 function timeAgo(dateStr: string) {
@@ -16,44 +25,45 @@ function timeAgo(dateStr: string) {
 }
 
 const iconMap: Record<string, React.ReactNode> = {
-  user:    <User size={15} />,
-  mail:    <Mail size={15} />,
-  form:    <ClipboardList size={15} />,
-  check:   <CheckCircle size={15} />,
-  dollar:  <DollarSign size={15} />,
+  user: <User size={15} />,
+  mail: <Mail size={15} />,
+  form: <ClipboardList size={15} />,
+  check: <CheckCircle size={15} />,
+  dollar: <DollarSign size={15} />,
   calendar: <Calendar size={15} />,
 };
 
 const colorMap: Record<string, string> = {
-  contact:  "#4da685",
-  email:    "#3b82f6",
-  form:     "#8b5cf6",
+  contact: "#0f766e",
+  email: "#2563eb",
+  form: "#7c3aed",
   contract: "#0f766e",
   proposal: "#0f766e",
-  payment:  "#16a34a",
-  booking:  "#f59e0b",
-  inquiry:  "#ec4899",
+  payment: "#16a34a",
+  booking: "#d97706",
+  inquiry: "#db2777",
 };
 
 export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  const [dismissed, setDismissed] = useState<Set<string>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("dismissed_notifications");
-        return new Set(saved ? JSON.parse(saved) : []);
-      } catch { return new Set(); }
-    }
-    return new Set();
-  });
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("dismissed_notifications");
+      if (saved) setDismissed(new Set(JSON.parse(saved)));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const fetchNotifications = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/notifications");
+      const res = await fetch("/api/notifications", { cache: "no-store" });
       const data = await res.json();
       if (data.success) setNotifications(data.notifications || []);
     } catch (e) {
@@ -65,174 +75,159 @@ export default function NotificationBell() {
 
   useEffect(() => {
     fetchNotifications();
-    // Poll every 2 minutes
     const interval = setInterval(fetchNotifications, 120000);
     return () => clearInterval(interval);
   }, []);
 
-  // Close on outside click
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
-  const visible = notifications.filter(n => !dismissed.has(n.id));
+  const visible = notifications.filter((n) => !dismissed.has(n.id));
   const unreadCount = visible.length;
 
   const dismiss = (id: string) => {
     const next = new Set(dismissed).add(id);
     setDismissed(next);
-    if (typeof window !== "undefined") {
+    try {
       localStorage.setItem("dismissed_notifications", JSON.stringify([...next]));
-    }
+    } catch {}
   };
 
   const dismissAll = () => {
-    const next = new Set([...dismissed, ...notifications.map(n => n.id)]);
+    const next = new Set([...dismissed, ...notifications.map((n) => n.id)]);
     setDismissed(next);
-    if (typeof window !== "undefined") {
+    try {
       localStorage.setItem("dismissed_notifications", JSON.stringify([...next]));
-    }
+    } catch {}
   };
 
   return (
-    <div ref={ref} style={{ position: "relative", zIndex: 200 }}>
-      {/* Bell button */}
+    <div ref={ref} className="relative z-50">
       <button
-        onClick={() => { setOpen(o => !o); if (!open) fetchNotifications(); }}
-        style={{
-          position: "relative",
-          background: "transparent",
-          border: "none",
-          cursor: "pointer",
-          padding: "8px",
-          borderRadius: "50%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "var(--muted)",
-          transition: "background 0.2s, color 0.2s",
+        type="button"
+        onClick={() => {
+          setOpen((o) => !o);
+          if (!open) fetchNotifications();
         }}
-        onMouseOver={e => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted-bg)"; (e.currentTarget as HTMLElement).style.color = "var(--foreground)"; }}
-        onMouseOut={e => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; (e.currentTarget as HTMLElement).style.color = "var(--muted)"; }}
-        title="Notifications"
+        aria-label={
+          unreadCount > 0
+            ? `Notifications (${unreadCount} unread)`
+            : "Notifications"
+        }
+        aria-expanded={open}
+        className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 bg-transparent border-0 cursor-pointer transition-colors"
       >
-        <Bell size={20} />
+        <Bell size={18} aria-hidden="true" />
         {unreadCount > 0 && (
-          <span style={{
-            position: "absolute",
-            top: 4,
-            right: 4,
-            minWidth: 16,
-            height: 16,
-            borderRadius: "50%",
-            backgroundColor: "#ef4444",
-            color: "#fff",
-            fontSize: 10,
-            fontWeight: 800,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            lineHeight: 1,
-            padding: "0 3px",
-            boxShadow: "0 0 0 2px var(--background)",
-          }}>
+          <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none ring-2 ring-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
 
-      {/* Dropdown panel */}
       {open && (
-        <div style={{
-          position: "absolute",
-          top: "calc(100% + 8px)",
-          right: 0,
-          width: 380,
-          backgroundColor: "var(--background)",
-          border: "1px solid var(--border)",
-          borderRadius: 12,
-          boxShadow: "0 10px 40px rgba(0,0,0,0.12)",
-          overflow: "hidden",
-          animation: "fadeSlideIn 0.15s ease",
-        }}>
-          {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
-            <div style={{ fontWeight: 800, fontSize: "0.9375rem" }}>Notifications</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div
+          role="region"
+          aria-label="Notifications panel"
+          className="absolute top-[calc(100%+8px)] right-0 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden"
+          style={{ width: "min(360px, calc(100dvw - 24px))" }}
+        >
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+            <span className="text-sm font-semibold text-slate-900">
+              Notifications
+            </span>
+            <div className="flex items-center gap-2">
               {unreadCount > 0 && (
-                <button onClick={dismissAll} style={{ fontSize: 12, color: "var(--primary)", background: "none", border: "none", cursor: "pointer", fontWeight: 600 }}>
+                <button
+                  type="button"
+                  onClick={dismissAll}
+                  className="text-xs font-semibold text-teal-700 hover:text-teal-800 bg-transparent border-0 cursor-pointer"
+                >
                   Clear all
                 </button>
               )}
-              <button onClick={() => setOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", display: "flex" }}>
-                <X size={16} />
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close notifications"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 bg-transparent border-0 cursor-pointer"
+              >
+                <X size={15} aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* List */}
-          <div style={{ maxHeight: 440, overflowY: "auto" }}>
+          <div className="max-h-[min(420px,65dvh)] overflow-y-auto divide-y divide-slate-100">
             {loading && visible.length === 0 ? (
-              <div style={{ padding: "2rem", textAlign: "center", color: "var(--muted)", fontSize: 14 }}>Loading...</div>
+              <div className="py-8 text-center text-sm text-slate-500">
+                Loading...
+              </div>
             ) : visible.length === 0 ? (
-              <div style={{ padding: "3rem 1rem", textAlign: "center", color: "var(--muted)" }}>
-                <Bell size={32} style={{ margin: "0 auto 12px", opacity: 0.3 }} />
-                <div style={{ fontWeight: 600, fontSize: 14 }}>All caught up!</div>
-                <div style={{ fontSize: 13, marginTop: 4 }}>No new notifications</div>
+              <div className="py-10 px-4 text-center text-slate-500">
+                <Bell size={26} className="mx-auto mb-2.5 opacity-30" />
+                <div className="text-sm font-semibold text-slate-700">
+                  All caught up
+                </div>
+                <div className="text-xs mt-1">No new notifications</div>
               </div>
             ) : (
-              visible.map(n => (
-                <div
-                  key={n.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 12,
-                    padding: "12px 16px",
-                    borderBottom: "1px solid var(--border)",
-                    transition: "background 0.15s",
-                  }}
-                  onMouseOver={e => (e.currentTarget.style.backgroundColor = "var(--muted-bg)")}
-                  onMouseOut={e => (e.currentTarget.style.backgroundColor = "transparent")}
-                >
-                  {/* Icon */}
-                  <div style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: "50%",
-                    backgroundColor: colorMap[n.type] + "18",
-                    color: colorMap[n.type],
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}>
-                    {iconMap[n.icon] || <Bell size={15} />}
-                  </div>
-
-                  {/* Text */}
-                  <Link href={n.href} onClick={() => { dismiss(n.id); setOpen(false); }} style={{ flex: 1, textDecoration: "none", color: "inherit" }}>
-                    <div style={{ fontWeight: 700, fontSize: "0.8125rem", color: "var(--foreground)", marginBottom: 2 }}>{n.title}</div>
-                    <div style={{ fontSize: "0.8125rem", color: "var(--muted)", lineHeight: 1.4 }}>{n.subtitle}</div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4, opacity: 0.7 }}>{timeAgo(n.time)}</div>
-                  </Link>
-
-                  {/* Dismiss */}
-                  <button
-                    onClick={() => dismiss(n.id)}
-                    style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4, flexShrink: 0, display: "flex", alignItems: "center" }}
-                    title="Dismiss"
+              visible.map((n) => {
+                const color = colorMap[n.type] || "#0f766e";
+                return (
+                  <div
+                    key={n.id}
+                    className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 transition-colors"
                   >
-                    <X size={14} />
-                  </button>
-                </div>
-              ))
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: `${color}15`, color }}
+                    >
+                      {iconMap[n.icon] || <Bell size={14} />}
+                    </div>
+                    <Link
+                      href={n.href}
+                      onClick={() => {
+                        dismiss(n.id);
+                        setOpen(false);
+                      }}
+                      className="flex-1 min-w-0"
+                    >
+                      <div className="text-[13px] font-semibold text-slate-900 truncate">
+                        {n.title}
+                      </div>
+                      <div className="text-xs text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                        {n.subtitle}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        {timeAgo(n.time)}
+                      </div>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => dismiss(n.id)}
+                      aria-label="Dismiss notification"
+                      className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 bg-transparent border-0 cursor-pointer shrink-0"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

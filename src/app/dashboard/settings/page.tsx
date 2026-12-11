@@ -439,36 +439,40 @@ function SettingsInner() {
         </div>
       )}
 
-      <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: '2rem', gap: '2rem' }}>
-        {tabs.map(tab => (
-          <button 
-            key={tab}
-            onClick={() => setActiveTab(tab.toLowerCase())}
-            style={{ 
-              background: 'none', border: 'none', padding: '0.5rem 0', cursor: 'pointer', 
-              fontSize: '0.875rem', fontWeight: 600, 
-              color: activeTab === tab.toLowerCase() ? 'var(--foreground)' : 'var(--muted)',
-              borderBottom: activeTab === tab.toLowerCase() ? '2px solid var(--primary)' : '2px solid transparent',
-              transition: 'all 0.2s'
-            }}
-          >
-            {tab}
-          </button>
-        ))}
+      <div className="tabs-scroll mb-6 gap-1" role="tablist" aria-label="Settings sections">
+        {tabs.map(tab => {
+          const active = activeTab === tab.toLowerCase();
+          return (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.toLowerCase())}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 border-t-0 border-x-0 bg-transparent cursor-pointer transition-colors whitespace-nowrap ${
+                active
+                  ? "border-teal-700 text-teal-700"
+                  : "border-transparent text-slate-500 hover:text-slate-900"
+              }`}
+            >
+              {tab}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
         {/* Business Profile Settings */}
         {activeTab === 'general' && (
-        <div className="glass-panel" style={{ padding: "2rem" }}>
-          <div className="flex items-center gap-2 section-header" style={{ marginBottom: "0.5rem" }}>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 600 }}>Business Profile</h2>
+        <div className="crm-card p-5 sm:p-6">
+          <div className="flex items-center gap-2 section-header mb-2">
+            <h2 className="text-base font-semibold m-0">Business Profile</h2>
           </div>
-          <p style={{ fontSize: "0.875rem", color: "var(--muted)", marginBottom: "2rem", lineHeight: 1.5 }}>
-            Your business profile information will be visible in various places such as invoices, receipts, payment statements and more. This information is shared across all your <span style={{ fontFamily: "'Playfair Display', serif", fontStyle: "italic" }}>Clover</span> applications.
+          <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+            Your business profile information appears on invoices, receipts, payment statements, and client portals.
           </p>
-          <form onSubmit={handleSave} style={{ display: "grid", gridTemplateColumns: "120px 1fr", gap: "1.25rem", alignItems: "center" }}>
+          <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-y-3 sm:gap-y-4 gap-x-4 items-center">
             
             <div style={{ color: "var(--muted)", fontSize: "0.875rem", fontWeight: 500 }}>Business name</div>
             <input type="text" style={inputStyle} value={companyName} onChange={e => setCompanyName(e.target.value)} />
@@ -573,15 +577,15 @@ function SettingsInner() {
           </form>
 
           {/* Danger Zone */}
-          <div style={{ marginTop: "3rem", borderTop: "1px solid var(--border)", paddingTop: "2rem" }}>
-            <h3 style={{ color: "var(--status-red)", fontSize: "1.125rem", fontWeight: 700, marginBottom: "0.5rem" }}>Danger Zone</h3>
-            <p style={{ fontSize: "0.875rem", color: "var(--status-red)", fontWeight: 600, marginBottom: "1rem" }}>
+          <div className="mt-8 border-t border-slate-200 pt-6">
+            <h3 className="text-base font-bold text-red-700 mb-1.5 mt-0">Danger Zone</h3>
+            <p className="text-sm text-red-700/90 mb-4 leading-relaxed">
               Permanently delete all CRM data including contacts, inquiries, communications, meetings, contracts, invoices, and expenses. Configuration settings and your account will remain.
             </p>
-            <button 
-              onClick={() => setShowResetModal(true)} 
-              className="btn btn-outline" 
-              style={{ width: "auto", borderColor: "var(--status-red)", color: "var(--status-red)" }}
+            <button
+              type="button"
+              onClick={() => setShowResetModal(true)}
+              className="btn btn-outline border-red-300 text-red-700 hover:bg-red-50 hover:border-red-400"
             >
               Reset CRM Data
             </button>
@@ -589,29 +593,37 @@ function SettingsInner() {
 
           {/* Reset Modal */}
           {showResetModal && (
-            <div className="modal-overlay" onClick={() => setShowResetModal(false)}>
-              <div className="modal-content animate-fade-in" onClick={e => e.stopPropagation()} style={{ maxWidth: "450px" }}>
-                <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--status-red)", marginBottom: "1rem" }}>Factory Reset CRM</h2>
-                <p style={{ fontSize: "0.875rem", marginBottom: "1.5rem", lineHeight: 1.5 }}>
-                  This will permanently delete all client records, files, forms, contracts, emails, and history. <strong>This cannot be undone.</strong>
-                </p>
-                <form onSubmit={handleResetCrm}>
-                  <label style={labelStyle}>
-                    Type <strong style={{ color: "var(--status-red)" }}>RESET</strong> to confirm
-                  </label>
-                  <input 
-                    type="text" 
-                    style={inputStyle}
-                    value={resetConfirmText}
-                    onChange={e => setResetConfirmText(e.target.value)}
-                    placeholder="RESET"
-                    required
-                  />
-                  <div style={{ display: "flex", gap: "1rem", marginTop: "1.5rem", justifyContent: "flex-end" }}>
-                    <button type="button" className="btn btn-outline" onClick={() => { setShowResetModal(false); setResetConfirmText(""); }}>
+            <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Factory Reset CRM" onClick={() => setShowResetModal(false)}>
+              <div className="modal-box modal-sm" onClick={e => e.stopPropagation()}>
+                <div className="modal-header">
+                  <h2 className="modal-title text-red-700">Factory Reset CRM</h2>
+                  <button type="button" onClick={() => { setShowResetModal(false); setResetConfirmText(""); }} aria-label="Close modal" className="modal-close">
+                    ×
+                  </button>
+                </div>
+                <form onSubmit={handleResetCrm} className="flex flex-col flex-1 min-h-0">
+                  <div className="modal-body">
+                    <p className="text-sm text-slate-600 m-0 leading-relaxed">
+                      This will permanently delete all client records, files, forms, contracts, emails, and history. <strong>This cannot be undone.</strong>
+                    </p>
+                    <div className="form-group">
+                      <label className="form-label">
+                        Type <strong className="text-red-700">RESET</strong> to confirm
+                      </label>
+                      <input
+                        type="text"
+                        value={resetConfirmText}
+                        onChange={e => setResetConfirmText(e.target.value)}
+                        placeholder="RESET"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="modal-footer">
+                    <button type="button" className="btn-cancel" onClick={() => { setShowResetModal(false); setResetConfirmText(""); }}>
                       Cancel
                     </button>
-                    <button type="submit" className="btn" disabled={isResetting || resetConfirmText !== "RESET"} style={{ backgroundColor: "var(--status-red)", color: "white", border: "none" }}>
+                    <button type="submit" className="btn-danger-solid" disabled={isResetting || resetConfirmText !== "RESET"}>
                       {isResetting ? "Wiping..." : "Permanently Delete Data"}
                     </button>
                   </div>
@@ -874,12 +886,12 @@ function SettingsInner() {
                 <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.25rem' }}>Checking availability...</div>
               )}
               {domainAvailable === false && !isCheckingAvailability && (
-                <div style={{ fontSize: '0.75rem', color: 'var(--status-red)', marginTop: '0.25rem', fontWeight: 600 }}>
+                <div className="text-xs text-red-700 mt-1 font-semibold">
                   Not available or already taken
                 </div>
               )}
               {domainAvailable === true && !isCheckingAvailability && customDomain.includes('.') && (
-                <div style={{ fontSize: '0.75rem', color: 'var(--status-green)', marginTop: '0.25rem', fontWeight: 600 }}>
+                <div className="text-xs text-emerald-700 mt-1 font-semibold">
                   Domain is available!
                 </div>
               )}

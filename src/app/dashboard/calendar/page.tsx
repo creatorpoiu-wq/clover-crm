@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar as CalendarIcon, Bell, Trash2, ChevronLeft, ChevronRight, Settings, X } from "lucide-react";
+import {
+  Calendar as CalendarIcon,
+  Bell,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Plus,
+  RefreshCw,
+  Ban,
+} from "lucide-react";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { formatDate } from "@/lib/formatDate";
 import BlockTimeModal from "@/components/BlockTimeModal";
@@ -35,28 +45,55 @@ interface BlockedDate {
   End_Time?: string;
 }
 
+function toLocalYMD(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export default function CalendarPage() {
   const [events, setEvents] = useState<EventData[]>([]);
   const [reminders, setReminders] = useState<ReminderData[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDate[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmUnblockId, setConfirmUnblockId] = useState<number | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
 
-  // Current month state
-  const [currentDate, setCurrentDate] = useState(new Date());
+  // Current month & selected day (client-safe)
+  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [todayStr, setTodayStr] = useState("");
+  const [selectedDayStr, setSelectedDayStr] = useState("");
 
   // Modals
   const [showAddReminder, setShowAddReminder] = useState(false);
-  const [newReminder, setNewReminder] = useState({ inquiryId: '', dueDate: '', notes: '', channel: 'Email' });
+  const [newReminder, setNewReminder] = useState({
+    inquiryId: "",
+    dueDate: "",
+    notes: "",
+    channel: "Email",
+  });
   const [addingReminder, setAddingReminder] = useState(false);
-  
   const [showBlockTimeModal, setShowBlockTimeModal] = useState(false);
+
+  const showFeedback = (text: string, type: "ok" | "err" = "ok") => {
+    setFeedback({ type, text });
+    setTimeout(() => setFeedback(null), 3500);
+  };
+
+  useEffect(() => {
+    const today = toLocalYMD(new Date());
+    setTodayStr(today);
+    setSelectedDayStr(today);
+  }, []);
 
   const fetchCalendarData = () => {
     setLoading(true);
-    fetch("/api/calendar")
+    fetch("/api/calendar", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data.success) {
@@ -73,6 +110,18 @@ export default function CalendarPage() {
     fetchCalendarData();
   }, []);
 
+  useEffect(() => {
+    if (!showAddReminder && !showBlockTimeModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowAddReminder(false);
+        setShowBlockTimeModal(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showAddReminder, showBlockTimeModal]);
+
   const handleDeleteEvent = async (inquiryId: number) => {
     if (confirmDeleteId !== inquiryId) {
       setConfirmDeleteId(inquiryId);
@@ -80,16 +129,16 @@ export default function CalendarPage() {
       return;
     }
     setConfirmDeleteId(null);
-    setIsDeleting(true);
     try {
-      const res = await fetch(`/api/calendar?id=${inquiryId}`, { method: "DELETE" });
+      const res = await fetch(`/api/calendar?id=${inquiryId}`, {
+        method: "DELETE",
+      });
       if (res.ok) {
         fetchCalendarData();
+        showFeedback("Event removed from calendar");
       }
     } catch (err) {
       console.error(err);
-    } finally {
-      setIsDeleting(false);
     }
   };
 
@@ -98,10 +147,15 @@ export default function CalendarPage() {
       const res = await fetch("/api/calendar", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reminderId: id, isCompleted: currentStatus === 0 ? 1 : 0 })
+        body: JSON.stringify({
+          reminderId: id,
+          isCompleted: currentStatus === 0 ? 1 : 0,
+        }),
       });
       if (res.ok) fetchCalendarData();
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleAddReminder = async (e: React.FormEvent) => {
@@ -111,15 +165,22 @@ export default function CalendarPage() {
       const res = await fetch("/api/calendar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newReminder)
+        body: JSON.stringify(newReminder),
       });
       if (res.ok) {
         setShowAddReminder(false);
-        setNewReminder({ inquiryId: '', dueDate: '', notes: '', channel: 'Email' });
+        setNewReminder({ inquiryId: "", dueDate: "", notes: "", channel: "Email" });
         fetchCalendarData();
+        showFeedback("Reminder saved");
+      } else {
+        const d = await res.json();
+        showFeedback(d.error || "Failed to add reminder", "err");
       }
-    } catch (err) { console.error(err); }
-    setAddingReminder(false);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setAddingReminder(false);
+    }
   };
 
   const handleSyncGoogleCalendar = async () => {
@@ -128,24 +189,31 @@ export default function CalendarPage() {
       const res = await fetch("/api/calendar/sync", { method: "POST" });
       const data = await res.json();
       if (res.ok && data.success) {
-        alert(`Successfully synced ${data.count} events to Google Calendar!`);
+        showFeedback(`Synced ${data.count} events to Google Calendar`);
       } else {
-        alert(`Failed to sync: ${data.error || 'Unknown error'}`);
+        showFeedback(data.error || "Failed to sync with Google Calendar", "err");
       }
-    } catch (err: any) {
-      console.error(err);
-      alert("An error occurred during sync.");
+    } catch {
+      showFeedback("An error occurred during sync", "err");
     } finally {
       setSyncing(false);
     }
   };
 
   const handleDeleteBlock = async (blockId: number) => {
-    if (!confirm("Are you sure you want to unblock this date?")) return;
+    if (confirmUnblockId !== blockId) {
+      setConfirmUnblockId(blockId);
+      setTimeout(() => setConfirmUnblockId(null), 3000);
+      return;
+    }
+    setConfirmUnblockId(null);
     try {
-      const res = await fetch(`/api/blocked-dates?id=${blockId}`, { method: "DELETE" });
+      const res = await fetch(`/api/blocked-dates?id=${blockId}`, {
+        method: "DELETE",
+      });
       if (res.ok) {
         fetchCalendarData();
+        showFeedback("Date unblocked");
       }
     } catch (err) {
       console.error(err);
@@ -153,389 +221,576 @@ export default function CalendarPage() {
   };
 
   const getEventColors = (stage: string) => {
-    if (stage === "Booked") return { bg: "#e0e7ff", text: "#4338ca", border: "transparent" };
-    if (stage === "Meeting") return { bg: "#fef3c7", text: "#b45309", border: "transparent" }; // amber
-    if (stage === "Session Booking") return { bg: "#dbeafe", text: "#1d4ed8", border: "transparent" }; // blue
-    if (stage === "Proposal Drafted" || stage === "Proposal Sent") return { bg: "#fce7f3", text: "#be185d", border: "transparent" };
-    if (stage === "Negotiation/Revision") return { bg: "#f3e8ff", text: "#6b21a8", border: "transparent" };
-    if (stage === "New Inquiry" || stage === "Discovery/Consultation") return { bg: "#ccfbf1", text: "#0f766e", border: "transparent" };
-    return { bg: "#f3f4f6", text: "#374151", border: "transparent" };
+    if (stage === "Booked") return { bg: "#e0e7ff", text: "#3730a3" };
+    if (stage === "Meeting") return { bg: "#fef3c7", text: "#b45309" };
+    if (stage === "Session Booking") return { bg: "#dbeafe", text: "#1d4ed8" };
+    if (stage === "Proposal Drafted" || stage === "Proposal Sent")
+      return { bg: "#fce7f3", text: "#be185d" };
+    if (stage === "Negotiation/Revision") return { bg: "#f3e8ff", text: "#6b21a8" };
+    if (stage === "New Inquiry" || stage === "Discovery/Consultation")
+      return { bg: "#ccfbf1", text: "#0f766e" };
+    return { bg: "#f1f5f9", text: "#334155" };
   };
 
   if (loading) {
-    return <div className="empty-state">Loading calendar...</div>;
-  }
-
-  // --- Calendar Logic ---
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth();
-  
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayOfMonth = new Date(year, month, 1).getDay();
-  
-  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
-  const setToday = () => setCurrentDate(new Date());
-
-  // Generate calendar cells
-  const cells = [];
-  for (let i = 0; i < firstDayOfMonth; i++) {
-    cells.push(<div key={`empty-${i}`} className="cal-cell empty"></div>);
-  }
-
-  for (let d = 1; d <= daysInMonth; d++) {
-    const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    const dayEvents = events.filter((e) => e.Event_Date === dateStr);
-    const dayBlocks = blockedDates.filter((b) => dateStr === b.Date);
-    const isToday = dateStr === new Date().toISOString().split("T")[0];
-
-    // If there is any full day block, we might want to color the whole cell or just add a big pill. Let's add a solid gray pill.
-    const isCellCompletelyBlocked = dayBlocks.some(b => b.Is_All_Day);
-
-    cells.push(
-      <div 
-        key={`day-${d}`} 
-        className={`cal-cell ${isToday ? "today" : ""}`} 
-        style={{ 
-          display: "flex", 
-          flexDirection: "column", 
-          height: "100%", 
-          backgroundColor: isCellCompletelyBlocked ? "#f1f5f9" : "transparent" // Light solid gray background for blocked dates
-        }}
-      >
-        <div className="cal-day-num" style={{ 
-            fontWeight: 600, 
-            fontSize: '0.9rem',
-            color: isToday ? "var(--primary)" : "#333", 
-            marginBottom: "0.5rem",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: isToday ? "24px" : "auto",
-            height: isToday ? "24px" : "auto",
-            backgroundColor: isToday ? "#e2e8f0" : "transparent",
-            borderRadius: isToday ? "50%" : "0"
-          }}>
-          {d}
-        </div>
-        <div className="cal-events-container" style={{ display: "flex", flexDirection: "column", gap: "0.25rem", flex: 1 }}>
-          {/* Render Blocked Date Pills */}
-          {dayBlocks.map((b, idx) => (
-            <div
-              key={`block-${idx}`}
-              className="cal-event"
-              title="Blocked Time"
-              style={{
-                display: "flex", justifyContent: "space-between", alignItems: "center",
-                backgroundColor: "#cbd5e1", color: "#334155", border: `1px solid transparent`,
-                padding: "0.25rem 0.5rem", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: 600
-              }}
-            >
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {b.Is_All_Day ? "Blocked" : `Blocked ${b.Start_Time} - ${b.End_Time}`}
-              </span>
-              <button 
-                onClick={(e) => { e.stopPropagation(); handleDeleteBlock(b.Block_ID); }}
-                style={{ background: "none", border: "none", color: "#475569", cursor: "pointer", padding: 0 }}
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-
-          {/* Render Normal Events */}
-          {dayEvents.map((ev, idx) => {
-            const colors = getEventColors(ev.Pipeline_Stage);
-            return (
-              <div 
-                key={idx} 
-                className="cal-event" 
-                title={`${ev.Service_Type} - ${ev.Pipeline_Stage}`}
-                style={{ 
-                  display: "flex", justifyContent: "space-between", alignItems: "center",
-                  backgroundColor: colors.bg, color: colors.text, border: `1px solid ${colors.border}`,
-                  padding: "0.25rem 0.5rem", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: 600
-                }}
-              >
-                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{ev.Contact_Name}</span>
-                {(!ev.Event_Type || ev.Event_Type === 'Inquiry') && (
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDeleteEvent(ev.Inquiry_ID); }}
-                    style={{ 
-                      background: confirmDeleteId === ev.Inquiry_ID ? "#dc2626" : "none", 
-                      border: "none", 
-                      color: confirmDeleteId === ev.Inquiry_ID ? "#fff" : colors.text, 
-                      cursor: "pointer", 
-                      opacity: confirmDeleteId === ev.Inquiry_ID ? 1 : 0.7, 
-                      padding: confirmDeleteId === ev.Inquiry_ID ? "2px 4px" : 0, 
-                      borderRadius: "4px",
-                      display: "flex",
-                      fontSize: "0.7rem",
-                      fontWeight: 700
-                    }}
-                    onMouseOver={(e) => e.currentTarget.style.opacity = "1"}
-                    onMouseOut={(e) => e.currentTarget.style.opacity = confirmDeleteId === ev.Inquiry_ID ? "1" : "0.7"}
-                    title="Remove from Calendar"
-                  >
-                    {confirmDeleteId === ev.Inquiry_ID ? "Confirm?" : <Trash2 size={12} />}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+    return (
+      <div className="space-y-4 animate-fade-in">
+        <div className="h-12 w-56 rounded-lg bg-slate-200/70 animate-pulse" />
+        <div className="h-[480px] rounded-xl bg-white border border-slate-200 animate-pulse" />
       </div>
     );
   }
 
-  // Filter events for the next 4 months
-  const todayStr = new Date().toISOString().split('T')[0];
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDayOfMonth = new Date(year, month, 1).getDay();
+
+  const monthNames = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
+  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const setToday = () => {
+    const now = new Date();
+    setCurrentDate(now);
+    setSelectedDayStr(toLocalYMD(now));
+  };
+
   const next4MonthsDate = new Date();
   next4MonthsDate.setMonth(next4MonthsDate.getMonth() + 4);
-  const next4MonthsStr = next4MonthsDate.toISOString().split('T')[0];
+  const next4MonthsStr = toLocalYMD(next4MonthsDate);
 
   const upcomingEvents = events
-    .filter(ev => ev.Event_Date >= todayStr && ev.Event_Date <= next4MonthsStr)
-    .sort((a, b) => new Date(a.Event_Date).getTime() - new Date(b.Event_Date).getTime());
+    .filter((ev) => ev.Event_Date >= todayStr && ev.Event_Date <= next4MonthsStr)
+    .sort((a, b) => a.Event_Date.localeCompare(b.Event_Date));
+
+  const inquiryOnlyEvents = events.filter(
+    (ev) => !ev.Event_Type || ev.Event_Type === "Inquiry"
+  );
+
+  const selectedDayEvents = events.filter((e) => e.Event_Date === selectedDayStr);
+  const selectedDayBlocks = blockedDates.filter((b) => b.Date === selectedDayStr);
 
   return (
-    <div className="animate-fade-in" style={{ padding: "0 1rem" }}>
-      
-      {/* Calendar Header / Actions */}
-      <div className="flex justify-between items-center mb-6 pt-4">
-        <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
-          <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", margin: 0 }}>
+    <div className="animate-fade-in space-y-5">
+      {/* Header & Controls */}
+      <div className="page-header mb-0">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="page-title">
             {monthNames[month]} {year}
           </h1>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <button onClick={prevMonth} style={{ padding: "0.25rem", color: "#64748b", background: "none", border: "none", cursor: "pointer" }}><ChevronLeft size={20} /></button>
-            <button onClick={nextMonth} style={{ padding: "0.25rem", color: "#64748b", background: "none", border: "none", cursor: "pointer" }}><ChevronRight size={20} /></button>
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={prevMonth}
+              aria-label="Previous month"
+              className="p-2 text-slate-600 hover:bg-slate-50 bg-transparent border-0 cursor-pointer"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={setToday}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-transparent border-x border-slate-200 border-y-0 cursor-pointer"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={nextMonth}
+              aria-label="Next month"
+              className="p-2 text-slate-600 hover:bg-slate-50 bg-transparent border-0 cursor-pointer"
+            >
+              <ChevronRight size={16} />
+            </button>
           </div>
-          <button 
-            onClick={setToday}
-            style={{ 
-              padding: "0.35rem 1rem", 
-              border: "1px solid #e2e8f0", 
-              borderRadius: "0.5rem", 
-              fontSize: "0.875rem", 
-              fontWeight: 600, 
-              color: "#334155", 
-              backgroundColor: "white",
-              cursor: "pointer",
-              boxShadow: "0 1px 2px rgba(0,0,0,0.05)"
-            }}>
-            Today
-          </button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-          <button 
-            onClick={() => setShowBlockTimeModal(true)} 
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.35rem', 
-              padding: '0.5rem 1rem', 
-              fontSize: '0.875rem', 
-              fontWeight: 600,
-              color: '#334155',
-              border: '1px solid #e2e8f0',
-              borderRadius: '0.5rem',
-              backgroundColor: 'white',
-              cursor: 'pointer',
-              boxShadow: "0 1px 2px rgba(0,0,0,0.05)"
-            }}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBlockTimeModal(true)}
+            className="btn btn-outline"
           >
-            Block Out Time
+            <Ban size={15} aria-hidden="true" />
+            Block Time
           </button>
-          <button 
-            onClick={handleSyncGoogleCalendar} 
+          <button
+            type="button"
+            onClick={handleSyncGoogleCalendar}
             disabled={syncing}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.35rem', 
-              padding: '0.5rem 1rem', 
-              fontSize: '0.875rem', 
-              fontWeight: 600,
-              color: 'var(--muted)',
-              border: '1px solid var(--border)',
-              borderRadius: '0.5rem',
-              backgroundColor: 'transparent',
-              cursor: syncing ? 'not-allowed' : 'pointer'
-            }}
+            className="btn btn-outline"
           >
-            <CalendarIcon size={16} />
-            {syncing ? 'Syncing...' : 'Sync to Google'}
+            <RefreshCw
+              size={15}
+              className={syncing ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
+            {syncing ? "Syncing..." : "Sync Google"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddReminder(true)}
+            className="btn btn-primary"
+          >
+            <Plus size={15} aria-hidden="true" />
+            Reminder
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        
-        {/* Calendar Grid Section */}
-        <div className="lg:col-span-3">
-          <div style={{ backgroundColor: "white", borderRadius: "0.75rem", border: "1px solid #e2e8f0", overflow: "hidden", boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05)" }}>
-            
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', borderBottom: '1px solid #e2e8f0', backgroundColor: "#f8fafc" }}>
-              {dayNames.map(d => (
-                <div key={d} style={{ padding: '0.75rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 600, color: '#64748b', borderRight: '1px solid #e2e8f0' }}>
+      {feedback && (
+        <div
+          className={`px-4 py-2.5 rounded-lg text-sm font-medium border ${
+            feedback.type === "err"
+              ? "bg-red-50 text-red-700 border-red-200"
+              : "bg-teal-50 text-teal-800 border-teal-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Main Responsive Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">
+        {/* Calendar Grid */}
+        <div className="xl:col-span-3 space-y-4 min-w-0">
+          <div className="crm-card overflow-hidden">
+            {/* Weekday Header */}
+            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
+              {dayNames.map((d) => (
+                <div
+                  key={d}
+                  className="py-2.5 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-r border-slate-200/70 last:border-r-0"
+                >
                   {d}
                 </div>
               ))}
             </div>
-            
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
-              {cells.map((cell, i) => (
-                <div key={i} style={{ minHeight: '120px', padding: '0.5rem', borderRight: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0', backgroundColor: cell.props.style?.backgroundColor || (cell.props.className?.includes('empty') ? '#f8fafc' : 'white') }}>
-                    {cell.props.children}
+
+            {/* Days Grid */}
+            <div className="grid grid-cols-7">
+              {Array.from({ length: firstDayOfMonth }).map((_, i) => (
+                <div
+                  key={`empty-${i}`}
+                  className="min-h-[60px] sm:min-h-[108px] bg-slate-50/60 border-r border-b border-slate-200/70"
+                />
+              ))}
+
+              {Array.from({ length: daysInMonth }).map((_, idx) => {
+                const d = idx + 1;
+                const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+                const dayEvents = events.filter((e) => e.Event_Date === dateStr);
+                const dayBlocks = blockedDates.filter((b) => b.Date === dateStr);
+                const isToday = dateStr === todayStr;
+                const isSelected = dateStr === selectedDayStr;
+                const isAllDayBlocked = dayBlocks.some((b) => b.Is_All_Day);
+
+                return (
+                  <div
+                    key={dateStr}
+                    onClick={() => setSelectedDayStr(dateStr)}
+                    className={`min-h-[60px] sm:min-h-[108px] p-1.5 sm:p-2 border-r border-b border-slate-200/70 flex flex-col cursor-pointer transition-colors ${
+                      isAllDayBlocked ? "bg-slate-100/80" : "bg-white hover:bg-slate-50/70"
+                    } ${isSelected ? "ring-2 ring-inset ring-teal-600/50" : ""}`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`inline-flex items-center justify-center w-6 h-6 text-xs font-semibold rounded-full tabular-nums ${
+                          isToday
+                            ? "bg-teal-700 text-white"
+                            : "text-slate-700"
+                        }`}
+                      >
+                        {d}
+                      </span>
+                      {(dayEvents.length > 0 || dayBlocks.length > 0) && (
+                        <span className="sm:hidden flex gap-0.5">
+                          {dayBlocks.length > 0 && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                          )}
+                          {dayEvents.slice(0, 3).map((_, eIdx) => (
+                            <span
+                              key={eIdx}
+                              className="w-1.5 h-1.5 rounded-full bg-teal-600"
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Desktop/Tablet Pills */}
+                    <div className="hidden sm:flex flex-col gap-1 flex-1 min-w-0">
+                      {dayBlocks.map((b) => (
+                        <div
+                          key={`b-${b.Block_ID}`}
+                          className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[11px] font-semibold"
+                        >
+                          <span className="truncate">
+                            {b.Is_All_Day
+                              ? "Blocked"
+                              : `${b.Start_Time || ""}–${b.End_Time || ""}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteBlock(b.Block_ID);
+                            }}
+                            aria-label="Unblock date"
+                            className="bg-transparent border-0 p-0 text-slate-600 hover:text-red-600 cursor-pointer shrink-0"
+                          >
+                            {confirmUnblockId === b.Block_ID ? (
+                              <span className="text-[10px] text-red-700">OK?</span>
+                            ) : (
+                              <X size={11} />
+                            )}
+                          </button>
+                        </div>
+                      ))}
+
+                      {dayEvents.map((ev, eIdx) => {
+                        const colors = getEventColors(ev.Pipeline_Stage);
+                        return (
+                          <div
+                            key={`${ev.Event_Type || "inq"}-${ev.Inquiry_ID}-${eIdx}`}
+                            title={`${ev.Contact_Name} — ${ev.Service_Type} (${ev.Pipeline_Stage})`}
+                            style={{ backgroundColor: colors.bg, color: colors.text }}
+                            className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold"
+                          >
+                            <span className="truncate">{ev.Contact_Name}</span>
+                            {(!ev.Event_Type || ev.Event_Type === "Inquiry") && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteEvent(ev.Inquiry_ID);
+                                }}
+                                aria-label="Remove event from calendar"
+                                className={`bg-transparent border-0 p-0 cursor-pointer shrink-0 ${
+                                  confirmDeleteId === ev.Inquiry_ID
+                                    ? "text-red-700 font-bold text-[10px]"
+                                    : "opacity-65 hover:opacity-100"
+                                }`}
+                                style={{ color: confirmDeleteId === ev.Inquiry_ID ? "#b91c1c" : colors.text }}
+                              >
+                                {confirmDeleteId === ev.Inquiry_ID ? (
+                                  "OK?"
+                                ) : (
+                                  <Trash2 size={11} />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Mobile Selected-Day Agenda Drawer */}
+          {selectedDayStr && (
+            <div className="sm:hidden crm-card p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-900 m-0">
+                  {formatDate(selectedDayStr)}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {selectedDayEvents.length + selectedDayBlocks.length} items
+                </span>
+              </div>
+              {selectedDayBlocks.map((b) => (
+                <div
+                  key={`mb-${b.Block_ID}`}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700"
+                >
+                  <span>
+                    {b.Is_All_Day
+                      ? "Blocked All Day"
+                      : `Blocked ${b.Start_Time || ""} – ${b.End_Time || ""}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBlock(b.Block_ID)}
+                    className="text-red-600 bg-transparent border-0 cursor-pointer text-xs font-semibold"
+                  >
+                    {confirmUnblockId === b.Block_ID ? "Confirm?" : "Unblock"}
+                  </button>
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Sidebar Column */}
-        <div className="space-y-6">
-          {/* Upcoming Events Section */}
-          <div className="glass-panel" style={{ padding: '1.5rem', backgroundColor: "white", border: "1px solid #e2e8f0", borderRadius: "0.75rem", boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05)" }}>
-            <div className="flex items-center gap-2 section-header mb-4" style={{ marginBottom: '1rem' }}>
-              <CalendarIcon size={18} className="text-[var(--primary)]" />
-              <h2 style={{ fontSize: '1.05rem', margin: 0, fontWeight: 700, color: "#0f172a" }}>Upcoming (Next 4 Mos)</h2>
-            </div>
-            
-            <div className="space-y-3" style={{ maxHeight: '350px', overflowY: 'auto', paddingRight: '0.5rem' }}>
-              {upcomingEvents.length > 0 ? (
-                upcomingEvents.map((ev, idx) => {
-                  const colors = getEventColors(ev.Pipeline_Stage);
-                  return (
-                    <div key={idx} className="p-3 rounded-lg border border-[var(--border)] bg-[#f8fafc]">
-                      <div className="flex justify-between items-start mb-1">
-                        <span className="text-sm font-bold text-[#334155]">{formatDate(ev.Event_Date)}</span>
-                      </div>
-                      <div className="font-bold text-[0.95rem] mb-1 text-[#0f172a]">{ev.Contact_Name}</div>
-                      <div className="text-xs text-[#64748b]">{ev.Service_Type}</div>
+              {selectedDayEvents.map((ev, idx) => (
+                <div
+                  key={`mev-${idx}`}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/80"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 truncate">
+                      {ev.Contact_Name}
                     </div>
-                  );
-                })
-              ) : (
-                <div className="empty-state text-sm py-4">No upcoming events in the next 4 months.</div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {ev.Service_Type} • {ev.Pipeline_Stage}
+                    </div>
+                  </div>
+                  {(!ev.Event_Type || ev.Event_Type === "Inquiry") && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEvent(ev.Inquiry_ID)}
+                      className="text-xs font-semibold text-red-600 bg-transparent border-0 cursor-pointer shrink-0 ml-2"
+                    >
+                      {confirmDeleteId === ev.Inquiry_ID ? "Confirm?" : "Remove"}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {selectedDayEvents.length === 0 && selectedDayBlocks.length === 0 && (
+                <p className="text-xs text-slate-400 m-0">
+                  No events or blocked time on this date.
+                </p>
               )}
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Reminders Section */}
-          <div className="glass-panel" style={{ padding: '1.5rem', backgroundColor: "white", border: "1px solid #e2e8f0", borderRadius: "0.75rem", boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05)" }}>
-            <div className="flex justify-between items-center mb-4">
-              <div className="flex items-center gap-2 section-header" style={{ marginBottom: 0 }}>
-                <Bell size={18} className="text-[var(--primary)]" />
-                <h2 style={{ fontSize: '1.05rem', margin: 0, fontWeight: 700, color: "#0f172a" }}>Active Reminders</h2>
+        {/* Right Sidebar: Upcoming Events + Reminders */}
+        <div className="space-y-5 min-w-0">
+          <section className="crm-card p-5">
+            <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
+              <CalendarIcon size={16} className="text-teal-700" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-slate-900 m-0">
+                Upcoming (4 Months)
+              </h2>
+            </div>
+
+            <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+              {upcomingEvents.length > 0 ? (
+                upcomingEvents.map((ev, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/70"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs font-semibold text-teal-700 tabular-nums">
+                        {formatDate(ev.Event_Date)}
+                      </span>
+                      <span className="badge text-[10px]">{ev.Pipeline_Stage}</span>
+                    </div>
+                    <div className="text-sm font-semibold text-slate-900 truncate">
+                      {ev.Contact_Name}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate mt-0.5">
+                      {ev.Service_Type}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs text-slate-400 py-3 m-0">
+                  No upcoming events in the next 4 months.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="crm-card p-5">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Bell size={16} className="text-teal-700" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-slate-900 m-0">
+                  Active Reminders
+                </h2>
               </div>
-              <button onClick={() => setShowAddReminder(true)} style={{ background: "none", border: "none", color: "var(--primary)", fontSize: "0.8rem", fontWeight: 700, cursor: "pointer" }}>
+              <button
+                type="button"
+                onClick={() => setShowAddReminder(true)}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 bg-transparent border-0 cursor-pointer"
+              >
                 + Add
               </button>
             </div>
-            
-            <div className="space-y-4">
+
+            <div className="space-y-3">
               {reminders.length > 0 ? (
                 reminders.map((rem) => (
-                  <div key={rem.Reminder_ID} className="p-3 rounded-lg border border-[#e2e8f0] bg-[#f8fafc]">
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="badge badge-orange" style={{ fontSize: "0.65rem" }}>{rem.Reminder_Type}</span>
-                        <span className="badge" style={{ background: '#e2e8f0', color: '#475569', fontSize: '0.65rem' }}>{rem.Channel}</span>
-                      </div>
+                  <div
+                    key={rem.Reminder_ID}
+                    className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/70 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="badge badge-orange text-[10px]">
+                        {rem.Reminder_Type}
+                      </span>
+                      <span className="badge text-[10px]">{rem.Channel}</span>
                     </div>
-                    <div className="font-bold text-[0.9rem] mb-1 text-[#0f172a]">{rem.Contact_Name}</div>
-                    <div className="text-sm text-[#475569] mb-3">{rem.Notes}</div>
-                    <button className="btn btn-outline" onClick={() => handleToggleReminder(rem.Reminder_ID, rem.Is_Completed)} style={{ padding: '0.25rem 0.75rem', fontSize: '0.75rem', width: '100%', borderColor: "#cbd5e1", color: "#475569" }}>
+                    <div className="text-sm font-semibold text-slate-900">
+                      {rem.Contact_Name}
+                    </div>
+                    {rem.Notes && (
+                      <div className="text-xs text-slate-600">{rem.Notes}</div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline w-full min-h-[32px] text-xs"
+                      onClick={() =>
+                        handleToggleReminder(rem.Reminder_ID, rem.Is_Completed)
+                      }
+                    >
                       Mark Completed
                     </button>
                   </div>
                 ))
               ) : (
-                <div className="empty-state" style={{ fontSize: "0.85rem" }}>No active reminders.</div>
+                <p className="text-xs text-slate-400 py-2 m-0">
+                  No active reminders.
+                </p>
               )}
             </div>
-          </div>
+          </section>
         </div>
       </div>
 
-      {showAddReminder && typeof window !== 'undefined' && createPortal(
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", justifyContent: "center", alignItems: "center" }}>
-          <div style={{ backgroundColor: "white", padding: "2rem", borderRadius: "0.5rem", width: "100%", maxWidth: "400px" }}>
-            <h2 className="text-xl font-bold mb-4">Add Reminder</h2>
-            <form onSubmit={handleAddReminder} className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold mb-1">Select Event/Inquiry</label>
-                <select 
-                  className="input w-full" 
-                  value={newReminder.inquiryId} 
-                  onChange={e => setNewReminder({...newReminder, inquiryId: e.target.value})}
-                  required
+      {/* Add Reminder Modal */}
+      {showAddReminder &&
+        typeof window !== "undefined" &&
+        createPortal(
+          <div
+            className="modal-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add Reminder"
+            onClick={() => setShowAddReminder(false)}
+          >
+            <div
+              className="modal-box modal-sm"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <h2 className="modal-title">Add Reminder</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowAddReminder(false)}
+                  aria-label="Close modal"
+                  className="modal-close"
                 >
-                  <option value="">-- Select Contact --</option>
-                  {events.map(ev => (
-                    <option key={ev.Inquiry_ID} value={ev.Inquiry_ID}>{ev.Contact_Name} ({ev.Service_Type})</option>
-                  ))}
-                </select>
-              </div>
-              <div className="form-group">
-                <label className="block text-sm font-bold mb-1">Due Date</label>
-                <DatePicker 
-                  className="input w-full" 
-                  value={newReminder.dueDate} 
-                  onChange={val => setNewReminder({...newReminder, dueDate: val || ''})} 
-                  required 
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold mb-1">Delivery Channel</label>
-                <select 
-                  className="input w-full" 
-                  value={newReminder.channel} 
-                  onChange={e => setNewReminder({...newReminder, channel: e.target.value})}
-                >
-                  <option value="Email">Email Only</option>
-                  <option value="SMS">SMS Only</option>
-                  <option value="Both">Email & SMS</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-bold mb-1">Notes</label>
-                <textarea 
-                  className="input w-full" 
-                  value={newReminder.notes} 
-                  onChange={e => setNewReminder({...newReminder, notes: e.target.value})}
-                  placeholder="Additional context for the reminder..."
-                  rows={3}
-                />
-              </div>
-              <div className="flex gap-2 justify-end mt-6">
-                <button type="button" className="btn btn-outline" onClick={() => setShowAddReminder(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" disabled={addingReminder}>
-                  {addingReminder ? 'Saving...' : 'Save Reminder'}
+                  <X size={18} />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
+              <form onSubmit={handleAddReminder} className="flex flex-col flex-1 min-h-0">
+                <div className="modal-body">
+                  <div className="form-group">
+                    <label className="form-label required">Select Inquiry</label>
+                    <select
+                      value={newReminder.inquiryId}
+                      onChange={(e) =>
+                        setNewReminder({ ...newReminder, inquiryId: e.target.value })
+                      }
+                      required
+                    >
+                      <option value="">-- Select Contact --</option>
+                      {inquiryOnlyEvents.map((ev) => (
+                        <option key={ev.Inquiry_ID} value={ev.Inquiry_ID}>
+                          {ev.Contact_Name} ({ev.Service_Type})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label required">Due Date</label>
+                    <DatePicker
+                      className="input"
+                      value={newReminder.dueDate}
+                      onChange={(val) =>
+                        setNewReminder({ ...newReminder, dueDate: val || "" })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Delivery Channel</label>
+                    <select
+                      value={newReminder.channel}
+                      onChange={(e) =>
+                        setNewReminder({ ...newReminder, channel: e.target.value })
+                      }
+                    >
+                      <option value="Email">Email Only</option>
+                      <option value="SMS">SMS Only</option>
+                      <option value="Both">Email & SMS</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Notes</label>
+                    <textarea
+                      value={newReminder.notes}
+                      onChange={(e) =>
+                        setNewReminder({ ...newReminder, notes: e.target.value })
+                      }
+                      placeholder="Reminder details..."
+                      rows={3}
+                    />
+                  </div>
+                </div>
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="btn-cancel"
+                    onClick={() => setShowAddReminder(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-save"
+                    disabled={addingReminder}
+                  >
+                    {addingReminder ? "Saving..." : "Save Reminder"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
-      {showBlockTimeModal && typeof window !== 'undefined' && createPortal(
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", justifyContent: "center", alignItems: "center" }}>
-          <BlockTimeModal 
-            onSuccess={() => { setShowBlockTimeModal(false); fetchCalendarData(); }} 
-            onCancel={() => setShowBlockTimeModal(false)} 
-          />
-        </div>,
-        document.body
-      )}
-
+      {/* Block Time Modal */}
+      {showBlockTimeModal &&
+        typeof window !== "undefined" &&
+        createPortal(
+          <div
+            className="modal-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Block Out Time"
+            onClick={() => setShowBlockTimeModal(false)}
+          >
+            <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[540px]">
+              <BlockTimeModal
+                onSuccess={() => {
+                  setShowBlockTimeModal(false);
+                  fetchCalendarData();
+                  showFeedback("Time blocked on calendar");
+                }}
+                onCancel={() => setShowBlockTimeModal(false)}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

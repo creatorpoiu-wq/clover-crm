@@ -1,8 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Target, Users, AlertCircle, Folder, FileText, CheckSquare, Calendar, DollarSign, FileSignature } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import {
+  Users,
+  Folder,
+  FileText,
+  CheckSquare,
+  Calendar,
+  DollarSign,
+  FileSignature,
+  Bell,
+  TrendingUp,
+  Briefcase,
+  ArrowRight,
+  Plus,
+} from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
 import DashboardModals from "@/components/DashboardModals";
 
 interface DashboardData {
@@ -13,13 +35,35 @@ interface DashboardData {
   monthlyData?: { month: string; year: number; revenue: number; leads: number }[];
 }
 
+type ModalKind =
+  | "project"
+  | "invoice"
+  | "contract"
+  | "contact"
+  | "questionnaire"
+  | "quote"
+  | "session"
+  | null;
+
+const STAGE_BADGE_MAP: Record<string, string> = {
+  "New Inquiry": "badge-blue",
+  "Discovery/Consultation": "badge-purple",
+  "Proposal Drafted": "badge",
+  "Proposal Sent": "badge-orange",
+  "Negotiation/Revision": "badge-orange",
+  Booked: "badge-green",
+  "Contract Signed": "badge-green",
+  "Lost/Archived": "badge-red",
+};
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [companyName, setCompanyName] = useState("");
-  const [activeModal, setActiveModal] = useState<"project" | "invoice" | "contract" | "contact" | "questionnaire" | "quote" | "session" | null>(null);
+  const [activeModal, setActiveModal] = useState<ModalKind>(null);
+  const [dateMeta, setDateMeta] = useState({ greeting: "Welcome back", date: "" });
 
-  useEffect(() => {
+  const fetchDashboardData = useCallback(() => {
     fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => res.json())
       .then((resData) => {
@@ -29,142 +73,322 @@ export default function DashboardPage() {
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
-
-    fetch('/api/settings', { cache: 'no-store' }).then(r => r.json()).then(res => {
-      if (res.config?.companyName) setCompanyName(res.config.companyName);
-    }).catch(() => {});
   }, []);
 
-  if (loading) {
-    return <div className="empty-state">Loading dashboard...</div>;
-  }
+  useEffect(() => {
+    const now = new Date();
+    const hour = now.getHours();
+    const greeting =
+      hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    const date = now.toLocaleDateString("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+    setDateMeta({ greeting, date });
+
+    fetchDashboardData();
+
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.config?.companyName) setCompanyName(res.config.companyName);
+      })
+      .catch(() => {});
+  }, [fetchDashboardData]);
 
   const formatCurrency = (val: number) =>
-    new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(val);
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(val);
 
-  const currentDate = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const hour = new Date().getHours();
-  let greeting = "Good evening";
-  if (hour < 12) greeting = "Good morning";
-  else if (hour < 18) greeting = "Good afternoon";
+  if (loading) {
+    return (
+      <div className="space-y-5 animate-fade-in">
+        <div className="h-14 w-64 rounded-lg bg-slate-200/70 animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-24 rounded-xl bg-white border border-slate-200 animate-pulse"
+            />
+          ))}
+        </div>
+        <div className="h-72 rounded-xl bg-white border border-slate-200 animate-pulse" />
+      </div>
+    );
+  }
+
+  const totalStagesCount = (data?.stageCounts || []).reduce(
+    (sum, s) => sum + s.count,
+    0
+  );
+
+  const quickActions: {
+    key: Exclude<ModalKind, null>;
+    label: string;
+    icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  }[] = [
+    { key: "project", label: "Project", icon: Folder },
+    { key: "contact", label: "Contact", icon: Users },
+    { key: "invoice", label: "Invoice", icon: DollarSign },
+    { key: "contract", label: "Contract", icon: FileSignature },
+    { key: "quote", label: "Quote", icon: FileText },
+    { key: "questionnaire", label: "Questionnaire", icon: CheckSquare },
+    { key: "session", label: "Session", icon: Calendar },
+  ];
 
   return (
-    <div className="animate-fade-in px-4 md:px-8">
-      <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: 500, color: '#0f172a', marginBottom: '0.25rem' }}>
-        {greeting}{companyName ? `, ${companyName}` : ''}
-      </h1>
-      <p style={{ color: '#a0a0a0', fontSize: '0.875rem', marginBottom: '3rem' }}>{currentDate}</p>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left column (2 fractions) */}
-        <div className="lg:col-span-2">
-          
-          <div className="glass-panel" style={{ padding: "2rem", marginBottom: "2rem" }}>
-             <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.25rem', fontWeight: 500, marginBottom: '1.5rem', color: '#0f172a' }}>Revenue Trend (Trailing & Projected)</h2>
-             {data?.monthlyData && data.monthlyData.length > 0 ? (
-               <div style={{ height: 280, width: '100%' }}>
-                 <ResponsiveContainer width="100%" height="100%">
-                   <BarChart data={data.monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                     <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
-                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(value) => `$${value}`} />
-                     <Tooltip 
-                       cursor={{ fill: '#f8fafc' }}
-                       contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', fontSize: 13 }}
-                       formatter={(value: any) => [`$${value}`, 'Revenue']}
-                     />
-                     <Bar dataKey="revenue" fill="#4da685" radius={[4, 4, 0, 0]} maxBarSize={40} />
-                   </BarChart>
-                 </ResponsiveContainer>
-               </div>
-             ) : (
-               <div className="empty-state" style={{ textAlign: 'center', padding: '3rem 0', backgroundColor: '#fafafa', borderRadius: '0.5rem', border: '1px dashed #e2e8f0' }}>
-                 <p style={{ marginBottom: '1rem', color: '#5c5c5c', fontSize: '0.875rem' }}>No revenue data to display yet.</p>
-                 <a href="/dashboard/finance" style={{ color: '#4da685', fontWeight: 600, fontSize: '0.875rem' }}>Activate payments</a>
-               </div>
-             )}
-          </div>
-
-          <div className="glass-panel" style={{ padding: "2rem", marginBottom: "2rem" }}>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.25rem', fontWeight: 500, marginBottom: '1.5rem', color: '#0f172a' }}>Recent Projects</h2>
-            <div className="space-y-0">
-              {data?.stageCounts && data.stageCounts.length > 0 ? (
-                data.stageCounts.map((s) => (
-                  <div key={s.stage} className="list-item" style={{ borderBottom: '1px solid #f0efe9', borderRadius: 0, padding: '1rem 0' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <span style={{ color: '#0f172a', fontWeight: 600, fontSize: '0.875rem' }}>{s.stage} Project</span>
-                      <span style={{ color: '#a0a0a0', fontSize: '0.75rem' }}>{s.count} item(s)</span>
-                    </div>
-                    <span style={{ fontSize: '0.65rem', padding: '0.25rem 0.5rem', backgroundColor: '#fff8f0', color: '#d97706', borderRadius: '4px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>INQUIRY</span>
-                  </div>
-                ))
-              ) : (
-                <div className="empty-state" style={{ padding: '1rem 0' }}>No active projects yet.</div>
-              )}
-            </div>
-            <a href="/dashboard/pipeline" style={{ color: '#4da685', fontWeight: 600, display: 'inline-block', marginTop: '1.5rem', fontSize: '0.875rem' }}>View more projects</a>
-          </div>
-
-          <div className="glass-panel" style={{ padding: "2rem", marginBottom: "2rem" }}>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.25rem', fontWeight: 500, marginBottom: '1.5rem', color: '#0f172a' }}>Pipeline Overview</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div style={{ padding: 0 }}>
-                <div style={{ color: '#a0a0a0', fontWeight: 500, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Total Pipeline Value</div>
-                <div style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 600 }}>{formatCurrency(data?.totalValue || 0)}</div>
-              </div>
-              <div style={{ padding: 0 }}>
-                <div style={{ color: '#a0a0a0', fontWeight: 500, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Active Inquiries</div>
-                <div style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 600 }}>{data?.activeCount || 0}</div>
-              </div>
-              <div style={{ padding: 0 }}>
-                <div style={{ color: '#a0a0a0', fontWeight: 500, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Active Reminders</div>
-                <div style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 600 }}>{data?.activeRemindersCount || 0}</div>
-              </div>
-            </div>
-          </div>
-
+    <div className="animate-fade-in space-y-6">
+      {/* Page Header */}
+      <div className="page-header mb-0">
+        <div>
+          <h1 className="page-title">
+            {dateMeta.greeting}
+            {companyName ? `, ${companyName}` : ""}
+          </h1>
+          {dateMeta.date && <p className="page-subtitle">{dateMeta.date}</p>}
         </div>
-
-        {/* Right column (1 fraction) */}
-        <div className="lg:col-span-1">
-           <div className="glass-panel" style={{ padding: "2rem", height: 'fit-content', marginBottom: "2rem" }}>
-             <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.25rem', fontWeight: 500, marginBottom: '1.5rem', color: '#0f172a' }}>Create New</h2>
-             <div className="grid grid-cols-2 gap-4">
-               <button onClick={() => setActiveModal("project")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <Folder size={20} strokeWidth={1.5} />
-                 <span>Project</span>
-               </button>
-               <button onClick={() => setActiveModal("invoice")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <DollarSign size={20} strokeWidth={1.5} />
-                 <span>Invoice</span>
-               </button>
-               <button onClick={() => setActiveModal("contract")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <FileSignature size={20} strokeWidth={1.5} />
-                 <span>Contract</span>
-               </button>
-               <button onClick={() => setActiveModal("contact")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <Users size={20} strokeWidth={1.5} />
-                 <span>Contact</span>
-               </button>
-               <button onClick={() => setActiveModal("questionnaire")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <CheckSquare size={20} strokeWidth={1.5} />
-                 <span>Questionnaire</span>
-               </button>
-               <button onClick={() => setActiveModal("quote")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <FileText size={20} strokeWidth={1.5} />
-                 <span>Quote</span>
-               </button>
-               <button onClick={() => setActiveModal("session")} className="action-tile cursor-pointer border-none text-left bg-transparent">
-                 <Calendar size={20} strokeWidth={1.5} />
-                 <span>Session</span>
-               </button>
-             </div>
-           </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveModal("project")}
+            className="btn btn-primary"
+          >
+            <Plus size={16} aria-hidden="true" />
+            New Project
+          </button>
         </div>
-
       </div>
 
-      <DashboardModals modalType={activeModal} onClose={() => { setActiveModal(null); window.location.reload(); }} />
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="crm-card p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Pipeline Value
+            </div>
+            <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+              {formatCurrency(data?.totalValue || 0)}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+            <TrendingUp size={19} aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="crm-card p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Active Inquiries
+            </div>
+            <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+              {data?.activeCount || 0}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+            <Briefcase size={19} aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="crm-card p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Active Reminders
+            </div>
+            <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+              {data?.activeRemindersCount || 0}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+            <Bell size={19} aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        {/* Left 2 Columns */}
+        <div className="lg:col-span-2 space-y-5 min-w-0">
+          {/* Revenue Trend */}
+          <section className="crm-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h2 className="text-[15px] font-semibold text-slate-900 m-0">
+                  Revenue Trend
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                  Trailing & projected deal value by event month
+                </p>
+              </div>
+              <Link
+                href="/dashboard/reports"
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1"
+              >
+                Full reports <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {data?.monthlyData && data.monthlyData.length > 0 ? (
+              <div className="h-[260px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={data.monthlyData}
+                    margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#f1f5f9"
+                    />
+                    <XAxis
+                      dataKey="month"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                      tickFormatter={(value) => `$${value}`}
+                    />
+                    <Tooltip
+                      cursor={{ fill: "#f8fafc" }}
+                      contentStyle={{
+                        borderRadius: "8px",
+                        border: "1px solid #e5e7eb",
+                        boxShadow: "0 4px 12px rgba(15, 23, 42, 0.08)",
+                        fontSize: 12,
+                      }}
+                      formatter={(value: any) => [
+                        formatCurrency(Number(value) || 0),
+                        "Estimated Value",
+                      ]}
+                    />
+                    <Bar
+                      dataKey="revenue"
+                      fill="#0f766e"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={36}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="text-center py-12 px-4 bg-slate-50/80 rounded-lg border border-dashed border-slate-200">
+                <p className="text-sm text-slate-500 mb-3">
+                  No revenue data to display yet.
+                </p>
+                <Link
+                  href="/dashboard/finance"
+                  className="text-sm font-semibold text-teal-700 hover:text-teal-800"
+                >
+                  Set up invoices & payments
+                </Link>
+              </div>
+            )}
+          </section>
+
+          {/* Pipeline Breakdown (formerly Recent Projects) */}
+          <section className="crm-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-[15px] font-semibold text-slate-900 m-0">
+                  Projects by Stage
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                  Distribution across your active workspace
+                </p>
+              </div>
+              <Link
+                href="/dashboard/pipeline"
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1"
+              >
+                Open board <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {data?.stageCounts && data.stageCounts.length > 0 ? (
+              <div className="divide-y divide-slate-100">
+                {data.stageCounts.map((s) => {
+                  const pct =
+                    totalStagesCount > 0
+                      ? Math.round((s.count / totalStagesCount) * 100)
+                      : 0;
+                  const badgeClass = STAGE_BADGE_MAP[s.stage] || "badge";
+                  return (
+                    <div
+                      key={s.stage}
+                      className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-sm font-medium text-slate-900 truncate">
+                            {s.stage}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-500 tabular-nums shrink-0">
+                            {s.count} {s.count === 1 ? "project" : "projects"} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-teal-600 transition-all duration-300"
+                            style={{ width: `${Math.max(pct, 4)}%` }}
+                          />
+                        </div>
+                      </div>
+                      <span className={`badge ${badgeClass} shrink-0 hidden sm:inline-flex`}>
+                        {s.stage}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-8 text-center text-sm text-slate-500">
+                No active projects yet.
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column — Quick Actions */}
+        <aside className="lg:col-span-1 space-y-5 min-w-0">
+          <section className="crm-card p-5">
+            <h2 className="text-[15px] font-semibold text-slate-900 mb-3.5 mt-0">
+              Create New
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
+              {quickActions.map((act) => {
+                const Icon = act.icon;
+                return (
+                  <button
+                    key={act.key}
+                    type="button"
+                    onClick={() => setActiveModal(act.key)}
+                    className="action-tile"
+                  >
+                    <Icon size={18} strokeWidth={1.75} />
+                    <span>{act.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <DashboardModals
+        modalType={activeModal}
+        onClose={() => {
+          setActiveModal(null);
+          fetchDashboardData();
+        }}
+      />
     </div>
   );
 }

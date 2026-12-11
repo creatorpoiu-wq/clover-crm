@@ -286,36 +286,39 @@ export default function HubPage() {
   if (loading) return <div className="empty-state">Loading Communication Hub...</div>;
 
   return (
-    <div className="animate-fade-in" style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 100px)" }}>
-      <div className="mb-6 flex flex-col gap-4">
+    <div className="animate-fade-in flex flex-col h-[calc(100dvh-164px)] lg:h-[calc(100dvh-108px)] min-h-[520px]">
+      <div className="page-header mb-4">
         <div>
           <h1 className="page-title">Inbox & Hub</h1>
-          <p className="page-subtitle mb-0">Centralized communication and activity logs.</p>
+          <p className="page-subtitle">Centralized client threads, Gmail sync, and AI drafts.</p>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-          <button className="btn btn-outline" style={{ width: 'auto' }} onClick={() => handleSync(false)} disabled={isSyncing}>
-            <RefreshCw size={16} className={isSyncing ? "animate-spin" : ""} /> {isSyncing ? "Syncing..." : "Sync Gmail"}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {syncStatus && <span className="text-xs font-medium text-slate-500">{syncStatus}</span>}
+          <button type="button" className="btn btn-outline" onClick={() => handleSync(false)} disabled={isSyncing}>
+            <RefreshCw size={15} className={isSyncing ? "animate-spin" : ""} aria-hidden="true" />
+            {isSyncing ? "Syncing..." : "Sync Gmail"}
           </button>
-          {syncStatus && <span style={{ fontSize: "0.875rem", color: "var(--muted)", fontWeight: 600 }}>{syncStatus}</span>}
         </div>
       </div>
 
-      <div className="glass-panel flex flex-col md:flex-row flex-1 overflow-hidden rounded-xl border border-[var(--border)]">
+      <div className="crm-card flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
         {/* Left Pane - Inquiries List */}
-        <div className={`w-full md:w-[350px] md:min-w-[350px] md:max-w-[350px] shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] flex-col bg-[var(--background)] ${(selectedInquiry || selectedDraft) ? 'hidden md:flex' : 'flex'}`}>
-          <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
-            <button 
+        <div className={`w-full md:w-[320px] lg:w-[350px] shrink-0 border-b md:border-b-0 md:border-r border-slate-200 flex-col bg-white min-h-0 ${(selectedInquiry || selectedDraft) ? 'hidden md:flex' : 'flex flex-1 md:flex-none'}`}>
+          <div className="flex border-b border-slate-200 shrink-0">
+            <button
+              type="button"
               onClick={() => { setViewTab('threads'); setSelectedInquiry(null); setSelectedDraft(null); }}
-              style={{ flex: 1, padding: "16px", fontWeight: 800, background: viewTab === 'threads' ? 'var(--background)' : 'var(--muted-bg)', color: viewTab === 'threads' ? 'var(--primary)' : 'var(--muted)', border: 'none', cursor: 'pointer' }}
+              className={`flex-1 py-3 px-3 text-xs font-semibold border-b-2 border-t-0 border-x-0 cursor-pointer transition-colors ${viewTab === 'threads' ? 'bg-white text-teal-700 border-teal-700' : 'bg-slate-50 text-slate-500 border-transparent hover:text-slate-800'}`}
             >
               Active Threads
             </button>
-            <button 
+            <button
+              type="button"
               onClick={() => { setViewTab('drafts'); setSelectedInquiry(null); setSelectedDraft(null); fetchDrafts(); }}
-              style={{ flex: 1, padding: "16px", fontWeight: 800, background: viewTab === 'drafts' ? 'var(--background)' : 'var(--muted-bg)', color: viewTab === 'drafts' ? 'var(--primary)' : 'var(--muted)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              className={`flex-1 py-3 px-3 text-xs font-semibold border-b-2 border-t-0 border-x-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${viewTab === 'drafts' ? 'bg-white text-teal-700 border-teal-700' : 'bg-slate-50 text-slate-500 border-transparent hover:text-slate-800'}`}
             >
-              Drafts
-              {drafts.length > 0 && <span style={{ background: 'var(--status-red)', color: '#fff', fontSize: '10px', padding: '2px 6px', borderRadius: '10px' }}>{drafts.length}</span>}
+              AI Drafts
+              {drafts.length > 0 && <span className="bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">{drafts.length}</span>}
             </button>
           </div>
           
@@ -398,33 +401,33 @@ export default function HubPage() {
         </div>
 
         {/* Right Pane - Chat/Messages or Drafts */}
-        <div className={`flex-1 flex-col bg-[#fdfdfd] ${(selectedInquiry || selectedDraft) ? 'flex' : 'hidden md:flex'}`}>
+        <div className={`flex-1 flex-col min-w-0 min-h-0 bg-slate-50/40 ${(selectedInquiry || selectedDraft) ? 'flex' : 'hidden md:flex'}`}>
           {viewTab === 'threads' ? (
             selectedInquiry ? (
               <>
                 {/* Header */}
-                <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#fff" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                    <button className="md:hidden p-2 -ml-2 text-slate-500" onClick={() => setSelectedInquiry(null)}>
-                      <ArrowLeft size={20} />
+                <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-white shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <button type="button" aria-label="Back to threads" className="md:hidden inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-md text-slate-500 hover:bg-slate-100 bg-transparent border-0 cursor-pointer shrink-0" onClick={() => setSelectedInquiry(null)}>
+                      <ArrowLeft size={18} />
                     </button>
-                    <div style={{ width: 40, height: 40, borderRadius: "50%", backgroundColor: "var(--primary)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>
-                      {selectedInquiry.Contact_Name.charAt(0)}
+                    <div className="w-9 h-9 rounded-full bg-teal-700 text-white text-sm font-bold flex items-center justify-center shrink-0">
+                      {(selectedInquiry.Contact_Name || "?").charAt(0).toUpperCase()}
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: "1.125rem" }}>{selectedInquiry.Contact_Name}</div>
-                      <div style={{ fontSize: "0.875rem", color: "var(--muted)", fontWeight: 600 }}>{selectedInquiry.Email}</div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm sm:text-base text-slate-900 truncate">{selectedInquiry.Contact_Name || "Unknown"}</div>
+                      <div className="text-xs text-slate-500 truncate">{selectedInquiry.Email}</div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <button className="btn" style={{ width: 'auto', padding: '0.75rem', background: 'var(--status-red)', color: 'var(--status-red-fg)' }} onClick={handleDeleteThread} disabled={isDeleting} title="Delete Thread">
-                      <Trash2 size={16} />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button type="button" className="btn btn-outline px-2.5 min-h-[34px] text-red-600 border-red-200 hover:bg-red-50" onClick={handleDeleteThread} disabled={isDeleting} aria-label="Delete thread" title="Delete Thread">
+                      <Trash2 size={15} />
                     </button>
-                    <button className="btn" style={{ width: 'auto', background: 'var(--muted-bg)', color: 'var(--foreground)', border: '1px solid var(--border)' }} onClick={() => setIsEmailModalOpen(true)}>
-                      <Mail size={16} /> Compose
+                    <button type="button" className="btn btn-outline px-3 min-h-[34px] text-xs" onClick={() => setIsEmailModalOpen(true)}>
+                      <Mail size={14} /> <span className="hidden sm:inline">Compose</span>
                     </button>
-                    <button className="btn btn-primary" style={{ width: 'auto' }} onClick={handleDraftReply} disabled={isDraftingAI}>
-                      {isDraftingAI ? <><Loader2 size={16} className="animate-spin" /> Drafting...</> : <><Bot size={16} /> Draft Reply</>}
+                    <button type="button" className="btn btn-primary px-3 min-h-[34px] text-xs" onClick={handleDraftReply} disabled={isDraftingAI}>
+                      {isDraftingAI ? <><Loader2 size={14} className="animate-spin" /> Drafting...</> : <><Bot size={14} /> Draft Reply</>}
                     </button>
                   </div>
                 </div>
@@ -553,43 +556,41 @@ export default function HubPage() {
 
       {/* Compose Email Modal */}
       {isEmailModalOpen && (
-        <div className="mobile-overlay open" style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem", zIndex: 100 }}>
-          <div className="glass-panel" style={{ width: "100%", maxWidth: "600px", padding: "2rem", backgroundColor: "var(--background)", position: "relative" }}>
-            <button onClick={() => setIsEmailModalOpen(false)} style={{ position: "absolute", top: "1.5rem", right: "1.5rem", background: "none", border: "none", cursor: "pointer", color: "var(--muted)" }}>
-              <X size={20} />
-            </button>
-            <h2 className="section-header" style={{ border: "none", marginBottom: "1.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <Mail size={20} className="text-primary" /> Compose Email to {selectedInquiry?.Contact_Name}
-            </h2>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div>
-                <label className="label">Subject</label>
-                <input 
-                  type="text" 
-                  className="input" 
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Compose Email" onClick={() => setIsEmailModalOpen(false)}>
+          <div className="modal-box modal-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title flex items-center gap-2">
+                <Mail size={17} className="text-teal-700" /> Compose Email to {selectedInquiry?.Contact_Name}
+              </h2>
+              <button type="button" onClick={() => setIsEmailModalOpen(false)} aria-label="Close modal" className="modal-close">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-group">
+                <label className="form-label">Subject</label>
+                <input
+                  type="text"
                   value={emailForm.subject}
                   onChange={(e) => setEmailForm({...emailForm, subject: e.target.value})}
                   placeholder="Enter email subject"
                 />
               </div>
-              <div>
-                <label className="label">Message Body</label>
-                <textarea 
-                  className="input" 
-                  style={{ minHeight: "200px" }}
+              <div className="form-group">
+                <label className="form-label">Message Body</label>
+                <textarea
+                  rows={8}
                   value={emailForm.body}
                   onChange={(e) => setEmailForm({...emailForm, body: e.target.value})}
                   placeholder="Write your email here..."
                 />
               </div>
-
-              <div style={{ display: "flex", gap: "1rem", marginTop: "1rem" }}>
-                <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSendEmail} disabled={isSendingEmail}>
-                  {isSendingEmail ? "Sending..." : <><Send size={16} /> Send Email</>}
-                </button>
-                <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setIsEmailModalOpen(false)}>Cancel</button>
-              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn-cancel" onClick={() => setIsEmailModalOpen(false)}>Cancel</button>
+              <button type="button" className="btn-save" onClick={handleSendEmail} disabled={isSendingEmail}>
+                {isSendingEmail ? "Sending..." : <><Send size={15} /> Send Email</>}
+              </button>
             </div>
           </div>
         </div>

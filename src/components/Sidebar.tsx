@@ -2,11 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { 
-  LayoutDashboard, Kanban, Calendar, FileText, Database, Settings, LogOut, 
-  MailOpen, ExternalLink, DollarSign, Package, Zap, MessageCircle, PieChart, 
-  Clock, ChevronDown, ChevronUp, Users, PenTool, LayoutTemplate, HelpCircle, User, X, Image as ImageIcon, ShoppingCart
+import { useEffect, useState, useMemo } from "react";
+import {
+  LayoutDashboard,
+  Kanban,
+  Calendar,
+  Settings,
+  LogOut,
+  ExternalLink,
+  DollarSign,
+  Package,
+  Zap,
+  PieChart,
+  ChevronDown,
+  ChevronRight,
+  Users,
+  PenTool,
+  LayoutTemplate,
+  X,
+  Image as ImageIcon,
+  ShoppingCart,
+  Inbox,
 } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
 
@@ -15,11 +31,22 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+type SubItem = {
+  name: string;
+  href: string;
+  external?: boolean;
+};
+
 type NavItem = {
   name: string;
   href?: string;
-  icon?: any;
-  subItems?: { name: string; href: string; external?: boolean }[];
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
+  subItems?: SubItem[];
+};
+
+type NavSection = {
+  label?: string;
+  items: NavItem[];
 };
 
 export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
@@ -28,9 +55,15 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const [companyName, setCompanyName] = useState("Clover");
   const [businessLogo, setBusinessLogo] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
-
-  // Expanded states for accordions
+  const [userDisplay, setUserDisplay] = useState({ name: "Account", email: "" });
+  const [currentSearch, setCurrentSearch] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setCurrentSearch(window.location.search);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -40,12 +73,132 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         return;
       }
       setUserId(user.id);
-      fetch('/api/settings').then(r => r.json()).then(data => {
-        if (data.config?.companyName) setCompanyName(data.config.companyName);
-        if (data.config?.businessLogo) setBusinessLogo(data.config.businessLogo);
-      }).catch(() => {});
+      const fallbackName =
+        user.user_metadata?.full_name ||
+        user.email?.split("@")[0] ||
+        "Account";
+      setUserDisplay({ name: fallbackName, email: user.email || "" });
+
+      fetch("/api/settings", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.config?.companyName) setCompanyName(data.config.companyName);
+          if (data.config?.businessLogo) setBusinessLogo(data.config.businessLogo);
+          const fullName = [data.config?.firstName, data.config?.lastName]
+            .filter(Boolean)
+            .join(" ");
+          if (fullName) {
+            setUserDisplay((prev) => ({ ...prev, name: fullName }));
+          }
+        })
+        .catch(() => {});
     });
   }, [router]);
+
+  const sections: NavSection[] = useMemo(
+    () => [
+      {
+        items: [
+          { name: "Home", href: "/dashboard", icon: LayoutDashboard },
+          { name: "Projects", href: "/dashboard/pipeline", icon: Kanban },
+          { name: "Calendar", href: "/dashboard/calendar", icon: Calendar },
+          { name: "Inbox & Hub", href: "/dashboard/hub", icon: Inbox },
+        ],
+      },
+      {
+        label: "Clients & Studio",
+        items: [
+          { name: "Contacts", href: "/dashboard/contacts", icon: Users },
+          { name: "Galleries", href: "/dashboard/galleries", icon: ImageIcon },
+          { name: "Print Store", href: "/dashboard/store", icon: ShoppingCart },
+          { name: "Finance", href: "/dashboard/finance", icon: DollarSign },
+        ],
+      },
+      {
+        label: "Growth & Booking",
+        items: [
+          {
+            name: "Booking",
+            icon: Package,
+            subItems: [
+              { name: "Submissions", href: "/dashboard/bookings" },
+              { name: "Custom Proposals", href: "/dashboard/proposals" },
+              { name: "Services", href: "/dashboard/services" },
+              { name: "Portrait Funnel", href: "/dashboard/portrait-settings" },
+              { name: "Wedding Funnel", href: "/dashboard/booking" },
+              { name: "Questionnaires", href: "/dashboard/questionnaire" },
+              {
+                name: "Live Wedding Funnel",
+                href: userId ? `/booking?userId=${userId}` : "/booking",
+                external: true,
+              },
+              {
+                name: "Live Portrait Funnel",
+                href: userId ? `/portrait/inquiry?userId=${userId}` : "/portrait/inquiry",
+                external: true,
+              },
+            ],
+          },
+          {
+            name: "Lead Capture",
+            icon: Zap,
+            subItems: [
+              { name: "Forms", href: "/dashboard/forms" },
+              { name: "Email Campaigns", href: "/dashboard/marketing" },
+            ],
+          },
+          {
+            name: "Templates",
+            icon: LayoutTemplate,
+            subItems: [
+              { name: "Email Templates", href: "/dashboard/templates?tab=email" },
+              { name: "Smart Files (Contracts)", href: "/dashboard/templates?tab=contracts" },
+              { name: "Email Design", href: "/dashboard/email-settings" },
+            ],
+          },
+        ],
+      },
+      {
+        label: "Operations",
+        items: [
+          {
+            name: "Tools",
+            icon: PenTool,
+            subItems: [
+              { name: "AI Team", href: "/dashboard/agents" },
+              { name: "Meetings", href: "/dashboard/meetings" },
+              { name: "Availability", href: "/dashboard/settings/scheduling" },
+            ],
+          },
+          { name: "Automations", href: "/dashboard/automations", icon: Zap },
+          { name: "Reports", href: "/dashboard/reports", icon: PieChart },
+        ],
+      },
+    ],
+    [userId]
+  );
+
+  // Auto-expand the accordion containing the active route
+  useEffect(() => {
+    const activeGroups: Record<string, boolean> = {};
+    for (const section of sections) {
+      for (const item of section.items) {
+        if (item.subItems) {
+          const hasActiveChild = item.subItems.some((sub) => {
+            if (sub.external) return false;
+            const basePath = sub.href.split("?")[0];
+            return pathname === basePath || pathname.startsWith(`${basePath}/`);
+          });
+          if (hasActiveChild) {
+            activeGroups[item.name] = true;
+          }
+        }
+      }
+    }
+    if (Object.keys(activeGroups).length > 0) {
+      setExpanded((prev) => ({ ...prev, ...activeGroups }));
+    }
+  }, [pathname, sections]);
 
   const handleLogout = async () => {
     const supabase = createClient();
@@ -54,193 +207,188 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   };
 
   const toggleExpand = (name: string) => {
-    setExpanded(prev => ({ ...prev, [name]: !prev[name] }));
+    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
   };
 
-  const topGroup: NavItem[] = [
-    { name: "Home", href: "/dashboard", icon: LayoutDashboard },
-    { name: "Projects", href: "/dashboard/pipeline", icon: Kanban },
-    { name: "Calendar", href: "/dashboard/calendar", icon: Calendar },
-  ];
-
-  const middleGroup: NavItem[] = [
-    { name: "Contacts", href: "/dashboard/contacts", icon: Users },
-    { name: "Galleries", href: "/dashboard/galleries", icon: ImageIcon },
-    { name: "Store", href: "/dashboard/store", icon: ShoppingCart },
-    { 
-      name: "Lead capture", icon: Zap,
-      subItems: [
-        { name: "Inbox & Hub", href: "/dashboard/hub" },
-        { name: "Forms", href: "/dashboard/forms" },
-        { name: "Email Campaigns", href: "/dashboard/marketing" },
-      ]
-    },
-    { 
-      name: "Files", icon: FileText,
-      subItems: [
-        { name: "Documents", href: "/dashboard/finance" },
-      ]
-    },
-    { 
-      name: "Booking", icon: Package,
-      subItems: [
-        { name: "Booking Submissions", href: "/dashboard/bookings" },
-        { name: "Custom Proposals", href: "/dashboard/proposals" },
-        { name: "Services", href: "/dashboard/services" },
-        { name: "Portrait Funnel Settings", href: "/dashboard/portrait-settings" },
-        { name: "Wedding Funnel Settings", href: "/dashboard/booking" },
-        { name: "Questionnaire Builder", href: "/dashboard/questionnaire" },
-        { name: "Live Wedding Funnel", href: userId ? `/booking?userId=${userId}` : '/booking', external: true },
-        { name: "Live Portrait Funnel", href: userId ? `/portrait/inquiry?userId=${userId}` : '/portrait/inquiry', external: true }
-      ]
-    },
-    { 
-      name: "Templates", icon: LayoutTemplate,
-      subItems: [
-        { name: "Email Templates", href: "/dashboard/templates?tab=email" },
-        { name: "Smart Files (Contracts)", href: "/dashboard/templates?tab=contracts" },
-        { name: "Email Design", href: "/dashboard/email-settings" },
-      ]
-    },
-    { 
-      name: "Finance", icon: DollarSign,
-      subItems: [
-        { name: "Overview & Invoices", href: "/dashboard/finance" }
-      ]
-    },
-    { 
-      name: "Tools", icon: PenTool,
-      subItems: [
-        { name: "Team", href: "/dashboard/agents" },
-        { name: "Meetings", href: "/dashboard/meetings" },
-        { name: "Availability", href: "/dashboard/settings/scheduling" }
-      ]
-    },
-    { 
-      name: "Automations", icon: Zap,
-      subItems: [
-        { name: "All", href: "/dashboard/automations" },
-        { name: "Activity", href: "/dashboard/automations#activity" }
-      ]
-    },
-    { name: "Reports", href: "/dashboard/reports", icon: PieChart },
-  ];
-
-  const renderNavGroup = (items: NavItem[]) => {
-    return items.map((item) => {
-      const Icon = item.icon;
-      
-      if (item.subItems) {
-        // Accordion Item
-        const isExpanded = expanded[item.name];
-        const isChildActive = item.subItems.some(sub => pathname.startsWith(sub.href.split('?')[0]) && sub.href !== '/dashboard');
-        
-        // Auto-expand if a child is active and we haven't manually toggled it
-        // (Just a UX nicety, but let's keep it simple with state)
-        
-        return (
-          <div key={item.name} style={{ display: 'flex', flexDirection: 'column' }}>
-            <button 
-              onClick={() => toggleExpand(item.name)} 
-              className={`nav-item ${isChildActive && !isExpanded ? "active" : ""}`}
-              style={{ width: '100%', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', display: 'flex', justifyContent: 'space-between', padding: '10px 16px' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                {Icon && <Icon size={18} strokeWidth={2} />}
-                {item.name}
-              </div>
-              <span style={{ display: 'flex', alignItems: 'center', opacity: 0.5 }}>
-                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </span>
-            </button>
-            
-            {isExpanded && (
-              <div style={{ display: 'flex', flexDirection: 'column', marginTop: '2px', marginBottom: '4px' }}>
-                {item.subItems.map(sub => {
-                  const isActive = pathname === sub.href.split('?')[0];
-                  return (
-                    <Link 
-                      key={sub.name} 
-                      href={sub.href} 
-                      onClick={onClose}
-                      target={sub.external ? "_blank" : undefined}
-                      className={`sub-nav-item ${isActive ? 'active' : ''}`}
-                    >
-                      <span>{sub.name}</span>
-                      {sub.external && <ExternalLink size={12} style={{ opacity: 0.4 }} />}
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      // Standard Item
-      const isActive = item.href ? pathname === item.href.split('?')[0] : false;
-      return (
-        <Link
-          key={item.name}
-          href={item.href || '#'}
-          onClick={onClose}
-          className={`nav-item ${isActive ? "active" : ""}`}
-          style={{ padding: '10px 16px' }}
-        >
-          {Icon && <Icon size={18} strokeWidth={2} />}
-          {item.name}
-        </Link>
-      );
-    });
+  const isSubActive = (href: string) => {
+    const [basePath, query] = href.split("?");
+    if (pathname !== basePath && !pathname.startsWith(`${basePath}/`)) return false;
+    if (!query) return true;
+    return currentSearch.includes(query);
   };
+
+  const initials = userDisplay.name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
 
   return (
-    <div className={`sidebar ${isOpen ? "open" : ""}`}>
-      <div className="sidebar-header" style={{ padding: '24px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        {businessLogo ? (
-          <div style={{ display: 'flex', alignItems: 'center', height: '32px' }}>
-            <img src={businessLogo} alt={companyName} style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }} />
-          </div>
-        ) : (
-          <h1 className="sidebar-title" style={{ fontSize: '1.5rem', margin: 0 }}>
-            {companyName.toLowerCase()}<span style={{ color: '#4da685' }}>.</span>
-          </h1>
-        )}
-        <button onClick={onClose} className="mobile-only p-1 text-[var(--muted)] hover:text-[var(--foreground)] bg-transparent border-none cursor-pointer flex items-center justify-center">
-          <X size={24} />
+    <aside
+      id="crm-sidebar"
+      aria-label="Workspace navigation"
+      className={`sidebar ${isOpen ? "open" : ""}`}
+    >
+      {/* Brand Header */}
+      <div className="sidebar-header">
+        <Link
+          href="/dashboard"
+          onClick={onClose}
+          className="flex items-center gap-2 min-w-0"
+        >
+          {businessLogo ? (
+            <img
+              src={businessLogo}
+              alt={companyName}
+              className="h-7 max-w-[155px] object-contain"
+            />
+          ) : (
+            <span className="sidebar-title truncate">
+              {companyName.toLowerCase()}
+              <span className="text-teal-600">.</span>
+            </span>
+          )}
+        </Link>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close navigation menu"
+          className="mobile-only inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 bg-transparent border-0 cursor-pointer shrink-0"
+        >
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      <nav className="sidebar-nav" style={{ padding: '0 12px 24px', display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto' }}>
-        {renderNavGroup(topGroup)}
-        
-        <hr style={{ margin: '12px 16px', border: 'none', borderTop: '1px solid var(--border)', opacity: 0.6 }} />
-        
-        {renderNavGroup(middleGroup)}
+      {/* Navigation */}
+      <nav className="sidebar-nav">
+        {sections.map((section, sIdx) => (
+          <div key={section.label || `section-${sIdx}`} className="flex flex-col gap-0.5">
+            {section.label && (
+              <div className="sidebar-section-label">{section.label}</div>
+            )}
+            {section.items.map((item) => {
+              const Icon = item.icon;
+              if (item.subItems) {
+                const isExpanded = !!expanded[item.name];
+                const hasActiveChild = item.subItems.some(
+                  (sub) => !sub.external && isSubActive(sub.href)
+                );
+                return (
+                  <div key={item.name} className="flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(item.name)}
+                      aria-expanded={isExpanded}
+                      className={`nav-item justify-between ${
+                        hasActiveChild && !isExpanded ? "active" : ""
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon size={16} strokeWidth={1.9} className="shrink-0" />
+                        <span className="truncate">{item.name}</span>
+                      </span>
+                      <span className="text-slate-400 shrink-0">
+                        {isExpanded ? (
+                          <ChevronDown size={14} />
+                        ) : (
+                          <ChevronRight size={14} />
+                        )}
+                      </span>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="flex flex-col gap-0.5 mt-0.5 mb-1">
+                        {item.subItems.map((sub) => {
+                          const active = !sub.external && isSubActive(sub.href);
+                          return (
+                            <Link
+                              key={sub.name}
+                              href={sub.href}
+                              onClick={() => {
+                                if (!sub.external && sub.href.includes("?")) {
+                                  setCurrentSearch(`?${sub.href.split("?")[1]}`);
+                                }
+                                onClose?.();
+                              }}
+                              target={sub.external ? "_blank" : undefined}
+                              rel={sub.external ? "noopener noreferrer" : undefined}
+                              aria-current={active ? "page" : undefined}
+                              className={`sub-nav-item ${active ? "active" : ""}`}
+                            >
+                              <span className="truncate">{sub.name}</span>
+                              {sub.external && (
+                                <ExternalLink size={12} className="opacity-45 shrink-0" />
+                              )}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const active =
+                item.href === "/dashboard"
+                  ? pathname === "/dashboard"
+                  : !!item.href &&
+                    (pathname === item.href || pathname.startsWith(`${item.href}/`));
+
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href || "#"}
+                  onClick={onClose}
+                  aria-current={active ? "page" : undefined}
+                  className={`nav-item ${active ? "active" : ""}`}
+                >
+                  <Icon size={16} strokeWidth={active ? 2.2 : 1.9} className="shrink-0" />
+                  <span className="truncate">{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
-      <div className="sidebar-footer" style={{ padding: '12px', marginTop: 'auto', borderTop: 'none' }}>
-        <Link href="#" onClick={onClose} className="sidebar-btn" style={{ textDecoration: "none", padding: '10px 16px' }}>
-          <HelpCircle size={18} />
-          Resources
+      {/* Footer */}
+      <div className="sidebar-footer">
+        <Link
+          href="/dashboard/settings"
+          onClick={onClose}
+          aria-current={pathname === "/dashboard/settings" ? "page" : undefined}
+          className={`nav-item ${pathname === "/dashboard/settings" ? "active" : ""}`}
+        >
+          <Settings size={16} strokeWidth={1.9} className="shrink-0" />
+          <span>Settings</span>
         </Link>
-        <Link href="/dashboard/settings" onClick={onClose} className="sidebar-btn" style={{ textDecoration: "none", padding: '10px 16px' }}>
-          <Settings size={18} />
-          Settings
-        </Link>
-        <div style={{ display: 'flex', alignItems: 'center', padding: '12px 16px', marginTop: '8px', borderTop: '1px solid var(--border)' }}>
-          <div style={{ width: 32, height: 32, borderRadius: '50%', backgroundColor: 'var(--primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', marginRight: '12px' }}>
-            <User size={16} />
+
+        <div className="flex items-center gap-2.5 px-2 py-2 mt-1 border-t border-slate-200/80">
+          <div className="w-8 h-8 rounded-full bg-teal-700 text-white text-xs font-bold flex items-center justify-center shrink-0">
+            {initials || "U"}
           </div>
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--foreground)' }}>Admin</span>
-            <span style={{ fontSize: '12px', color: 'var(--muted)' }}>Logout</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-900 truncate">
+              {userDisplay.name}
+            </div>
+            {userDisplay.email && (
+              <div className="text-[11px] text-slate-500 truncate">
+                {userDisplay.email}
+              </div>
+            )}
           </div>
-          <button onClick={handleLogout} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: '4px' }}>
-            <LogOut size={16} />
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign out"
+            title="Sign out"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer transition-colors shrink-0"
+          >
+            <LogOut size={15} aria-hidden="true" />
           </button>
         </div>
       </div>
-    </div>
+    </aside>
   );
 }

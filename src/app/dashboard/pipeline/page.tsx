@@ -1,8 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { Calendar, User, Phone, Mail, DollarSign, Edit, Trash2, X, Save, Link as LinkIcon, Plus, Briefcase, MapPin, Package } from "lucide-react";
+import { useEffect, useState, useMemo } from "react";
+import {
+  Calendar,
+  Phone,
+  Mail,
+  DollarSign,
+  Edit,
+  Trash2,
+  X,
+  Save,
+  Link as LinkIcon,
+  Plus,
+  Briefcase,
+  MapPin,
+  Package,
+  Search,
+  LayoutGrid,
+  List,
+  Check,
+} from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
 import DeliverablesManager from "@/components/DeliverablesManager";
 import { DatePicker } from "@/components/ui/DatePicker";
@@ -32,28 +49,32 @@ const STAGES = [
   "Booked",
 ];
 
-/** Converts a field key to a readable label.
- *  - Legacy FIELD_timestamp_rand keys → strips the prefix (they'll just show as-is from the new code)
- *  - camelCase keys → "Camel Case"
- *  - Already human-readable keys → returned as-is
- */
 function formatFieldKey(key: string): string {
-  // Legacy raw field ID: FIELD_1781033765695_664 → show a generic label
-  if (/^FIELD_\d+_\d+$/.test(key)) {
-    return key; // fallback — new submissions won't hit this
-  }
-  // camelCase → spaced words
+  if (/^FIELD_\d+_\d+$/.test(key)) return key;
   if (/[a-z][A-Z]/.test(key)) {
-    return key.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase());
+    return key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
   }
-  // Already a readable label — return as-is
   return key;
+}
+
+function normalizeStage(stage: string): string {
+  if (STAGES.includes(stage)) return stage;
+  const s = (stage || "").toLowerCase();
+  if (s.includes("sign") || s.includes("book")) return "Booked";
+  if (s.includes("consult")) return "Discovery/Consultation";
+  if (s.includes("contract") || s.includes("invoice") || s.includes("sent"))
+    return "Proposal Sent";
+  return "New Inquiry";
 }
 
 export default function PipelinePage() {
   const [inquiries, setInquiries] = useState<InquiryData[]>([]);
   const [loading, setLoading] = useState(true);
-  
+  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeStageFilter, setActiveStageFilter] = useState<string>("All");
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
   // Modal State
   const [selectedInquiry, setSelectedInquiry] = useState<InquiryData | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -62,17 +83,23 @@ export default function PipelinePage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [packages, setPackages] = useState<any[]>([]);
-
   const [customDomain, setCustomDomain] = useState("");
 
   useEffect(() => {
-    fetch('/api/packages?type=packages')
-      .then(res => res.json())
-      .then(data => { if (data.success) setPackages(data.packages || []); });
-    
-    fetch('/api/settings')
-      .then(res => res.json())
-      .then(data => { if (data.success && data.config?.customDomain) setCustomDomain(data.config.customDomain); });
+    fetch("/api/packages?type=packages")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) setPackages(data.packages || []);
+      })
+      .catch(() => {});
+
+    fetch("/api/settings", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.config?.customDomain)
+          setCustomDomain(data.config.customDomain);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -81,9 +108,18 @@ export default function PipelinePage() {
     return () => document.removeEventListener("click", closeDropdown);
   }, []);
 
+  useEffect(() => {
+    if (!selectedInquiry) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedInquiry(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selectedInquiry]);
+
   const fetchInquiries = () => {
     setLoading(true);
-    fetch("/api/inquiries")
+    fetch("/api/inquiries", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data.success) {
@@ -96,6 +132,18 @@ export default function PipelinePage() {
   useEffect(() => {
     fetchInquiries();
   }, []);
+
+  const filteredInquiries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return inquiries.filter((inq) => {
+      if (!q) return true;
+      return (
+        (inq.Contact_Name || "").toLowerCase().includes(q) ||
+        (inq.Service_Type || "").toLowerCase().includes(q) ||
+        (inq.Email || "").toLowerCase().includes(q)
+      );
+    });
+  }, [inquiries, searchQuery]);
 
   const handleUpdate = async () => {
     if (!selectedInquiry) return;
@@ -125,14 +173,12 @@ export default function PipelinePage() {
 
   const handleDelete = async () => {
     if (!selectedInquiry) return;
-    
     if (confirmDeleteId !== selectedInquiry.Inquiry_ID) {
       setConfirmDeleteId(selectedInquiry.Inquiry_ID);
       setTimeout(() => setConfirmDeleteId(null), 3000);
       return;
     }
     setConfirmDeleteId(null);
-    
     setIsDeleting(true);
     try {
       const res = await fetch(`/api/inquiries?id=${selectedInquiry.Inquiry_ID}`, {
@@ -149,333 +195,685 @@ export default function PipelinePage() {
     }
   };
 
-  if (loading && inquiries.length === 0) {
-    return <div className="empty-state">Loading pipeline board...</div>;
-  }
+  const copyPortalUrl = (inq: InquiryData) => {
+    const cleanDomain = customDomain.replace(/^https?:\/\//i, "");
+    const baseUrl = cleanDomain ? `https://${cleanDomain}` : window.location.origin;
+    const slug = slugifyName(inq.Contact_Name || "client");
+    const portalUrl = `${baseUrl}/portal/${slug}-${inq.Inquiry_ID}`;
+    navigator.clipboard.writeText(portalUrl);
+    setCopiedId(inq.Inquiry_ID);
+    setTimeout(() => setCopiedId(null), 2200);
+  };
 
   const formatCurrency = (val: number) =>
-    new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(val);
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(val || 0);
+
+  if (loading && inquiries.length === 0) {
+    return (
+      <div className="space-y-4 animate-fade-in">
+        <div className="h-12 w-56 rounded-lg bg-slate-200/70 animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-80 rounded-xl bg-white border border-slate-200 animate-pulse"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const visibleStages =
+    activeStageFilter === "All"
+      ? STAGES
+      : STAGES.filter((s) => s === activeStageFilter);
+
+  const listInquiries =
+    activeStageFilter === "All"
+      ? filteredInquiries
+      : filteredInquiries.filter(
+          (i) => normalizeStage(i.Pipeline_Stage) === activeStageFilter
+        );
 
   return (
-    <div className="animate-fade-in flex flex-col h-full">
-      <div className="mb-6">
-        <h1 className="page-title">Projects</h1>
-        <p className="page-subtitle">Track and move deals through the pipeline.</p>
+    <div className="animate-fade-in flex flex-col gap-5 min-w-0">
+      {/* Header + Controls */}
+      <div className="page-header mb-0">
+        <div>
+          <h1 className="page-title">Projects</h1>
+          <p className="page-subtitle">
+            Track deals across stages ({filteredInquiries.length} active)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:flex-none sm:w-60 min-w-[180px]">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              placeholder="Search client or service..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 min-h-[38px] text-sm"
+            />
+          </div>
+
+          <div
+            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shrink-0"
+            role="group"
+            aria-label="View mode"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode("board")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer border-0 transition-colors ${
+                viewMode === "board"
+                  ? "bg-teal-50 text-teal-700"
+                  : "bg-transparent text-slate-500 hover:text-slate-900"
+              }`}
+            >
+              <LayoutGrid size={14} aria-hidden="true" />
+              Board
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer border-0 transition-colors ${
+                viewMode === "list"
+                  ? "bg-teal-50 text-teal-700"
+                  : "bg-transparent text-slate-500 hover:text-slate-900"
+              }`}
+            >
+              <List size={14} aria-hidden="true" />
+              List
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div className="flex flex-row overflow-x-auto gap-6 pb-8 snap-x snap-mandatory">
-        {STAGES.map((stage) => {
-          const stageInquiries = inquiries.filter((i) => i.Pipeline_Stage === stage);
-          const stageTotal = stageInquiries.reduce((sum, i) => sum + (i.Estimated_Value || 0), 0);
-          
+      {/* Stage Filter Bar (scrollable single row on mobile) */}
+      <div className="tabs-scroll pb-2 border-b-0 gap-1.5" role="tablist" aria-label="Filter by stage">
+        {["All", ...STAGES].map((stage) => {
+          const count =
+            stage === "All"
+              ? filteredInquiries.length
+              : filteredInquiries.filter(
+                  (i) => normalizeStage(i.Pipeline_Stage) === stage
+                ).length;
+          const active = activeStageFilter === stage;
           return (
-            <div key={stage} className="glass-panel flex flex-col min-h-[400px] w-[85vw] sm:w-[320px] shrink-0 snap-center">
-              <div className="p-4 border-b border-slate-200 bg-slate-50/50 rounded-t-xl shrink-0">
-                <div className="text-sm font-extrabold uppercase text-slate-500 mb-2">
-                  {stage}
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-xl font-black text-slate-900">{stageInquiries.length}</span>
-                  <span className="text-sm font-bold text-[var(--primary)]">{formatCurrency(stageTotal)}</span>
-                </div>
-              </div>
-
-              <div className="p-4 flex-1 overflow-y-auto flex flex-col gap-4">
-                {stageInquiries.length > 0 ? (
-                  stageInquiries.map((inq) => (
-                    <motion.div 
-                      key={inq.Inquiry_ID} 
-                      onClick={() => { setSelectedInquiry(inq); setEditForm(inq); setIsEditing(false); }}
-                      whileHover={{ y: -2, scale: 1.01, boxShadow: "0 10px 15px -3px rgba(0,0,0,0.05)" }}
-                      whileTap={{ scale: 0.98 }}
-                      style={{ 
-                        padding: "1rem", borderRadius: "0.5rem", backgroundColor: "var(--background)", 
-                        border: "1px solid var(--border)", cursor: "pointer", 
-                        position: "relative", zIndex: openDropdownId === inq.Inquiry_ID ? 50 : 1 
-                      }}
-                    >
-                      <div style={{ marginBottom: "0.5rem" }}>
-                        <span className="badge" style={{ backgroundColor: "var(--muted-bg)", color: "var(--foreground)" }}>
-                          {inq.Status_Flag}
-                        </span>
-                      </div>
-                      <div style={{ fontWeight: 800, fontSize: "1.125rem", marginBottom: "0.25rem" }}>{inq.Contact_Name}</div>
-                      <div style={{ fontSize: "0.875rem", color: "var(--muted)", marginBottom: "0.5rem" }}>{inq.Service_Type}</div>
-                      
-                      {inq.Event_Date && (
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.75rem", fontWeight: 600, color: "#15803d", marginBottom: "0.75rem", backgroundColor: "#dcfce7", padding: "0.15rem 0.4rem", borderRadius: "0.25rem", width: "fit-content" }}>
-                          <Calendar size={12} /> {formatDate(inq.Event_Date)}
-                        </div>
-                      )}
-                      
-                      <div style={{ display: "flex", gap: "0.75rem", marginBottom: "0.75rem", alignItems: "center" }}>
-                        {inq.Email && (
-                          <a href={`mailto:${inq.Email}`} title={`Email ${inq.Email}`} style={{ color: "var(--primary)", display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.875rem", fontWeight: 600, padding: "0.25rem 0.5rem", backgroundColor: "rgba(15, 118, 110, 0.1)", borderRadius: "0.25rem", transition: "background-color 0.2s" }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = "rgba(15, 118, 110, 0.2)"} onMouseOut={(e) => e.currentTarget.style.backgroundColor = "rgba(15, 118, 110, 0.1)"} onClick={(e) => e.stopPropagation()}>
-                            <Mail size={16} /> Email
-                          </a>
-                        )}
-                        {inq.Phone && (
-                          <a href={`tel:${inq.Phone}`} title={`Call ${inq.Phone}`} style={{ color: "var(--status-blue-fg)", display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.875rem", fontWeight: 600, padding: "0.25rem 0.5rem", backgroundColor: "rgba(30, 64, 175, 0.1)", borderRadius: "0.25rem", transition: "background-color 0.2s" }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = "rgba(30, 64, 175, 0.2)"} onMouseOut={(e) => e.currentTarget.style.backgroundColor = "rgba(30, 64, 175, 0.1)"} onClick={(e) => e.stopPropagation()}>
-                            <Phone size={16} /> Call
-                          </a>
-                        )}
-                        <div style={{ position: "relative", marginLeft: "auto" }} onClick={(e) => e.stopPropagation()}>
-                          <button 
-                            onClick={(e) => { e.stopPropagation(); setOpenDropdownId(openDropdownId === inq.Inquiry_ID ? null : inq.Inquiry_ID); }}
-                            style={{ color: "var(--foreground)", display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.875rem", fontWeight: 600, padding: "0.25rem 0.5rem", backgroundColor: "var(--muted-bg)", borderRadius: "0.25rem", transition: "background-color 0.2s", border: "none", cursor: "pointer" }}
-                          >
-                            <Plus size={16} /> Create
-                          </button>
-                          {openDropdownId === inq.Inquiry_ID && (
-                            <div style={{ position: "absolute", top: "100%", right: 0, marginTop: "0.25rem", backgroundColor: "var(--background)", border: "1px solid var(--border)", borderRadius: "0.5rem", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)", zIndex: 10, minWidth: "160px", overflow: "hidden" }}>
-                              <button 
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  setOpenDropdownId(null);
-                                  const res = await fetch('/api/proposals', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ 
-                                      title: `${inq.Contact_Name} - Wedding Proposal`, 
-                                      contactId: inq.Contact_ID,
-                                      inquiryId: inq.Inquiry_ID,
-                                      packageId: inq.Package_ID
-                                    }),
-                                  });
-                                  const data = await res.json();
-                                  if (data.success) window.location.href = `/dashboard/proposals/${data.proposal.Proposal_ID}`;
-                                }}
-                                style={{ display: "block", width: "100%", textAlign: "left", padding: "0.5rem 1rem", fontSize: "0.875rem", color: "var(--foreground)", border: "none", background: "transparent", borderBottom: "1px solid var(--border)", cursor: "pointer" }} 
-                                onMouseOver={(e) => e.currentTarget.style.backgroundColor = "var(--muted-bg)"} 
-                                onMouseOut={(e) => e.currentTarget.style.backgroundColor = "transparent"}
-                              >
-                                Send Custom Proposal
-                              </button>
-                              <a href={`/dashboard/finance?tab=contracts&create=contract&client=${inq.Contact_ID}`} style={{ display: "block", padding: "0.5rem 1rem", fontSize: "0.875rem", color: "var(--foreground)", textDecoration: "none", borderBottom: "1px solid var(--border)" }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = "var(--muted-bg)"} onMouseOut={(e) => e.currentTarget.style.backgroundColor = "transparent"}>
-                                New Basic Contract
-                              </a>
-                              <a href={`/dashboard/finance?tab=invoices&create=invoice&client=${inq.Contact_ID}`} style={{ display: "block", padding: "0.5rem 1rem", fontSize: "0.875rem", color: "var(--foreground)", textDecoration: "none" }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = "var(--muted-bg)"} onMouseOut={(e) => e.currentTarget.style.backgroundColor = "transparent"}>
-                                New Invoice
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontWeight: 700, color: "var(--primary)" }}>{formatCurrency(inq.Estimated_Value)}</span>
-                        <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>#{inq.Inquiry_ID}</span>
-                      </div>
-                    </motion.div>
-                  ))
-                ) : (
-                  <div className="empty-state" style={{ textAlign: "center", padding: "2rem 0" }}>No deals</div>
-                )}
-              </div>
-            </div>
+            <button
+              key={stage}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveStageFilter(stage)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                active
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900"
+              }`}
+            >
+              <span>{stage}</span>
+              <span
+                className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                  active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
           );
         })}
       </div>
 
-      {/* Inquiry Preview / Edit Modal */}
-      {selectedInquiry && (
-        <div 
-          className="mobile-overlay open" 
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem", zIndex: 100, backgroundColor: "rgba(15, 23, 42, 0.4)", backdropFilter: "blur(4px)", animation: "fadeIn 0.2s ease" }}
-          onClick={() => setSelectedInquiry(null)}
-        >
-          <div 
-            className="glass-panel" 
-            style={{ width: "100%", maxWidth: "550px", maxHeight: "90vh", overflowY: "auto", padding: "2.5rem", backgroundColor: "white", position: "relative", borderRadius: "1.5rem", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button onClick={() => setSelectedInquiry(null)} style={{ position: "absolute", top: "1.5rem", right: "1.5rem", background: "none", border: "none", cursor: "pointer", color: "var(--muted)" }}>
-              <X size={20} />
-            </button>
-            
-            <h2 className="section-header" style={{ border: "none", marginBottom: "1.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              {isEditing ? "Edit Inquiry" : "Inquiry Details"}
-            </h2>
+      {/* BOARD VIEW */}
+      {viewMode === "board" ? (
+        <div className="flex flex-row overflow-x-auto gap-4 pb-4 snap-x snap-mandatory -mx-1 px-1">
+          {visibleStages.map((stage) => {
+            const stageInquiries = filteredInquiries.filter(
+              (i) => normalizeStage(i.Pipeline_Stage) === stage
+            );
+            const stageTotal = stageInquiries.reduce(
+              (sum, i) => sum + (Number(i.Estimated_Value) || 0),
+              0
+            );
 
-            {isEditing ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                <div>
-                  <label className="label">Service Type</label>
-                  <input type="text" className="input" value={editForm.Service_Type || ""} onChange={(e) => setEditForm({ ...editForm, Service_Type: e.target.value })} />
+            return (
+              <div
+                key={stage}
+                className="flex flex-col bg-slate-100/70 border border-slate-200/80 rounded-xl min-h-[380px] w-[min(310px,84dvw)] shrink-0 snap-start"
+              >
+                {/* Column Header */}
+                <div className="px-3.5 py-3 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600 truncate">
+                      {stage}
+                    </span>
+                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 tabular-nums">
+                      {stageInquiries.length}
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-teal-700 tabular-nums shrink-0">
+                    {formatCurrency(stageTotal)}
+                  </span>
                 </div>
-                <div>
-                  <label className="label">Pipeline Stage</label>
-                  <select className="input" value={editForm.Pipeline_Stage || ""} onChange={(e) => setEditForm({ ...editForm, Pipeline_Stage: e.target.value })}>
-                    {STAGES.map(stage => <option key={stage} value={stage}>{stage}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Assigned Package</label>
-                  <select className="input" value={editForm.Package_ID || ""} onChange={(e) => setEditForm({ ...editForm, Package_ID: e.target.value ? Number(e.target.value) : null })}>
-                    <option value="">No Package Assigned</option>
-                    {packages.map(pkg => <option key={pkg.Package_ID} value={pkg.Package_ID}>{pkg.Name} (${pkg.Price})</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Event Date</label>
-                  <DatePicker 
-                    value={editForm.Event_Date || ""} 
-                    onChange={(val) => setEditForm({ ...editForm, Event_Date: val })} 
-                    className="input" 
-                  />
-                </div>
-                <div>
-                  <label className="label">Estimated Value ($)</label>
-                  <input type="number" className="input" value={editForm.Estimated_Value || ""} onChange={(e) => setEditForm({ ...editForm, Estimated_Value: Number(e.target.value) })} />
-                </div>
-                <div style={{ display: "flex", gap: "1rem", marginTop: "1rem" }}>
-                  <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleUpdate}><Save size={16} /> Save Changes</button>
-                  <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setIsEditing(false)}>Cancel</button>
+
+                {/* Cards */}
+                <div className="p-2.5 flex-1 overflow-y-auto flex flex-col gap-2.5">
+                  {stageInquiries.length > 0 ? (
+                    stageInquiries.map((inq) => (
+                      <div
+                        key={inq.Inquiry_ID}
+                        onClick={() => {
+                          setSelectedInquiry(inq);
+                          setEditForm(inq);
+                          setIsEditing(false);
+                        }}
+                        className="bg-white border border-slate-200 hover:border-teal-500/60 hover:shadow-sm rounded-lg p-3.5 cursor-pointer transition-all relative"
+                        style={{ zIndex: openDropdownId === inq.Inquiry_ID ? 40 : 1 }}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="badge text-[11px]">{inq.Status_Flag}</span>
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            #{inq.Inquiry_ID}
+                          </span>
+                        </div>
+
+                        <div className="text-sm font-semibold text-slate-900 truncate">
+                          {inq.Contact_Name}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate mt-0.5">
+                          {inq.Service_Type}
+                        </div>
+
+                        {inq.Event_Date && (
+                          <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded mt-2">
+                            <Calendar size={11} aria-hidden="true" />
+                            {formatDate(inq.Event_Date)}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
+                          <span className="text-sm font-bold text-teal-700 tabular-nums">
+                            {formatCurrency(inq.Estimated_Value)}
+                          </span>
+
+                          <div
+                            className="flex items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {inq.Email && (
+                              <a
+                                href={`mailto:${inq.Email}`}
+                                aria-label={`Email ${inq.Contact_Name}`}
+                                title={`Email ${inq.Email}`}
+                                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition-colors"
+                              >
+                                <Mail size={14} aria-hidden="true" />
+                              </a>
+                            )}
+                            {inq.Phone && (
+                              <a
+                                href={`tel:${inq.Phone}`}
+                                aria-label={`Call ${inq.Contact_Name}`}
+                                title={`Call ${inq.Phone}`}
+                                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition-colors"
+                              >
+                                <Phone size={14} aria-hidden="true" />
+                              </a>
+                            )}
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenDropdownId(
+                                    openDropdownId === inq.Inquiry_ID
+                                      ? null
+                                      : inq.Inquiry_ID
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2 h-7 rounded-md text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border-0 cursor-pointer transition-colors"
+                              >
+                                <Plus size={12} aria-hidden="true" />
+                                Create
+                              </button>
+                              {openDropdownId === inq.Inquiry_ID && (
+                                <div className="absolute top-full right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-50 min-w-[175px] py-1 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      setOpenDropdownId(null);
+                                      const res = await fetch("/api/proposals", {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({
+                                          title: `${inq.Contact_Name} - ${inq.Service_Type || "Project"} Proposal`,
+                                          contactId: inq.Contact_ID,
+                                          inquiryId: inq.Inquiry_ID,
+                                          packageId: inq.Package_ID,
+                                        }),
+                                      });
+                                      const data = await res.json();
+                                      if (data.success)
+                                        window.location.href = `/dashboard/proposals/${data.proposal.Proposal_ID}`;
+                                    }}
+                                    className="block w-full text-left px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 bg-transparent border-0 cursor-pointer"
+                                  >
+                                    Send Custom Proposal
+                                  </button>
+                                  <a
+                                    href={`/dashboard/finance?tab=contracts&create=contract&client=${inq.Contact_ID}`}
+                                    className="block px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                  >
+                                    New Contract
+                                  </a>
+                                  <a
+                                    href={`/dashboard/finance?tab=invoices&create=invoice&client=${inq.Contact_ID}`}
+                                    className="block px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                  >
+                                    New Invoice
+                                  </a>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center py-10 text-xs text-slate-400">
+                      No deals in this stage
+                    </div>
+                  )}
                 </div>
               </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "1.25rem", paddingBottom: "1.5rem", borderBottom: "1px solid #f0efe9" }}>
-                  <div style={{ width: "56px", height: "56px", borderRadius: "50%", background: "linear-gradient(135deg, var(--primary) 0%, #2dd4bf 100%)", color: "white", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.5rem", fontWeight: 800, boxShadow: "0 4px 10px rgba(15, 118, 110, 0.3)" }}>
-                    {selectedInquiry.Contact_Name.charAt(0)}
+            );
+          })}
+        </div>
+      ) : (
+        /* LIST VIEW — Crisp responsive table */
+        <div className="crm-card overflow-hidden">
+          <div
+            className="table-wrapper"
+            tabIndex={0}
+            role="region"
+            aria-label="Projects list"
+          >
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Client</th>
+                  <th className="py-3 px-4">Service</th>
+                  <th className="py-3 px-4">Stage</th>
+                  <th className="py-3 px-4">Event Date</th>
+                  <th className="py-3 px-4 text-right">Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {listInquiries.length > 0 ? (
+                  listInquiries.map((inq) => (
+                    <tr
+                      key={inq.Inquiry_ID}
+                      onClick={() => {
+                        setSelectedInquiry(inq);
+                        setEditForm(inq);
+                        setIsEditing(false);
+                      }}
+                      className="hover:bg-slate-50 cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                        {inq.Contact_Name}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                        {inq.Service_Type}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="badge">{inq.Pipeline_Stage}</span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap tabular-nums">
+                        {inq.Event_Date ? formatDate(inq.Event_Date) : "—"}
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold text-teal-700 whitespace-nowrap tabular-nums">
+                        {formatCurrency(inq.Estimated_Value)}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                      No matching projects found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Inquiry Preview / Edit Modal */}
+      {selectedInquiry && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEditing ? "Edit Inquiry" : "Project Details"}
+          onClick={() => setSelectedInquiry(null)}
+        >
+          <div
+            className="modal-box modal-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 className="modal-title">
+                {isEditing ? "Edit Project" : selectedInquiry.Contact_Name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSelectedInquiry(null)}
+                aria-label="Close modal"
+                className="modal-close"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              {isEditing ? (
+                <div className="space-y-4">
+                  <div className="form-group">
+                    <label className="form-label">Service Type</label>
+                    <input
+                      type="text"
+                      value={editForm.Service_Type || ""}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, Service_Type: e.target.value })
+                      }
+                    />
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: "1.5rem", color: "#0f172a", letterSpacing: "-0.02em" }}>{selectedInquiry.Contact_Name}</div>
-                    <div style={{ fontSize: "0.875rem", color: "var(--muted)", fontWeight: 500 }}>{selectedInquiry.Status_Flag}</div>
+                  <div className="dashboard-form-row cols-2">
+                    <div className="form-group">
+                      <label className="form-label">Pipeline Stage</label>
+                      <select
+                        value={editForm.Pipeline_Stage || ""}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, Pipeline_Stage: e.target.value })
+                        }
+                      >
+                        {STAGES.map((stage) => (
+                          <option key={stage} value={stage}>
+                            {stage}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Estimated Value ($)</label>
+                      <input
+                        type="number"
+                        value={editForm.Estimated_Value ?? ""}
+                        onChange={(e) =>
+                          setEditForm({
+                            ...editForm,
+                            Estimated_Value: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="dashboard-form-row cols-2">
+                    <div className="form-group">
+                      <label className="form-label">Assigned Package</label>
+                      <select
+                        value={editForm.Package_ID || ""}
+                        onChange={(e) =>
+                          setEditForm({
+                            ...editForm,
+                            Package_ID: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                      >
+                        <option value="">No Package Assigned</option>
+                        {packages.map((pkg) => (
+                          <option key={pkg.Package_ID} value={pkg.Package_ID}>
+                            {pkg.Name} (${pkg.Price})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Event Date</label>
+                      <DatePicker
+                        value={editForm.Event_Date || ""}
+                        onChange={(val) =>
+                          setEditForm({ ...editForm, Event_Date: val })
+                        }
+                        className="input"
+                      />
+                    </div>
                   </div>
                 </div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex items-start gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
+                      <div className="p-2 rounded-md bg-blue-50 text-blue-700 shrink-0">
+                        <Briefcase size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Service Type
+                        </div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                          {selectedInquiry.Service_Type}
+                        </div>
+                      </div>
+                    </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.5rem" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem", backgroundColor: "#f8fafc", padding: "1.25rem", borderRadius: "1rem", border: "1px solid #f1f5f9", transition: "transform 0.2s", cursor: "default" }} onMouseOver={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseOut={(e) => e.currentTarget.style.transform = "none"}>
-                    <div style={{ padding: "0.75rem", backgroundColor: "#e0f2fe", color: "#0284c7", borderRadius: "0.75rem" }}>
-                      <Briefcase size={20} />
+                    <div className="flex items-start gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
+                      <div className="p-2 rounded-md bg-amber-50 text-amber-700 shrink-0">
+                        <MapPin size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Stage
+                        </div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                          {selectedInquiry.Pipeline_Stage}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>Service Type</div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>{selectedInquiry.Service_Type}</div>
-                    </div>
-                  </div>
 
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem", backgroundColor: "#f8fafc", padding: "1.25rem", borderRadius: "1rem", border: "1px solid #f1f5f9", transition: "transform 0.2s", cursor: "default" }} onMouseOver={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseOut={(e) => e.currentTarget.style.transform = "none"}>
-                    <div style={{ padding: "0.75rem", backgroundColor: "#fef3c7", color: "#d97706", borderRadius: "0.75rem" }}>
-                      <MapPin size={20} />
+                    <div className="flex items-start gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
+                      <div className="p-2 rounded-md bg-emerald-50 text-emerald-700 shrink-0">
+                        <Calendar size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Event Date
+                        </div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
+                          {selectedInquiry.Event_Date
+                            ? formatDate(selectedInquiry.Event_Date)
+                            : "Not set"}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>Stage</div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>{selectedInquiry.Pipeline_Stage}</div>
-                    </div>
-                  </div>
 
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem", backgroundColor: "#f8fafc", padding: "1.25rem", borderRadius: "1rem", border: "1px solid #f1f5f9", transition: "transform 0.2s", cursor: "default", gridColumn: "1 / -1" }} onMouseOver={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseOut={(e) => e.currentTarget.style.transform = "none"}>
-                    <div style={{ padding: "0.75rem", backgroundColor: "#f3e8ff", color: "#9333ea", borderRadius: "0.75rem" }}>
-                      <Package size={20} />
+                    <div className="flex items-start gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
+                      <div className="p-2 rounded-md bg-teal-50 text-teal-700 shrink-0">
+                        <DollarSign size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Estimated Value
+                        </div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
+                          {formatCurrency(selectedInquiry.Estimated_Value)}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>Assigned Package</div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
-                        {packages.find(p => p.Package_ID === selectedInquiry.Package_ID)?.Name || "No Package Assigned"}
+
+                    <div className="sm:col-span-2 flex items-start gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
+                      <div className="p-2 rounded-md bg-purple-50 text-purple-700 shrink-0">
+                        <Package size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Assigned Package
+                        </div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                          {packages.find(
+                            (p) => p.Package_ID === selectedInquiry.Package_ID
+                          )?.Name || "No package assigned"}
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem", backgroundColor: "#f8fafc", padding: "1.25rem", borderRadius: "1rem", border: "1px solid #f1f5f9", transition: "transform 0.2s", cursor: "default" }} onMouseOver={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseOut={(e) => e.currentTarget.style.transform = "none"}>
-                    <div style={{ padding: "0.75rem", backgroundColor: "#ecfdf5", color: "#059669", borderRadius: "0.75rem" }}>
-                      <Calendar size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>Event Date</div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>{selectedInquiry.Event_Date ? formatDate(selectedInquiry.Event_Date) : "Not Set"}</div>
-                    </div>
+                  {/* Quick Contact & Portal Actions */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {selectedInquiry.Email && (
+                      <a
+                        href={`mailto:${selectedInquiry.Email}`}
+                        className="btn btn-outline"
+                      >
+                        <Mail size={15} /> Email
+                      </a>
+                    )}
+                    {selectedInquiry.Phone && (
+                      <a
+                        href={`tel:${selectedInquiry.Phone}`}
+                        className="btn btn-outline"
+                      >
+                        <Phone size={15} /> Call
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline text-teal-700 border-teal-200 hover:bg-teal-50"
+                      onClick={() => copyPortalUrl(selectedInquiry)}
+                    >
+                      {copiedId === selectedInquiry.Inquiry_ID ? (
+                        <>
+                          <Check size={15} /> Copied!
+                        </>
+                      ) : (
+                        <>
+                          <LinkIcon size={15} /> Portal Link
+                        </>
+                      )}
+                    </button>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem", backgroundColor: "#f8fafc", padding: "1.25rem", borderRadius: "1rem", border: "1px solid #f1f5f9", transition: "transform 0.2s", cursor: "default" }} onMouseOver={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseOut={(e) => e.currentTarget.style.transform = "none"}>
-                    <div style={{ padding: "0.75rem", backgroundColor: "#fce7f3", color: "#db2777", borderRadius: "0.75rem" }}>
-                      <DollarSign size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>Estimated Value</div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>{formatCurrency(selectedInquiry.Estimated_Value)}</div>
-                    </div>
-                  </div>
+                  {/* Questionnaire Answers */}
+                  {selectedInquiry.Questionnaire_Data &&
+                    Object.keys(selectedInquiry.Questionnaire_Data).length > 0 && (
+                      <div className="bg-slate-50 p-4 rounded-lg border border-slate-100 space-y-3">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 m-0">
+                          Questionnaire Answers
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {Object.entries(selectedInquiry.Questionnaire_Data).map(
+                            ([key, value]) => {
+                              if (key === "customAnswers" && value && typeof value === "object") {
+                                return Object.entries(value as object).map(([q, a]) => (
+                                  <div key={q}>
+                                    <div className="text-[11px] font-semibold text-slate-500">
+                                      {formatFieldKey(q)}
+                                    </div>
+                                    <div className="text-sm text-slate-900 mt-0.5">
+                                      {String(a) || "N/A"}
+                                    </div>
+                                  </div>
+                                ));
+                              }
+                              if (!value || value === false || key === "Deliverable_Milestones")
+                                return null;
+                              const displayValue = Array.isArray(value)
+                                ? (value as any[]).join(", ")
+                                : String(value);
+                              return (
+                                <div key={key}>
+                                  <div className="text-[11px] font-semibold text-slate-500">
+                                    {formatFieldKey(key)}
+                                  </div>
+                                  <div className="text-sm text-slate-900 mt-0.5">
+                                    {displayValue}
+                                  </div>
+                                </div>
+                              );
+                            }
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Deliverables */}
+                  <DeliverablesManager inquiryId={selectedInquiry.Inquiry_ID} />
                 </div>
+              )}
+            </div>
 
-                {selectedInquiry.Questionnaire_Data && Object.keys(selectedInquiry.Questionnaire_Data).length > 0 && (
-                  <div style={{ backgroundColor: "#f8fafc", padding: "1.5rem", borderRadius: "1rem", border: "1px solid #f1f5f9" }}>
-                    <h3 style={{ fontSize: "1rem", fontWeight: 800, color: "#0f172a", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <Briefcase size={18} color="var(--primary)" /> Questionnaire Answers
-                    </h3>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                      {Object.entries(selectedInquiry.Questionnaire_Data).map(([key, value]) => {
-                        if (key === 'customAnswers') {
-                          return Object.entries(value as object).map(([q, a]) => {
-                            const displayKey = formatFieldKey(q);
-                            return (
-                              <div key={q}>
-                                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>{displayKey}</div>
-                                <div style={{ fontWeight: 500, color: "#0f172a", fontSize: "0.875rem" }}>{String(a) || "N/A"}</div>
-                              </div>
-                            );
-                          });
-                        }
-                        
-                        // Skip empty values or boolean false
-                        if (!value || value === false) return null;
-                        
-                        const displayKey = formatFieldKey(key);
-                        const displayValue = Array.isArray(value) ? (value as any[]).join(', ') : String(value);
-                        return (
-                          <div key={key}>
-                            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>{displayKey}</div>
-                            <div style={{ fontWeight: 500, color: "#0f172a", fontSize: "0.875rem" }}>{displayValue}</div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: "flex", gap: "1rem" }}>
-                  <a href={`mailto:${selectedInquiry.Email}`} className="btn btn-outline" style={{ flex: 1, padding: "0.75rem", borderRadius: "0.75rem", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}><Mail size={16} /> Email</a>
-                  <a href={`tel:${selectedInquiry.Phone}`} className="btn btn-outline" style={{ flex: 1, padding: "0.75rem", borderRadius: "0.75rem", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}><Phone size={16} /> Call</a>
-                  <button 
-                    className="btn btn-outline" 
-                    style={{ flex: 1, padding: "0.75rem", borderRadius: "0.75rem", fontWeight: 600, color: "var(--primary)", borderColor: "var(--primary)", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}
-                    onClick={() => {
-                      const baseUrl = customDomain ? `https://${customDomain}` : window.location.origin;
-                      const slug = slugifyName(selectedInquiry.Contact_Name);
-                      const portalUrl = `${baseUrl}/portal/${slug}-${selectedInquiry.Inquiry_ID}`;
-                      navigator.clipboard.writeText(portalUrl);
-                      alert('Portal link copied to clipboard!');
-                    }}
+            <div className="modal-footer justify-between flex-wrap">
+              {isEditing ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-cancel"
+                    onClick={() => setIsEditing(false)}
                   >
-                    <LinkIcon size={16} /> Portal Link
+                    Cancel
                   </button>
-                </div>
-
-                <div style={{ display: "flex", gap: "1rem", marginTop: "1rem", borderTop: "1px solid var(--border)", paddingTop: "1.5rem" }}>
-                  <button className="btn btn-primary" style={{ flex: 1, padding: "0.875rem", borderRadius: "0.75rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", boxShadow: "0 4px 6px -1px rgba(15, 118, 110, 0.2)" }} onClick={() => setIsEditing(true)}><Edit size={18} /> Edit Details</button>
-                  <button 
-                    className="btn btn-outline" 
-                    style={{ 
-                      flex: 1, 
-                      padding: "0.875rem", borderRadius: "0.75rem", fontWeight: 700,
-                      color: confirmDeleteId === selectedInquiry.Inquiry_ID ? "#fff" : "#ef4444", 
-                      borderColor: "#ef4444",
-                      background: confirmDeleteId === selectedInquiry.Inquiry_ID ? "#dc2626" : "transparent",
-                      display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem"
-                    }} 
-                    onClick={handleDelete} 
+                  <button
+                    type="button"
+                    className="btn-save"
+                    onClick={handleUpdate}
+                  >
+                    <Save size={15} /> Save Changes
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={
+                      confirmDeleteId === selectedInquiry.Inquiry_ID
+                        ? "btn-danger-solid"
+                        : "btn btn-danger"
+                    }
+                    onClick={handleDelete}
                     disabled={isDeleting}
                   >
-                    {isDeleting ? "Deleting..." : confirmDeleteId === selectedInquiry.Inquiry_ID ? "Confirm Delete?" : <><Trash2 size={18} /> Delete Project</>}
+                    <Trash2 size={15} />
+                    {isDeleting
+                      ? "Deleting..."
+                      : confirmDeleteId === selectedInquiry.Inquiry_ID
+                        ? "Confirm Delete?"
+                        : "Delete"}
                   </button>
-                </div>
-
-                {/* Deliverables Manager */}
-                <DeliverablesManager inquiryId={selectedInquiry.Inquiry_ID} />
-
-              </div>
-            )}
+                  <button
+                    type="button"
+                    className="btn-save"
+                    onClick={() => setIsEditing(true)}
+                  >
+                    <Edit size={15} /> Edit Details
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
