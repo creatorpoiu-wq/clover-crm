@@ -5,7 +5,7 @@ import ClientInfo from './ClientInfo';
 import EventQuestionnaire from './EventQuestionnaire';
 import DigitalContract from './DigitalContract';
 import PaymentCheckout from './PaymentCheckout';
-import { Check, ArrowLeft, ArrowRight, Star, CheckCircle2, Calendar, FileSignature, CreditCard } from 'lucide-react';
+import { Check, ArrowLeft, ArrowRight, Star, CheckCircle2, Calendar, FileSignature, CreditCard, User, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
 import { getEmbedUrl } from '@/utils/embed';
 
@@ -460,21 +460,22 @@ export default function BookingFunnel() {
                   {funnelSettings?.whatsNextHeading || "What happens next?"}
                 </h2>
                 <p style={{ color: '#94a3b8', fontSize: '1.125rem' }}>
-                  {funnelSettings?.whatsNextSub || 'Booking your session is a seamless, 3-step process.'}
+                  {funnelSettings?.whatsNextSub || 'Booking your wedding is a seamless, 4-step process.'}
                 </p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '2rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem' }}>
                 {(funnelSettings?.whatsNextSteps || [
-                  { title: 'Tell Us About Your Day', description: 'Fill out your contact and event details to start the process.' },
-                  { title: 'Sign Digitally', description: 'Review and sign your digital contract instantly to secure the legalities.' },
-                  { title: 'Pay Retainer', description: 'Submit your non-refundable retainer securely. Your date is officially locked in!' },
+                  { title: 'Share Your Details', description: 'Enter your contact information so we can personalize your booking and client portal.' },
+                  { title: 'Event Questionnaire', description: 'Tell us about your wedding timeline, venue, and key moments so we can prepare your agreement.' },
+                  { title: 'Sign Digitally', description: 'Review and sign your digital contract online in seconds to lock in your coverage terms.' },
+                  { title: 'Pay Retainer', description: 'Submit your retainer securely online. Your wedding date is officially reserved!' },
                 ]).map((stepItem: any, idx: number) => {
-                  const icons = [<Calendar key={0} size={100} />, <FileSignature key={1} size={100} />, <CreditCard key={2} size={100} />];
+                  const icons = [<User key={0} size={96} />, <ClipboardList key={1} size={96} />, <FileSignature key={2} size={96} />, <CreditCard key={3} size={96} />];
                   return (
                     <div key={idx} style={{ backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', padding: '2rem', borderRadius: '1.5rem', position: 'relative', overflow: 'hidden' }}>
                       <div style={{ position: 'absolute', top: 0, right: 0, padding: '2rem', opacity: 0.1 }}>
-                        {icons[idx % 3]}
+                        {icons[idx % icons.length]}
                       </div>
                       <div style={{ width: '3rem', height: '3rem', borderRadius: '1rem', backgroundColor: 'rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', marginBottom: '1.5rem', fontWeight: 900, fontSize: '1.25rem', position: 'relative', zIndex: 10 }}>{idx + 1}</div>
                       <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '0.75rem', position: 'relative', zIndex: 10 }}>{stepItem.title}</h3>

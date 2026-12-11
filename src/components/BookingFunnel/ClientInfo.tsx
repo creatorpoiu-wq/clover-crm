@@ -16,14 +16,20 @@ export default function ClientInfo({ data, setData, onNext, onBack, funnelSettin
 
   const isValid = data['Full Name']?.trim() && data['Email']?.trim() && data['Phone']?.trim();
 
+  const step = funnelSettings?.steps?.[0];
+  const stepTitle = step?.title || "Let's Get Started";
+  const stepSubtitle =
+    step?.subtitle ||
+    "Please provide your contact details before we begin the booking process.";
+
   const inputStyle = { width: '100%', padding: '14px 16px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 15, outline: 'none', boxSizing: 'border-box' as const, background: '#f9fafb', transition: 'border 0.2s', marginBottom: 20 };
   const labelStyle = { display: 'block', fontSize: 12, fontWeight: 800 as const, color: '#374151', textTransform: 'uppercase' as const, letterSpacing: '0.05em', marginBottom: 8 };
 
   return (
     <div className="animate-fade-in" style={{ background: '#fff', borderRadius: 16, padding: '40px 32px', border: '1px solid #e5e7eb', boxShadow: '0 4px 6px rgba(0,0,0,0.02)' }}>
       <div style={{ marginBottom: 40, textAlign: 'center' }}>
-        <h2 style={{ fontSize: 28, fontWeight: 900, color: '#111827', margin: '0 0 8px' }}>Let's Get Started</h2>
-        <p style={{ fontSize: 16, color: '#6b7280', margin: 0 }}>Please provide your details before we begin the booking process.</p>
+        <h2 style={{ fontSize: 28, fontWeight: 900, color: '#111827', margin: '0 0 8px' }}>{stepTitle}</h2>
+        <p style={{ fontSize: 16, color: '#6b7280', margin: 0 }}>{stepSubtitle}</p>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column' }}>

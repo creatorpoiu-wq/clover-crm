@@ -99,8 +99,8 @@ export async function GET(req: NextRequest) {
       ]);
 
       const DEFAULTS = {
-        Step1_Title: 'Choose Your Experience',
-        Step1_Subtitle: 'Select the collection that perfectly fits your day.',
+        Step1_Title: "Let's Get Started",
+        Step1_Subtitle: 'Please provide your contact details before we begin the booking process.',
         Step2_Title: 'Tell Us About Your Day',
         Step2_Subtitle: 'Help us prepare the perfect agreement for your event.',
         Step3_Title: 'Review & Sign Your Contract',
@@ -122,8 +122,8 @@ export async function GET(req: NextRequest) {
         Style_Video1_Url: '',
         Style_Video2_Url: '',
         Whats_Next_Heading: 'What happens next?',
-        Whats_Next_Sub: 'Booking your session is a seamless, 3-step process.',
-        Whats_Next_Steps: '[{"title":"Tell Us About Your Day","description":"Fill out your contact and event details to start the process."},{"title":"Sign Digitally","description":"Review and sign your digital contract instantly to secure the legalities."},{"title":"Pay Retainer","description":"Submit your non-refundable retainer securely. Your date is officially locked in!"}]',
+        Whats_Next_Sub: 'Booking your wedding is a seamless, 4-step process.',
+        Whats_Next_Steps: '[{"title":"Share Your Details","description":"Enter your contact information so we can personalize your booking and client portal."},{"title":"Event Questionnaire","description":"Tell us about your wedding timeline, venue, and key moments so we can prepare your agreement."},{"title":"Sign Digitally","description":"Review and sign your digital contract online in seconds to lock in your coverage terms."},{"title":"Pay Retainer","description":"Submit your retainer securely online. Your wedding date is officially reserved!"}]',
       };
 
       return NextResponse.json({
