@@ -104,13 +104,17 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       contractTemplateId, status, declineReason,
     } = body;
 
-    const isPublicUpdate = !user && status && Object.keys(body).every(k => ['status', 'declineReason'].includes(k));
-    if (!user && !isPublicUpdate) {
+    const isOwner = Boolean(user && user.id === ownerId);
+    const isPublicUpdate =
+      !isOwner &&
+      status &&
+      Object.keys(body).every((k) => ['status', 'declineReason'].includes(k));
+    if (!isOwner && !isPublicUpdate) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
     const updatePayload: any = {};
-    if (user) {
+    if (isOwner) {
       // Owner-only fields
       if (title !== undefined) updatePayload.Title = title;
       if (contactId !== undefined) updatePayload.Contact_ID = contactId || null;
