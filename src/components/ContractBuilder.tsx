@@ -5,8 +5,9 @@ import {
   ArrowLeft, Edit3, MoreHorizontal, ChevronDown, Plus, Save, FolderOpen,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough as StrikeIcon,
   AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, Minus, RemoveFormatting,
-  Send, RotateCcw, PenLine
+  Send, RotateCcw, PenLine, Printer
 } from 'lucide-react';
+import { printContractPdf } from '@/lib/pdf-document';
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -384,14 +385,20 @@ export default function ContractBuilder({ onClose, onSave, onDraftSaved, initial
   const [editingTitle, setEditingTitle] = useState(false);
   const [statusBadge, setStatusBadge] = useState<'Draft' | 'Sent'>('Draft');
   const [companyName, setCompanyName] = useState('');
+  const [businessLogo, setBusinessLogo] = useState<string | null>(null);
+  const [businessAddress, setBusinessAddress] = useState('');
   const [sendMethod, setSendMethod] = useState<'Standalone' | 'PortraitFunnel' | 'WeddingFunnel'>('Standalone');
 
-  // Fetch company name from settings
+  // Fetch company name & branding from settings
   useEffect(() => {
     fetch('/api/settings')
       .then(r => r.json())
       .then(d => {
         const name = d.config?.companyName || d.config?.Company_Name || d.companyName || d.Company_Name || '';
+        const logo = d.config?.businessLogo || d.config?.Business_Logo || d.businessLogo || d.Business_Logo || null;
+        const addr = d.config?.businessAddress || d.config?.Business_Address || d.businessAddress || d.Business_Address || '';
+        if (logo) setBusinessLogo(logo);
+        if (addr) setBusinessAddress(addr);
         if (name) {
           setCompanyName(name);
           setVariables(prev => ({ ...prev, 'Photographer Name': name }));
@@ -707,6 +714,44 @@ export default function ContractBuilder({ onClose, onSave, onDraftSaved, initial
             </button>
           ) : (
             <>
+            {/* Print / Download PDF */}
+            <button
+              type="button"
+              onClick={() => {
+                let rawHtml = editor?.getHTML() || '';
+                Object.entries(variables).forEach(([label, val]) => {
+                  if (!val) return;
+                  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                  rawHtml = rawHtml.replace(
+                    new RegExp(`<span[^>]*data-variable[^>]*>\\s*${escaped}\\s*</span>`, 'gi'),
+                    val
+                  );
+                });
+                const firstClient = signers[0];
+                printContractPdf({
+                  title: contractTitle,
+                  companyName: companyName || 'Your Studio',
+                  businessLogo,
+                  businessAddress,
+                  clientName: firstClient?.name || variables['Client Name'] || '',
+                  clientEmail: firstClient?.email || variables['Client Email'] || '',
+                  status: statusBadge,
+                  contractHtml: rawHtml,
+                  providerSignature: providerSigDataUrl,
+                  documentType,
+                });
+              }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6,
+                padding: '7px 14px', border: '1px solid #e5e7eb', borderRadius: 6,
+                background: 'transparent', cursor: 'pointer',
+                fontSize: 13, fontWeight: 600, color: '#374151',
+              }}
+              onMouseEnter={e => (e.currentTarget.style.background = '#f3f4f6')}
+              onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+            >
+              <Printer size={14} /> Print / PDF
+            </button>
             {/* Load Template */}
           <button onClick={() => setShowLoadTemplate(true)} style={{
             display: 'flex', alignItems: 'center', gap: 6,

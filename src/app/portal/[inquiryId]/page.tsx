@@ -18,12 +18,14 @@ import {
   Lock,
   ShieldCheck,
   LogOut,
+  Printer,
 } from "lucide-react";
 import PayPalCheckoutButton from "@/components/PayPalCheckoutButton";
 import SquareCheckoutButton from "@/components/SquareCheckoutButton";
 import MessagesView from "@/components/portal/MessagesView";
 import TimelineShotListView from "@/components/portal/TimelineShotListView";
 import type { ShotListItem, TimelineBlock } from "@/lib/portal-planning-utils";
+import { printContractPdf, printInvoicePdf } from "@/lib/pdf-document";
 
 function parseLocalDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -922,17 +924,29 @@ export default function ClientPortal() {
                                 type="button"
                                 onClick={() => {
                                   if (c.Contract_Text) {
-                                    openDocumentWindow(
-                                      c.Contract_Title || "Proposal",
-                                      c.Contract_Text
-                                    );
+                                    printContractPdf({
+                                      title: c.Contract_Title || "Proposal",
+                                      companyName: vendor.companyName,
+                                      businessLogo: vendor.businessLogo,
+                                      clientName: client.name,
+                                      clientEmail: client.email,
+                                      serviceType: event.serviceType,
+                                      status: c.Status,
+                                      sentDate: c.Sent_Date,
+                                      signedDate: c.Signed_Date,
+                                      contractHtml: c.Contract_Text,
+                                      providerSignature: c.Provider_Signature,
+                                      clientSignature: c.Client_Signature,
+                                      accentColor: brandColor,
+                                      documentType: "Proposal",
+                                    });
                                   } else if (c.Sign_Token) {
                                     window.open(`/sign/${c.Sign_Token}`, "_blank");
                                   }
                                 }}
-                                className="btn btn-outline min-h-[34px] text-xs"
+                                className="btn btn-outline min-h-[34px] text-xs inline-flex items-center gap-1"
                               >
-                                View
+                                <Printer size={13} /> PDF
                               </button>
                             </div>
                           )}
@@ -1001,17 +1015,29 @@ export default function ClientPortal() {
                                 type="button"
                                 onClick={() => {
                                   if (c.Contract_Text) {
-                                    openDocumentWindow(
-                                      c.Contract_Title || "Contract",
-                                      c.Contract_Text
-                                    );
+                                    printContractPdf({
+                                      title: c.Contract_Title || "Contract",
+                                      companyName: vendor.companyName,
+                                      businessLogo: vendor.businessLogo,
+                                      clientName: client.name,
+                                      clientEmail: client.email,
+                                      serviceType: event.serviceType,
+                                      status: c.Status,
+                                      sentDate: c.Sent_Date,
+                                      signedDate: c.Signed_Date,
+                                      contractHtml: c.Contract_Text,
+                                      providerSignature: c.Provider_Signature,
+                                      clientSignature: c.Client_Signature,
+                                      accentColor: brandColor,
+                                      documentType: c.Type || "Contract",
+                                    });
                                   } else if (c.Sign_Token) {
                                     window.open(`/sign/${c.Sign_Token}`, "_blank");
                                   }
                                 }}
-                                className="btn btn-outline min-h-[34px] text-xs"
+                                className="btn btn-outline min-h-[34px] text-xs inline-flex items-center gap-1"
                               >
-                                View
+                                <Printer size={13} /> PDF
                               </button>
                             </div>
                           )}
@@ -1356,7 +1382,7 @@ export default function ClientPortal() {
 
       {/* Mobile Bottom Tab Bar */}
       <nav
-        className="lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 bg-white/95 backdrop-blur border-t border-slate-200"
+        className="lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 bg-white/95 backdrop-blur border-t border-slate-200"
         style={{
           paddingTop: "0.375rem",
           paddingBottom: "max(0.375rem, env(safe-area-inset-bottom, 0px))",
@@ -1429,14 +1455,42 @@ export default function ClientPortal() {
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setPayingInvoice(null)}
-                aria-label="Close invoice"
-                className="modal-close"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printInvoicePdf({
+                      invoiceNumber: payingInvoice.Invoice_ID,
+                      companyName: vendor.companyName,
+                      businessLogo: vendor.businessLogo,
+                      clientName: client.name,
+                      clientEmail: client.email,
+                      serviceType: event.serviceType,
+                      issueDate: payingInvoice.Issue_Date,
+                      dueDate: payingInvoice.Due_Date,
+                      status: payingInvoice.Status,
+                      lineItems: (payingInvoice.Invoice_Items || []).map((it: any) => ({
+                        description: it.Description,
+                        quantity: Number(it.Quantity || 1),
+                        price: Number(it.Price || 0),
+                      })),
+                      totalAmount: Number(payingInvoice.Total_Amount || 0),
+                      accentColor: brandColor,
+                    })
+                  }
+                  className="btn btn-outline !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Printer size={14} /> {payingInvoice.Status === "Paid" ? "Receipt PDF" : "Download PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPayingInvoice(null)}
+                  aria-label="Close invoice"
+                  className="modal-close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <div className="modal-body space-y-5">

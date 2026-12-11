@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import SignaturePad from "signature_pad";
-import { CheckCircle2, AlertTriangle, PenTool } from "lucide-react";
+import { CheckCircle2, AlertTriangle, PenTool, Printer } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
+import { printContractPdf } from "@/lib/pdf-document";
 import {
   syncContractFormDOM,
   validateRequiredInputs,
@@ -170,9 +171,26 @@ export default function SignPage() {
             Signed on {signedDate}
           </p>
           <div className="mt-6 p-4 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-800 leading-relaxed">
-            A copy of this signed agreement has been saved. You may close this
-            window.
+            A copy of this signed agreement has been saved. You can download a PDF copy below or close this window.
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              printContractPdf({
+                title: contract?.Contract_Title || "Signed Agreement",
+                companyName,
+                status: "Signed",
+                signedDate: signedDate || new Date().toISOString(),
+                contractHtml: contract?.Contract_Text || "",
+                providerSignature: contract?.Provider_Signature || null,
+                clientSignature: signature || contract?.Client_Signature || null,
+                documentType: contract?.Type || "Contract",
+              })
+            }
+            className="mt-4 w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 border-0 cursor-pointer"
+          >
+            <Printer size={15} /> Download / Print Signed PDF
+          </button>
         </div>
       </div>
     );
@@ -199,13 +217,33 @@ export default function SignPage() {
           </div>
         </div>
 
-        <span
-          className={`badge shrink-0 ${
-            alreadySigned ? "badge-green" : "badge-orange"
-          }`}
-        >
-          {alreadySigned ? "Completed" : "Action Required"}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              printContractPdf({
+                title: contract?.Contract_Title || "Contract",
+                companyName,
+                status: alreadySigned ? "Signed" : contract?.Status || "Pending Signature",
+                signedDate: contract?.Signed_Date || null,
+                contractHtml: contractContainerRef.current?.innerHTML || contract?.Contract_Text || "",
+                providerSignature: contract?.Provider_Signature || null,
+                clientSignature: contract?.Client_Signature || signature || null,
+                documentType: contract?.Type || "Contract",
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <Printer size={14} /> PDF
+          </button>
+          <span
+            className={`badge shrink-0 ${
+              alreadySigned ? "badge-green" : "badge-orange"
+            }`}
+          >
+            {alreadySigned ? "Completed" : "Action Required"}
+          </span>
+        </div>
       </header>
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">

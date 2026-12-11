@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
     // 2. Fetch Contracts linked to Inquiry
     const { data: contracts } = await supabase
       .from('Contracts')
-      .select('Contract_ID, Contract_Title, Status, Sign_Token, Sent_Date, Signed_Date, Type, Contract_Text')
+      .select('Contract_ID, Contract_Title, Status, Sign_Token, Sent_Date, Signed_Date, Type, Contract_Text, Provider_Signature, Client_Signature')
       .eq('Inquiry_ID', parsedInquiryId)
       .order('Contract_ID', { ascending: false });
 

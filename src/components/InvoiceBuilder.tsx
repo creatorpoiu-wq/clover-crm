@@ -8,6 +8,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import { SaveTemplateModal, LoadTemplateModal } from './InvoiceBuilderModals';
 import { DatePicker } from '@/components/ui/DatePicker';
 import ImageDropzone from '@/components/ui/ImageDropzone';
+import { printInvoicePdf } from '@/lib/pdf-document';
 
 interface LineItem { id: string; description: string; quantity: number; price: number; }
 interface Contact { Contact_ID: number; Name: string; Email: string; }
@@ -230,7 +231,45 @@ export default function InvoiceBuilder({ onClose, onDraftSaved, initialClient }:
           </div>
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-          <button onClick={() => window.print()} style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 14px', border:'1px solid #e5e7eb', borderRadius:6, background:'transparent', cursor:'pointer', fontSize:13, fontWeight:600, color:'#374151' }}>
+          <button
+            type="button"
+            onClick={() =>
+              printInvoicePdf({
+                invoiceNumber: draftId ? String(draftId).padStart(4, '0') : '0001',
+                title,
+                companyName,
+                businessLogo: showLogo ? businessLogo : null,
+                businessAddress,
+                clientName,
+                clientEmail,
+                issueDate: new Date().toISOString().split('T')[0],
+                dueDate,
+                status: statusBadge,
+                bodyHtml: editor?.getHTML() || '',
+                lineItems: lineItems.map((i) => ({
+                  description: i.description,
+                  quantity: Number(i.quantity || 0),
+                  price: Number(i.price || 0),
+                })),
+                totalAmount: subtotal,
+                depositEnabled,
+                depositType,
+                depositValue,
+                depositAmount,
+                balanceDue,
+                paymentMethods: paymentMethods
+                  .filter((m) => m.enabled)
+                  .map((m) => ({
+                    name: m.name,
+                    details: m.details,
+                    qrCode: m.qrCode,
+                    paymentLink: m.paymentLink,
+                  })),
+                accentColor: themeColor,
+              })
+            }
+            style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 14px', border:'1px solid #e5e7eb', borderRadius:6, background:'transparent', cursor:'pointer', fontSize:13, fontWeight:600, color:'#374151' }}
+          >
             <Printer size={14}/> Print / PDF
           </button>
           <button onClick={()=>setShowLoadTemplate(true)} style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 14px', border:'1px solid #e5e7eb', borderRadius:6, background:'transparent', cursor:'pointer', fontSize:13, fontWeight:600, color:'#374151' }}>

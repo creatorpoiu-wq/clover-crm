@@ -28,7 +28,8 @@ export async function GET(req: NextRequest) {
       .from('Invoices')
       .select(`
         *,
-        Inquiries!inner ( Service_Type, Contacts!inner ( Name ) )
+        Invoice_Items ( Item_ID, Description, Quantity, Price ),
+        Inquiries!inner ( Service_Type, Contacts!inner ( Name, Email ) )
       `)
       .eq('user_id', user.id)
       .order('Issue_Date', { ascending: false });
@@ -38,7 +39,9 @@ export async function GET(req: NextRequest) {
     const invoices = (invoicesRaw || []).map((inv: any) => ({
       ...inv,
       Contact_Name: inv.Inquiries?.Contacts?.Name,
-      Service_Type: inv.Inquiries?.Service_Type
+      Contact_Email: inv.Inquiries?.Contacts?.Email,
+      Service_Type: inv.Inquiries?.Service_Type,
+      Invoice_Items: inv.Invoice_Items || [],
     }));
 
     return NextResponse.json({ success: true, invoices });

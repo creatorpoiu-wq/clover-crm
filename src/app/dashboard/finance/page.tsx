@@ -33,6 +33,7 @@ import {
 } from "@/lib/finance-utils";
 import FinanceKpiStrip from "@/components/finance/FinanceKpiStrip";
 import ExpensesSection from "@/components/finance/ExpensesSection";
+import { printContractPdf, printInvoicePdf } from "@/lib/pdf-document";
 
 interface InquiryOption {
   Inquiry_ID: number;
@@ -46,11 +47,13 @@ interface Invoice {
   Invoice_ID: number;
   Inquiry_ID: number;
   Contact_Name: string;
+  Contact_Email?: string;
   Service_Type: string;
   Issue_Date: string;
   Due_Date: string;
   Status: string;
   Total_Amount: number;
+  Invoice_Items?: { Item_ID: number; Description: string; Quantity: number; Price: number }[];
 }
 
 interface Expense {
@@ -112,6 +115,12 @@ export default function FinancePage() {
   const [runningReminders, setRunningReminders] = useState(false);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const [invoiceBuilderDrafts, setInvoiceBuilderDrafts] = useState<{Draft_ID:number;Title:string;Status:string;Updated_At:string;Client_Name:string;Client_Email:string;Due_Date:string}[]>([]);
+  const [studioBranding, setStudioBranding] = useState<{
+    companyName: string;
+    businessLogo: string | null;
+    businessAddress: string;
+    brandColor: string;
+  }>({ companyName: "", businessLogo: null, businessAddress: "", brandColor: "#0f766e" });
 
   useEffect(() => {
     fetchInquiries();
@@ -120,6 +129,18 @@ export default function FinancePage() {
     fetchExpenses();
     fetchBuilderDrafts();
     fetchInvoiceBuilderDrafts();
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => {
+        const cfg = d.config || d;
+        setStudioBranding({
+          companyName: cfg.companyName || cfg.Company_Name || "",
+          businessLogo: cfg.businessLogo || cfg.Business_Logo || null,
+          businessAddress: cfg.businessAddress || cfg.Business_Address || "",
+          brandColor: cfg.brandColor || cfg.Brand_Color || "#0f766e",
+        });
+      })
+      .catch(() => {});
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     const create = params.get("create");
@@ -511,7 +532,31 @@ export default function FinancePage() {
                 )}
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
-                <button onClick={() => window.print()} className="btn btn-outline" style={{ width: 'auto', padding: '0.5rem 1rem' }}><Printer size={18} /> Print PDF</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printContractPdf({
+                      title: viewContract.Contract_Title || "Contract Document",
+                      companyName: studioBranding.companyName || "Your Studio",
+                      businessLogo: studioBranding.businessLogo,
+                      businessAddress: studioBranding.businessAddress,
+                      clientName: viewContract.Contact_Name,
+                      serviceType: viewContract.Service_Type,
+                      status: viewContract.Status,
+                      sentDate: viewContract.Sent_Date,
+                      signedDate: viewContract.Signed_Date,
+                      contractHtml: viewContract.Contract_Text,
+                      providerSignature: viewContract.Provider_Signature,
+                      clientSignature: viewContract.Client_Signature,
+                      accentColor: studioBranding.brandColor,
+                      documentType: viewContract.Type || "Contract",
+                    })
+                  }
+                  className="btn btn-outline"
+                  style={{ width: 'auto', padding: '0.5rem 1rem' }}
+                >
+                  <Printer size={18} /> Print / PDF
+                </button>
                 <button onClick={() => setViewContract(null)} className="btn btn-outline" style={{ width: 'auto', padding: '0.5rem 1rem' }}><X size={18} /> Close</button>
               </div>
             </div>
@@ -754,14 +799,44 @@ export default function FinancePage() {
                             </select>
                           </td>
                           <td style={{ padding: "1rem 0.5rem", textAlign: "right" }}>
-                            <button
-                              type="button"
-                              onClick={() => deleteInvoice(inv.Invoice_ID)}
-                              className={confirmDeleteId === `inv-${inv.Invoice_ID}` ? "btn-danger-solid px-2.5 min-h-[32px] text-xs" : "btn btn-outline px-2.5 min-h-[32px] text-red-600 border-red-200 hover:bg-red-50"}
-                              aria-label="Delete invoice"
-                            >
-                              {confirmDeleteId === `inv-${inv.Invoice_ID}` ? "Confirm?" : <Trash2 size={15} />}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  printInvoicePdf({
+                                    invoiceNumber: inv.Invoice_ID,
+                                    companyName: studioBranding.companyName || "Your Studio",
+                                    businessLogo: studioBranding.businessLogo,
+                                    businessAddress: studioBranding.businessAddress,
+                                    clientName: inv.Contact_Name,
+                                    clientEmail: inv.Contact_Email,
+                                    serviceType: inv.Service_Type,
+                                    issueDate: inv.Issue_Date,
+                                    dueDate: inv.Due_Date,
+                                    status: inv.Status,
+                                    lineItems: (inv.Invoice_Items || []).map((it) => ({
+                                      description: it.Description,
+                                      quantity: Number(it.Quantity || 1),
+                                      price: Number(it.Price || 0),
+                                    })),
+                                    totalAmount: Number(inv.Total_Amount || 0),
+                                    accentColor: studioBranding.brandColor,
+                                  })
+                                }
+                                className="btn btn-outline px-2.5 min-h-[32px] text-xs inline-flex items-center gap-1"
+                                title="Download / Print Invoice PDF"
+                              >
+                                <Printer size={14} /> PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteInvoice(inv.Invoice_ID)}
+                                className={confirmDeleteId === `inv-${inv.Invoice_ID}` ? "btn-danger-solid px-2.5 min-h-[32px] text-xs" : "btn btn-outline px-2.5 min-h-[32px] text-red-600 border-red-200 hover:bg-red-50"}
+                                aria-label="Delete invoice"
+                              >
+                                {confirmDeleteId === `inv-${inv.Invoice_ID}` ? "Confirm?" : <Trash2 size={15} />}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -944,6 +1019,32 @@ export default function FinancePage() {
                           <td style={{ padding: "1rem 0.5rem", textAlign: "right" }}>
                             <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
                               <button onClick={() => setViewContract(cnt)} className="btn btn-outline" style={{ padding: "0.5rem", width: "auto" }} title="View Document"><FileText size={16} /></button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  printContractPdf({
+                                    title: cnt.Contract_Title || `${cnt.Type || "Contract"} #${cnt.Contract_ID}`,
+                                    companyName: studioBranding.companyName || "Your Studio",
+                                    businessLogo: studioBranding.businessLogo,
+                                    businessAddress: studioBranding.businessAddress,
+                                    clientName: cnt.Contact_Name,
+                                    serviceType: cnt.Service_Type,
+                                    status: cnt.Status,
+                                    sentDate: cnt.Sent_Date,
+                                    signedDate: cnt.Signed_Date,
+                                    contractHtml: cnt.Contract_Text,
+                                    providerSignature: cnt.Provider_Signature,
+                                    clientSignature: cnt.Client_Signature,
+                                    accentColor: studioBranding.brandColor,
+                                    documentType: cnt.Type || "Contract",
+                                  })
+                                }
+                                className="btn btn-outline"
+                                style={{ padding: "0.5rem", width: "auto" }}
+                                title="Download / Print PDF"
+                              >
+                                <Printer size={16} />
+                              </button>
                               <button onClick={() => resendContract(cnt.Contract_ID)} disabled={resendingId === cnt.Contract_ID} className="btn btn-outline" style={{ padding: "0.5rem", width: "auto", opacity: resendingId === cnt.Contract_ID ? 0.5 : 1 }} title="Resend Email"><Send size={16} /></button>
                               <button
                                 onClick={() => deleteContract(cnt.Contract_ID)}
