@@ -23,6 +23,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import {
+  coverFocusToObjectPosition,
   formatGalleryAlbumName,
   formatMediaCount,
   type GalleryLayoutMode,
@@ -634,6 +635,7 @@ export default function PublicGallery() {
             src={gallery.Cover_Image}
             alt=""
             className="absolute inset-0 w-full h-full object-cover opacity-35 blur-md scale-105"
+            style={{ objectPosition: coverFocusToObjectPosition(gallery.coverFocus) }}
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/60 to-black/80" />
@@ -698,6 +700,7 @@ export default function PublicGallery() {
             src={gallery.Cover_Image}
             alt={gallery.Title}
             className="absolute inset-0 w-full h-full object-cover opacity-80"
+            style={{ objectPosition: coverFocusToObjectPosition(gallery.coverFocus) }}
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/30" />

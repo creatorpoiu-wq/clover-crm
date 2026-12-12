@@ -15,6 +15,11 @@ export interface PublicGalleryAlbum {
   Sort_Order?: number | null;
 }
 
+export interface GalleryCoverFocus {
+  x: number;
+  y: number;
+}
+
 export interface GalleryProtectionSettings {
   watermarkEnabled?: boolean;
   watermarkText?: string;
@@ -31,12 +36,26 @@ export interface PublicGalleryData {
   Client_Name?: string | null;
   Event_Date?: string | null;
   Cover_Image?: string | null;
+  coverFocus?: GalleryCoverFocus | null;
   Gallery_Type?: string | null;
   Is_Published?: boolean;
   Enable_Proofing?: boolean;
   Allow_Download?: boolean;
   Download_Url?: string | null;
   protection?: GalleryProtectionSettings;
+}
+
+export function normalizeCoverFocus(raw?: Partial<GalleryCoverFocus> | null): GalleryCoverFocus {
+  const rawX = Number(raw?.x);
+  const rawY = Number(raw?.y);
+  const x = Number.isFinite(rawX) ? Math.min(100, Math.max(0, Math.round(rawX))) : 50;
+  const y = Number.isFinite(rawY) ? Math.min(100, Math.max(0, Math.round(rawY))) : 50;
+  return { x, y };
+}
+
+export function coverFocusToObjectPosition(raw?: Partial<GalleryCoverFocus> | null): string {
+  const { x, y } = normalizeCoverFocus(raw);
+  return `${x}% ${y}%`;
 }
 
 export type GalleryLayoutMode = "masonry" | "grid" | "editorial";
@@ -113,9 +132,12 @@ export function formatMediaCount(count: number, singular: string, plural: string
 
 /**
  * Cleans up a film display title when Caption is absent and only a raw filename exists.
+ * Ignores generic placeholder filenames such as "media", "video", or "file".
  */
+const GENERIC_MEDIA_NAMES = new Set(["media", "video", "file", "untitled", "download", "clip"]);
+
 export function formatFilmTitle(video: PublicGalleryMedia, fallbackAlbumName?: string | null): string {
-  if (video.Caption && video.Caption.trim()) {
+  if (video.Caption && video.Caption.trim() && !GENERIC_MEDIA_NAMES.has(video.Caption.trim().toLowerCase())) {
     return formatGalleryAlbumName(video.Caption.trim());
   }
   if (video.File_Name && video.File_Name.trim()) {
@@ -125,12 +147,14 @@ export function formatFilmTitle(video: PublicGalleryMedia, fallbackAlbumName?: s
       .replace(/[_-]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    if (cleaned) return formatGalleryAlbumName(cleaned);
+    if (cleaned && !GENERIC_MEDIA_NAMES.has(cleaned.toLowerCase())) {
+      return formatGalleryAlbumName(cleaned);
+    }
   }
   if (fallbackAlbumName) {
-    return `${formatGalleryAlbumName(fallbackAlbumName)} Film`;
+    return formatGalleryAlbumName(fallbackAlbumName);
   }
-  return "Wedding Film";
+  return "Film";
 }
 
 /**

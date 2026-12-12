@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
+import { normalizeCoverFocus } from '@/lib/gallery-display-utils';
 
 export async function GET(request: Request) {
   try {
@@ -18,9 +19,28 @@ export async function GET(request: Request) {
 
     if (error) throw error;
 
-    const { data: config } = await supabase.from('AppConfig').select('Custom_Domain').eq('user_id', user.id).single();
+    const { data: config } = await supabase
+      .from('AppConfig')
+      .select('Custom_Domain, Email_Settings')
+      .eq('user_id', user.id)
+      .single();
 
-    return NextResponse.json({ success: true, data, customDomain: config?.Custom_Domain });
+    let protectionMap: Record<string, any> = {};
+    try {
+      const parsed = JSON.parse(config?.Email_Settings || '{}');
+      if (parsed?._gallery_protection && typeof parsed._gallery_protection === 'object') {
+        protectionMap = parsed._gallery_protection;
+      }
+    } catch {
+      protectionMap = {};
+    }
+
+    const enriched = (data || []).map((g: any) => ({
+      ...g,
+      coverFocus: normalizeCoverFocus(protectionMap[String(g.Gallery_ID)]?.coverFocus),
+    }));
+
+    return NextResponse.json({ success: true, data: enriched, customDomain: config?.Custom_Domain });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

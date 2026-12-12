@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/utils/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { normalizeCoverFocus } from '@/lib/gallery-display-utils';
 
 // GET can be public or auth'd
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -62,6 +63,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
     const rawProtection =
       parsedEmailSettings?._gallery_protection?.[String(gallery.Gallery_ID)] || {};
+    const coverFocus = normalizeCoverFocus(rawProtection.coverFocus);
     const protection = {
       watermarkEnabled: Boolean(rawProtection.watermarkEnabled),
       watermarkText:
@@ -94,6 +96,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
             Client_Name: gallery.Client_Name,
             Event_Date: gallery.Event_Date,
             Cover_Image: gallery.Cover_Image,
+            coverFocus,
             Slug: gallery.Slug,
             Gallery_Type: gallery.Gallery_Type,
             Is_Published: gallery.Is_Published,
@@ -134,7 +137,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return NextResponse.json({ 
       success: true, 
       locked: false,
-      data: { ...safeGallery, protection, albums: albums || [], media: media || [] },
+      data: { ...safeGallery, coverFocus, protection, albums: albums || [], media: media || [] },
       customDomain: config?.Custom_Domain,
       companyName: config?.Company_Name
     });
@@ -158,21 +161,40 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       User_ID: _ignoredUserId,
       Gallery_ID: _ignoredGalleryId,
       protection: protectionUpdate,
+      coverFocus: coverFocusUpdate,
       ...safeUpdates
     } = body;
-    
-    const { data, error } = await supabase
-      .from('Galleries')
-      .update(safeUpdates)
-      .eq('Gallery_ID', id)
-      .eq('User_ID', user.id) // Ensure ownership
-      .select()
-      .single();
 
-    if (error) throw error;
+    let data: any = null;
+    if (Object.keys(safeUpdates).length > 0) {
+      const { data: updated, error } = await supabase
+        .from('Galleries')
+        .update(safeUpdates)
+        .eq('Gallery_ID', id)
+        .eq('User_ID', user.id) // Ensure ownership
+        .select()
+        .single();
+
+      if (error) throw error;
+      data = updated;
+    } else {
+      const { data: existing, error } = await supabase
+        .from('Galleries')
+        .select('*')
+        .eq('Gallery_ID', id)
+        .eq('User_ID', user.id)
+        .single();
+
+      if (error) throw error;
+      data = existing;
+    }
 
     let savedProtection: any = undefined;
-    if (protectionUpdate && typeof protectionUpdate === 'object') {
+    let savedCoverFocus: any = undefined;
+    const hasProtectionUpdate = Boolean(protectionUpdate && typeof protectionUpdate === 'object');
+    const hasFocusUpdate = Boolean(coverFocusUpdate && typeof coverFocusUpdate === 'object');
+
+    if (hasProtectionUpdate || hasFocusUpdate) {
       const { data: cfg } = await supabase
         .from('AppConfig')
         .select('Email_Settings, Company_Name')
@@ -184,16 +206,34 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       } catch {
         settingsObj = {};
       }
+      const existingGalleryMeta =
+        settingsObj._gallery_protection?.[String(data.Gallery_ID)] || {};
+
+      const nextFocus = hasFocusUpdate
+        ? normalizeCoverFocus(coverFocusUpdate)
+        : normalizeCoverFocus(existingGalleryMeta.coverFocus);
+
+      const nextEntry = {
+        watermarkEnabled: hasProtectionUpdate
+          ? Boolean(protectionUpdate.watermarkEnabled)
+          : Boolean(existingGalleryMeta.watermarkEnabled),
+        watermarkText: hasProtectionUpdate
+          ? String(protectionUpdate.watermarkText || '').trim()
+          : String(existingGalleryMeta.watermarkText || '').trim(),
+        downloadPin: hasProtectionUpdate
+          ? String(protectionUpdate.downloadPin || '').replace(/\D/g, '').slice(0, 6)
+          : String(existingGalleryMeta.downloadPin || '').replace(/\D/g, '').slice(0, 6),
+        expiresAt: hasProtectionUpdate
+          ? String(protectionUpdate.expiresAt || '').trim()
+          : String(existingGalleryMeta.expiresAt || '').trim(),
+        coverFocus: nextFocus,
+      };
+
       const nextMap = {
         ...(settingsObj._gallery_protection && typeof settingsObj._gallery_protection === 'object'
           ? settingsObj._gallery_protection
           : {}),
-        [String(data.Gallery_ID)]: {
-          watermarkEnabled: Boolean(protectionUpdate.watermarkEnabled),
-          watermarkText: String(protectionUpdate.watermarkText || '').trim(),
-          downloadPin: String(protectionUpdate.downloadPin || '').replace(/\D/g, '').slice(0, 6),
-          expiresAt: String(protectionUpdate.expiresAt || '').trim(),
-        },
+        [String(data.Gallery_ID)]: nextEntry,
       };
       settingsObj._gallery_protection = nextMap;
       await supabase
@@ -201,16 +241,23 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
         .update({ Email_Settings: JSON.stringify(settingsObj) })
         .eq('user_id', user.id);
 
-      const stored = nextMap[String(data.Gallery_ID)];
+      savedCoverFocus = nextFocus;
       savedProtection = {
-        ...stored,
-        hasDownloadPin: stored.downloadPin.length > 0,
+        watermarkEnabled: nextEntry.watermarkEnabled,
+        watermarkText: nextEntry.watermarkText,
+        downloadPin: nextEntry.downloadPin,
+        expiresAt: nextEntry.expiresAt,
+        hasDownloadPin: nextEntry.downloadPin.length > 0,
       };
     }
 
     return NextResponse.json({
       success: true,
-      data: savedProtection ? { ...data, protection: savedProtection } : data,
+      data: {
+        ...data,
+        ...(savedProtection ? { protection: savedProtection } : {}),
+        ...(savedCoverFocus ? { coverFocus: savedCoverFocus } : {}),
+      },
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });

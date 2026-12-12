@@ -19,14 +19,17 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  coverFocusToObjectPosition,
   formatGalleryAlbumTitle,
   formatMediaCount,
+  normalizeCoverFocus,
 } from "@/lib/gallery-display-utils";
 import GalleryWorkspaceHeader from "@/components/galleries/GalleryWorkspaceHeader";
 import GalleryAlbumSidebar from "@/components/galleries/GalleryAlbumSidebar";
 import GalleryMediaGrid, {
   type ProofingItemSummary,
 } from "@/components/galleries/GalleryMediaGrid";
+import CoverFocusPicker from "@/components/galleries/CoverFocusPicker";
 
 interface UploadItem {
   id: string;
@@ -175,7 +178,7 @@ export default function GalleryManager() {
       });
       const data = await res.json();
       if (data.success) {
-        setGallery(data.data);
+        setGallery((prev: any) => ({ ...(prev || {}), ...data.data }));
         if (!silent) {
           setSaveSuccess(true);
           setTimeout(() => setSaveSuccess(false), 2600);
@@ -1011,6 +1014,9 @@ export default function GalleryManager() {
                         src={gallery.Cover_Image}
                         alt="Cover preview"
                         className="w-full h-full object-cover"
+                        style={{
+                          objectPosition: coverFocusToObjectPosition(gallery.coverFocus),
+                        }}
                       />
                     ) : (
                       <ImageIcon size={28} className="text-slate-300" />
@@ -1059,6 +1065,21 @@ export default function GalleryManager() {
                     </p>
                   </div>
                 </div>
+
+                {gallery.Cover_Image && (
+                  <CoverFocusPicker
+                    imageUrl={gallery.Cover_Image}
+                    title={gallery.Client_Name || gallery.Title}
+                    focus={normalizeCoverFocus(gallery.coverFocus)}
+                    onChange={(nextFocus) =>
+                      setGallery((prev: any) => ({ ...prev, coverFocus: nextFocus }))
+                    }
+                    onQuickSave={(nextFocus) =>
+                      handleUpdateGallery({ coverFocus: nextFocus })
+                    }
+                    isSaving={isSaving}
+                  />
+                )}
               </div>
 
               {/* Privacy & Downloads */}
@@ -1263,6 +1284,7 @@ export default function GalleryManager() {
                       Slug: gallery.Slug,
                       Gallery_Type: gallery.Gallery_Type,
                       Cover_Image: gallery.Cover_Image,
+                      coverFocus: normalizeCoverFocus(gallery.coverFocus),
                       Client_Name: gallery.Client_Name,
                       Event_Date: gallery.Event_Date || null,
                       Download_Url: gallery.Download_Url || null,

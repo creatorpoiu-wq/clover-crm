@@ -67,9 +67,11 @@ export default function GalleryFilmPlayerModal({
               <Film size={10} aria-hidden="true" />
               {formattedAlbum || "Film"}
             </span>
-            <span className="text-sm font-semibold text-white/90 truncate">
-              {title}
-            </span>
+            {(!formattedAlbum || title.toLowerCase() !== formattedAlbum.toLowerCase()) && (
+              <span className="text-sm font-semibold text-white/90 truncate">
+                {title}
+              </span>
+            )}
           </div>
         </div>
 
@@ -103,9 +105,11 @@ export default function GalleryFilmPlayerModal({
             <Film size={10} aria-hidden="true" />
             {formattedAlbum || "Film"}
           </span>
-          <span className="text-xs font-semibold text-white/90 truncate">
-            {title}
-          </span>
+          {(!formattedAlbum || title.toLowerCase() !== formattedAlbum.toLowerCase()) && (
+            <span className="text-xs font-semibold text-white/90 truncate">
+              {title}
+            </span>
+          )}
         </div>
 
         <div className="w-full max-w-[1120px] aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10">

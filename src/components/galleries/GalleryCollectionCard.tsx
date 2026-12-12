@@ -17,6 +17,11 @@ import {
   UserPlus,
 } from "lucide-react";
 
+import {
+  coverFocusToObjectPosition,
+  type GalleryCoverFocus,
+} from "@/lib/gallery-display-utils";
+
 export interface GalleryCollectionRecord {
   Gallery_ID: number;
   Title: string;
@@ -24,6 +29,7 @@ export interface GalleryCollectionRecord {
   Event_Date: string | null;
   Gallery_Type: "photos" | "videos" | "both";
   Cover_Image: string | null;
+  coverFocus?: GalleryCoverFocus | null;
   Slug: string;
   Is_Published: boolean;
   Password?: string | null;
@@ -99,6 +105,7 @@ export default function GalleryCollectionCard({
             alt={gallery.Title}
             loading="lazy"
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            style={{ objectPosition: coverFocusToObjectPosition(gallery.coverFocus) }}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center text-slate-300">

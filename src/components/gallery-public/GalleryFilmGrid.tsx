@@ -112,10 +112,18 @@ function FilmCard({
       {/* Editorial Card Footer */}
       <div className="px-4 py-3.5 bg-white flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold text-stone-900 truncate m-0">{title}</p>
-          <p className="text-[11px] uppercase tracking-[0.14em] text-stone-400 font-semibold mt-0.5 m-0">
-            {formattedAlbum ? `${formattedAlbum} • Motion Film` : "Wedding Film"}
-          </p>
+          {formattedAlbum && title.toLowerCase() !== formattedAlbum.toLowerCase() ? (
+            <>
+              <p className="text-sm font-bold text-stone-900 truncate m-0">{title}</p>
+              <p className="text-[11px] uppercase tracking-[0.14em] text-stone-400 font-semibold mt-0.5 m-0">
+                {formattedAlbum}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs uppercase tracking-[0.16em] text-stone-700 font-bold truncate m-0">
+              {formattedAlbum || title}
+            </p>
+          )}
         </div>
         <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-700 group-hover:text-stone-950 transition-colors">
           <Play size={11} fill="currentColor" aria-hidden="true" />
