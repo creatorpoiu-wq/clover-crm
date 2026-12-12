@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
+import { buildDirectGoogleAuthUrl } from '@/lib/google-sso';
 
 export const dynamic = 'force-dynamic';
 
@@ -171,22 +172,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'google') {
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${origin}/auth/confirm?next=/dashboard`,
-          skipBrowserRedirect: true,
-        },
+      const result = buildDirectGoogleAuthUrl({
+        origin,
+        target: 'desktop',
       });
 
-      if (error || !data?.url) {
+      if (!result.url) {
         return NextResponse.json(
-          { success: false, error: error?.message || 'Unable to start Google sign-in.' },
+          { success: false, error: result.error || 'Unable to start Google sign-in.' },
           { status: 400 }
         );
       }
 
-      return NextResponse.json({ success: true, url: data.url });
+      return NextResponse.json({ success: true, url: result.url });
     }
 
     if (action === 'signout') {

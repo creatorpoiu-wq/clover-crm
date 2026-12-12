@@ -904,17 +904,32 @@ function registerIpcHandlers(): void {
           },
         });
 
+        // Strip Electron token from UA so accounts.google.com never blocks with 403 disallowed_useragent
+        const cleanChromeUa = authWin.webContents
+          .getUserAgent()
+          .replace(/\s*Electron\/\S+/gi, '')
+          .replace(/\s*Clover\/\S+/gi, '');
+        authWin.webContents.setUserAgent(cleanChromeUa);
+
         const checkCompletion = (navUrl: string) => {
           try {
             const parsed = new URL(navUrl);
             const targetBase = new URL(baseUrl);
-            if (
-              parsed.host === targetBase.host &&
-              parsed.pathname.startsWith('/dashboard')
-            ) {
+            if (parsed.host !== targetBase.host) return;
+
+            if (parsed.pathname.startsWith('/dashboard')) {
               if (!authWin.isDestroyed()) authWin.close();
               enterAuthenticatedWorkspace(`${parsed.pathname}${parsed.search}`);
               finish({ ok: true });
+              return;
+            }
+
+            if (parsed.pathname === '/login') {
+              const errParam = parsed.searchParams.get('error');
+              if (errParam) {
+                if (!authWin.isDestroyed()) authWin.close();
+                finish({ ok: false, error: errParam });
+              }
             }
           } catch {
             // ignore

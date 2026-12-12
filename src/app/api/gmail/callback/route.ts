@@ -2,12 +2,19 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { createClient } from '@/utils/supabase/server';
+import { GOOGLE_SSO_STATE_PREFIX, handleGoogleSsoCallback } from '@/lib/google-sso';
 
 export async function GET(req: NextRequest) {
-  const supabase = await createClient();
   const url = new URL(req.url);
-  const code = url.searchParams.get('code');
   const stateParam = url.searchParams.get('state');
+
+  // Direct Google Sign-In for Clover Mobile & Desktop (reuses authorized Google redirect URI)
+  if (stateParam && stateParam.startsWith(GOOGLE_SSO_STATE_PREFIX)) {
+    return handleGoogleSsoCallback(req);
+  }
+
+  const supabase = await createClient();
+  const code = url.searchParams.get('code');
   const stateCookie = req.cookies.get('gmail_oauth_state')?.value;
 
   if (!code) {
