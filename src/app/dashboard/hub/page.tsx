@@ -156,9 +156,19 @@ export default function HubPage() {
         if (data.success) {
           setLastSyncAt(new Date().toISOString());
           if (!silent || data.count > 0) {
-            setSyncStatus(
-              data.count > 0 ? `Synced ${data.count} new email${data.count === 1 ? "" : "s"}.` : "Up to date."
-            );
+            const parts: string[] = [];
+            if (data.count > 0) {
+              parts.push(`Synced ${data.count} email${data.count === 1 ? "" : "s"}`);
+              if (data.newLeadsCreated > 0) {
+                parts.push(`${data.newLeadsCreated} new lead${data.newLeadsCreated === 1 ? "" : "s"}`);
+              }
+            } else {
+              parts.push("Inbox up to date");
+            }
+            if (!silent && data.filteredNoiseCount > 0) {
+              parts.push(`${data.filteredNoiseCount} automated/promo filtered`);
+            }
+            setSyncStatus(parts.join(" • "));
             fetchInquiries();
             if (selectedInquiry) fetchMessages(selectedInquiry.Inquiry_ID);
           }
@@ -192,11 +202,27 @@ export default function HubPage() {
     }
   }, [selectedInquiry?.Inquiry_ID, fetchMessages, markInquiryRead]);
 
-  // Support deep-linking from Contacts directory (?contactId=<id>)
+  // Support deep-linking from Notifications (?inquiryId=<id>) and Contacts (?contactId=<id>)
   useEffect(() => {
     if (typeof window === "undefined" || inquiries.length === 0) return;
     const params = new URLSearchParams(window.location.search);
+    const inquiryIdParam = params.get("inquiryId");
     const contactIdParam = params.get("contactId");
+
+    if (inquiryIdParam) {
+      const targetInquiryId = Number(inquiryIdParam);
+      if (Number.isFinite(targetInquiryId)) {
+        const found = inquiries.find((i) => Number(i.Inquiry_ID) === targetInquiryId);
+        if (found) {
+          if (!found.Message || !found.Message.trim()) setHideEmpty(false);
+          setViewTab("threads");
+          setSelectedInquiry(found);
+          window.history.replaceState({}, "", "/dashboard/hub");
+          return;
+        }
+      }
+    }
+
     if (!contactIdParam) return;
     const targetContactId = Number(contactIdParam);
     if (!Number.isFinite(targetContactId)) return;
