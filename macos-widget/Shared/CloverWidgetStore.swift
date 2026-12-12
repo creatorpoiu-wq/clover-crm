@@ -25,6 +25,7 @@ final class CloverWidgetStore {
     private enum Keys {
         static let baseURL = "clover_widget_base_url"
         static let sharedReadOnlyToken = "clover_widget_readonly_token"
+        static let openInDesktopApp = "clover_widget_open_in_desktop_app"
         static let cachedSummaryData = "clover_widget_cached_summary"
         static let lastSyncDate = "clover_widget_last_sync_date"
     }
@@ -76,6 +77,21 @@ final class CloverWidgetStore {
 
     var isConfigured: Bool {
         !baseURL.isEmpty && !widgetToken.isEmpty && URL(string: baseURL) != nil
+    }
+
+    /// When true (default), widget clicks open inside the native Clover Desktop App (`clover://open?path=...`).
+    /// When false, widget clicks open in the default web browser (`https://...`).
+    var openInDesktopApp: Bool {
+        get {
+            if defaults.object(forKey: Keys.openInDesktopApp) == nil {
+                return true
+            }
+            return defaults.bool(forKey: Keys.openInDesktopApp)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.openInDesktopApp)
+            defaults.synchronize()
+        }
     }
 
     // MARK: - Offline Snapshot Cache

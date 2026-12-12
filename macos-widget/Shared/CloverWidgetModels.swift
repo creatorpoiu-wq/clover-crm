@@ -258,11 +258,27 @@ enum CloverFormatters {
         return "\(hours / 24)d"
     }
 
-    static func resolveDeepLink(baseURL: String, path: String) -> URL {
+    static func resolveDeepLink(
+        baseURL: String,
+        path: String,
+        preferDesktopApp: Bool? = nil
+    ) -> URL {
+        let safePath = path.hasPrefix("/") ? path : "/\(path)"
+        let useDesktop = preferDesktopApp ?? CloverWidgetStore.shared.openInDesktopApp
+
+        if useDesktop {
+            var comps = URLComponents()
+            comps.scheme = "clover"
+            comps.host = "open"
+            comps.queryItems = [URLQueryItem(name: "path", value: safePath)]
+            if let desktopURL = comps.url {
+                return desktopURL
+            }
+        }
+
         let cleanedBase = baseURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let safePath = path.hasPrefix("/") ? path : "/\(path)"
         if let url = URL(string: "\(cleanedBase)\(safePath)"), !cleanedBase.isEmpty {
             return url
         }

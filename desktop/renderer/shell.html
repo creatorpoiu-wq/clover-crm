@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clover Studio</title>
+  <link rel="stylesheet" href="./shell.css" />
+</head>
+<body>
+  <header id="topbar" class="topbar">
+    <div class="topbar-left">
+      <div class="nav-history">
+        <button id="btn-back" class="icon-btn" title="Back" aria-label="Back">&#8592;</button>
+        <button id="btn-forward" class="icon-btn" title="Forward" aria-label="Forward">&#8594;</button>
+        <button id="btn-reload" class="icon-btn" title="Reload (⌘R)" aria-label="Reload">&#8635;</button>
+      </div>
+      <nav id="quick-nav" class="quick-nav" aria-label="Clover routes"></nav>
+    </div>
+
+    <div class="topbar-right">
+      <button id="btn-palette" class="cmd-btn" title="Command Palette (⌘K)">
+        <span class="cmd-label">Quick Jump</span>
+        <kbd>⌘K</kbd>
+      </button>
+
+      <div class="split-group" role="group" aria-label="Split View Mode">
+        <button id="btn-split-brief" class="split-btn" title="Studio Brief Sidebar (⌘\)">Brief</button>
+        <button id="btn-split-dual" class="split-btn" title="Side-by-Side Clover View">Split</button>
+      </div>
+
+      <button id="btn-settings" class="icon-btn" title="Desktop Settings (⌘,)" aria-label="Desktop Settings">
+        &#9881;
+      </button>
+    </div>
+  </header>
+
+  <div id="loading-bar" class="loading-bar"></div>
+
+  <!-- Right Split / Quick-Reference Panel (visible only when splitMode !== 'off' & width >= 960px) -->
+  <aside id="split-panel" class="split-panel hidden" aria-label="Quick Reference Panel">
+    <!-- Secondary Clover View Header -->
+    <div id="secondary-header" class="secondary-header hidden">
+      <label class="secondary-label" for="secondary-route-select">Side View</label>
+      <select id="secondary-route-select" class="secondary-select">
+        <option value="/dashboard/calendar">Calendar</option>
+        <option value="/dashboard/hub">Inbox &amp; Hub</option>
+        <option value="/dashboard/pipeline">Projects Pipeline</option>
+        <option value="/dashboard/contacts">Contacts</option>
+        <option value="/dashboard/finance">Finance</option>
+        <option value="/dashboard/galleries">Galleries</option>
+      </select>
+      <button id="btn-close-split-2" class="icon-btn small" title="Close Split View">&times;</button>
+    </div>
+
+    <!-- Live Studio Brief Sidebar -->
+    <div id="brief-container" class="brief-container hidden">
+      <div class="brief-header">
+        <div>
+          <div class="brief-eyebrow">LIVE STUDIO BRIEF</div>
+          <div id="brief-studio-name" class="brief-title">Clover Studio</div>
+        </div>
+        <div class="brief-actions">
+          <button id="btn-refresh-brief" class="icon-btn small" title="Refresh Brief">&#8635;</button>
+          <button id="btn-close-split-1" class="icon-btn small" title="Close Brief">&times;</button>
+        </div>
+      </div>
+
+      <div id="brief-body" class="brief-body"></div>
+    </div>
+  </aside>
+
+  <script src="./shell.js"></script>
+</body>
+</html>

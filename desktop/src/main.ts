@@ -1,0 +1,761 @@
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  session,
+  shell,
+  WebContentsView,
+} from 'electron';
+import path from 'path';
+import { buildApplicationMenu, CloverTrayController } from './menu';
+import {
+  getMacOSWidgetStatus,
+  importExistingMacOSWidgetConfig,
+  MacOSWidgetStatus,
+  reloadEmbeddedMacOSWidget,
+  syncToEmbeddedMacOSWidget,
+} from './macos-widget-bridge';
+import { CloverBackgroundPoller } from './poller';
+import { isInternalCloverUrl, parseCloverProtocolUrl, sanitizeCloverPath } from './protocol';
+import { SecureDesktopStore } from './secure-store';
+import { SplitMode, WidgetSummaryPayload } from './types';
+
+const TOP_BAR_HEIGHT = 48;
+const SPLIT_PANEL_WIDTH = 340;
+const SECONDARY_HEADER_HEIGHT = 38;
+const CLOVER_PARTITION = 'persist:clover-studio';
+
+let mainWindow: BrowserWindow | null = null;
+let workspaceView: WebContentsView | null = null;
+let secondaryView: WebContentsView | null = null;
+let overlayView: WebContentsView | null = null;
+
+let store: SecureDesktopStore;
+let poller: CloverBackgroundPoller;
+let trayController: CloverTrayController | null = null;
+
+let currentPath = '/dashboard';
+let currentUrl = '';
+let isLoading = true;
+let isOffline = false;
+let offlineMessage = '';
+let overlayMode: 'none' | 'palette' | 'settings' | 'offline' = 'none';
+let latestSummary: WidgetSummaryPayload | null = null;
+let summaryError: string | undefined;
+let pendingProtocolPath: string | null = null;
+let macWidgetStatus: MacOSWidgetStatus = {
+  supported: process.platform === 'darwin',
+  embedded: false,
+  appGroupId: null,
+};
+
+// Enforce single instance so `clover://` links from the macOS Widget always focus this window
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+// Register `clover://` protocol client
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient('clover', process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient('clover');
+}
+
+function getTargetUrl(routePath: string): string {
+  const safePath = sanitizeCloverPath(routePath);
+  return `${store.getBaseUrl()}${safePath}`;
+}
+
+function showAndFocusWindow(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function buildShellState() {
+  const settings = store.getPublicSettings();
+  return {
+    currentPath,
+    currentUrl: currentUrl || getTargetUrl(currentPath),
+    canGoBack: workspaceView?.webContents.navigationHistory.canGoBack() ?? false,
+    canGoForward: workspaceView?.webContents.navigationHistory.canGoForward() ?? false,
+    isLoading,
+    isOffline,
+    offlineMessage,
+    settings,
+    summary: latestSummary,
+    summaryError,
+    platform: process.platform,
+  };
+}
+
+function buildOverlayState() {
+  return {
+    mode: overlayMode === 'none' ? 'palette' : overlayMode,
+    currentPath,
+    currentUrl: currentUrl || getTargetUrl(currentPath),
+    offlineMessage,
+    settings: store.getPublicSettings(),
+    macWidget: macWidgetStatus,
+  };
+}
+
+function broadcastShellState(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('shell:state', buildShellState());
+  }
+  if (overlayView && !overlayView.webContents.isDestroyed() && overlayMode !== 'none') {
+    overlayView.webContents.send('overlay:state', buildOverlayState());
+  }
+}
+
+function layoutViews(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const [winW, winH] = mainWindow.getContentSize();
+  const contentHeight = Math.max(200, winH - TOP_BAR_HEIGHT);
+  const settings = store.getPublicSettings();
+  const canSplit = winW >= 960 && settings.splitMode !== 'off';
+  const splitWidth = canSplit ? SPLIT_PANEL_WIDTH : 0;
+  const primaryWidth = Math.max(360, winW - splitWidth);
+
+  if (workspaceView) {
+    workspaceView.setBounds({
+      x: 0,
+      y: TOP_BAR_HEIGHT,
+      width: primaryWidth,
+      height: contentHeight,
+    });
+  }
+
+  if (secondaryView) {
+    if (canSplit && settings.splitMode === 'secondary') {
+      if (!mainWindow.contentView.children.includes(secondaryView)) {
+        mainWindow.contentView.addChildView(secondaryView);
+      }
+      secondaryView.setBounds({
+        x: primaryWidth,
+        y: TOP_BAR_HEIGHT + SECONDARY_HEADER_HEIGHT,
+        width: splitWidth,
+        height: Math.max(120, contentHeight - SECONDARY_HEADER_HEIGHT),
+      });
+    } else if (mainWindow.contentView.children.includes(secondaryView)) {
+      mainWindow.contentView.removeChildView(secondaryView);
+    }
+  }
+
+  if (overlayView) {
+    if (overlayMode !== 'none') {
+      // Ensure overlay is always the topmost child view
+      if (mainWindow.contentView.children.includes(overlayView)) {
+        mainWindow.contentView.removeChildView(overlayView);
+      }
+      mainWindow.contentView.addChildView(overlayView);
+      overlayView.setBounds({
+        x: 0,
+        y: TOP_BAR_HEIGHT,
+        width: winW,
+        height: contentHeight,
+      });
+      overlayView.webContents.focus();
+    } else if (mainWindow.contentView.children.includes(overlayView)) {
+      mainWindow.contentView.removeChildView(overlayView);
+    }
+  }
+}
+
+function openOverlay(mode: 'palette' | 'settings' | 'offline'): void {
+  overlayMode = mode;
+  layoutViews();
+  broadcastShellState();
+}
+
+function closeOverlay(): void {
+  if (overlayMode === 'offline' && isOffline) {
+    // Allow dismissing offline screen only via Retry/Reload
+    return;
+  }
+  overlayMode = 'none';
+  layoutViews();
+  workspaceView?.webContents.focus();
+  broadcastShellState();
+}
+
+function navigateWorkspace(routePath: string): void {
+  const safePath = sanitizeCloverPath(routePath);
+  currentPath = safePath;
+  isOffline = false;
+  offlineMessage = '';
+  if (overlayMode !== 'none') {
+    overlayMode = 'none';
+  }
+  const url = getTargetUrl(safePath);
+  currentUrl = url;
+  showAndFocusWindow();
+  layoutViews();
+  broadcastShellState();
+  void workspaceView?.webContents.loadURL(url).catch(() => {});
+}
+
+function setSplitMode(mode: SplitMode): void {
+  store.updateSettings({ splitMode: mode });
+  if (mode === 'secondary' && secondaryView) {
+    const secPath = store.getPublicSettings().secondaryPath || '/dashboard/calendar';
+    const currentSec = secondaryView.webContents.getURL();
+    if (!currentSec || !currentSec.startsWith(store.getBaseUrl())) {
+      void secondaryView.webContents.loadURL(getTargetUrl(secPath)).catch(() => {});
+    }
+  }
+  layoutViews();
+  broadcastShellState();
+}
+
+function toggleSplitMode(): void {
+  const current = store.getPublicSettings().splitMode;
+  const next: SplitMode = current === 'off' ? 'brief' : current === 'brief' ? 'secondary' : 'off';
+  setSplitMode(next);
+}
+
+function attachWebViewNavigationRules(view: WebContentsView, isPrimary: boolean): void {
+  const wc = view.webContents;
+
+  // Intercept global desktop shortcuts even when focus is inside the Clover web workspace
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const cmdOrCtrl = process.platform === 'darwin' ? input.meta : input.control;
+    if (!cmdOrCtrl) return;
+
+    const key = input.key.toLowerCase();
+    if (key === 'k' && !input.shift && !input.alt) {
+      event.preventDefault();
+      if (overlayMode === 'palette') closeOverlay();
+      else openOverlay('palette');
+    } else if (key === '\\' && !input.shift && !input.alt) {
+      event.preventDefault();
+      toggleSplitMode();
+    } else if (key === ',' && !input.shift && !input.alt) {
+      event.preventDefault();
+      if (overlayMode === 'settings') closeOverlay();
+      else openOverlay('settings');
+    } else if (key === 'r' && !input.shift && !input.alt) {
+      event.preventDefault();
+      wc.reload();
+    }
+  });
+
+  // External vs. internal link handling for target="_blank" popups
+  wc.setWindowOpenHandler(({ url }) => {
+    const baseUrl = store.getBaseUrl();
+    if (isInternalCloverUrl(url, baseUrl)) {
+      void wc.loadURL(url);
+      return { action: 'deny' };
+    }
+    // Allow OAuth flows (Google / Supabase) in a clean popup if needed, otherwise open external browser
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname.endsWith('accounts.google.com') ||
+        parsed.hostname.endsWith('supabase.co')
+      ) {
+        return { action: 'allow' };
+      }
+    } catch {
+      // fall through
+    }
+    void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  // Keep external navigations outside the app window unless they are Clover or OAuth
+  wc.on('will-navigate', (event, url) => {
+    const baseUrl = store.getBaseUrl();
+    if (isInternalCloverUrl(url, baseUrl)) return;
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname.endsWith('accounts.google.com') ||
+        parsed.hostname.endsWith('supabase.co') ||
+        parsed.protocol === 'about:'
+      ) {
+        return;
+      }
+    } catch {
+      return;
+    }
+    event.preventDefault();
+    void shell.openExternal(url);
+  });
+
+  if (isPrimary) {
+    wc.on('did-start-loading', () => {
+      isLoading = true;
+      broadcastShellState();
+    });
+
+    wc.on('did-stop-loading', () => {
+      isLoading = false;
+      broadcastShellState();
+    });
+
+    const syncUrl = (url: string) => {
+      currentUrl = url;
+      try {
+        const parsed = new URL(url);
+        currentPath = `${parsed.pathname}${parsed.search}`;
+      } catch {
+        // ignore
+      }
+      isOffline = false;
+      offlineMessage = '';
+      if (overlayMode === 'offline') {
+        overlayMode = 'none';
+        layoutViews();
+      }
+      broadcastShellState();
+    };
+
+    wc.on('did-navigate', (_e, url) => syncUrl(url));
+    wc.on('did-navigate-in-page', (_e, url) => syncUrl(url));
+
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return; // -3 is harmless aborted navigation
+      isLoading = false;
+      isOffline = true;
+      offlineMessage = `${errorDescription || 'Unable to load Clover'} (${validatedURL || store.getBaseUrl()})`;
+      overlayMode = 'offline';
+      layoutViews();
+      broadcastShellState();
+    });
+  }
+}
+
+function createMainWindow(): void {
+  const savedBounds = store.getWindowBounds();
+  const isMac = process.platform === 'darwin';
+
+  mainWindow = new BrowserWindow({
+    width: savedBounds?.width || 1380,
+    height: savedBounds?.height || 880,
+    x: savedBounds?.x,
+    y: savedBounds?.y,
+    minWidth: 860,
+    minHeight: 620,
+    title: 'Clover Studio',
+    backgroundColor: '#FAF9F6',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: isMac ? { x: 14, y: 16 } : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-shell.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  // Load persistent session partition so Clover auth cookies stay logged in across restarts
+  const cloverSession = session.fromPartition(CLOVER_PARTITION);
+
+  workspaceView = new WebContentsView({
+    webPreferences: {
+      session: cloverSession,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  secondaryView = new WebContentsView({
+    webPreferences: {
+      session: cloverSession,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  overlayView = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-overlay.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  overlayView.setBackgroundColor('#00000000');
+
+  mainWindow.contentView.addChildView(workspaceView);
+
+  attachWebViewNavigationRules(workspaceView, true);
+  attachWebViewNavigationRules(secondaryView, false);
+
+  const rendererDir = path.resolve(__dirname, '../renderer');
+  void mainWindow.loadFile(path.join(rendererDir, 'shell.html'));
+  void overlayView.webContents.loadFile(path.join(rendererDir, 'overlay.html'));
+
+  // Intercept Escape inside overlay to close Command Palette / Settings
+  overlayView.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape' && overlayMode !== 'offline') {
+      event.preventDefault();
+      closeOverlay();
+    }
+  });
+
+  // Persist window bounds cleanly
+  let resizeTimer: NodeJS.Timeout | null = null;
+  const saveBoundsDebounced = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized() || mainWindow.isFullScreen()) {
+      return;
+    }
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      store.setWindowBounds(mainWindow.getBounds());
+    }, 400);
+  };
+
+  mainWindow.on('resize', () => {
+    layoutViews();
+    saveBoundsDebounced();
+  });
+  mainWindow.on('move', saveBoundsDebounced);
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    workspaceView = null;
+    secondaryView = null;
+    overlayView = null;
+  });
+
+  layoutViews();
+
+  const initialPath = pendingProtocolPath || '/dashboard';
+  pendingProtocolPath = null;
+  navigateWorkspace(initialPath);
+
+  if (store.getPublicSettings().splitMode === 'secondary') {
+    const secPath = store.getPublicSettings().secondaryPath || '/dashboard/calendar';
+    void secondaryView.webContents.loadURL(getTargetUrl(secPath)).catch(() => {});
+  }
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('shell:get-state', () => buildShellState());
+  ipcMain.handle('overlay:get-state', () => buildOverlayState());
+
+  ipcMain.handle('shell:navigate', (_e, routePath: string) => {
+    navigateWorkspace(routePath);
+    return { ok: true };
+  });
+
+  ipcMain.handle('shell:go-back', () => {
+    if (workspaceView?.webContents.navigationHistory.canGoBack()) {
+      workspaceView.webContents.navigationHistory.goBack();
+    }
+  });
+
+  ipcMain.handle('shell:go-forward', () => {
+    if (workspaceView?.webContents.navigationHistory.canGoForward()) {
+      workspaceView.webContents.navigationHistory.goForward();
+    }
+  });
+
+  ipcMain.handle('shell:reload', () => {
+    isOffline = false;
+    offlineMessage = '';
+    if (overlayMode === 'offline') {
+      overlayMode = 'none';
+      layoutViews();
+    }
+    if (workspaceView) {
+      const target = currentUrl || getTargetUrl(currentPath);
+      void workspaceView.webContents.loadURL(target).catch(() => {});
+    }
+    broadcastShellState();
+  });
+
+  ipcMain.handle('shell:set-split-mode', (_e, mode: SplitMode) => {
+    setSplitMode(mode);
+    return { ok: true };
+  });
+
+  ipcMain.handle('shell:toggle-split-mode', () => {
+    toggleSplitMode();
+    return { ok: true };
+  });
+
+  ipcMain.handle('shell:set-secondary-path', (_e, routePath: string) => {
+    const safe = sanitizeCloverPath(routePath);
+    store.updateSettings({ secondaryPath: safe });
+    if (secondaryView) {
+      void secondaryView.webContents.loadURL(getTargetUrl(safe)).catch(() => {});
+    }
+    broadcastShellState();
+    return { ok: true };
+  });
+
+  ipcMain.handle('shell:copy-url', () => {
+    clipboard.writeText(currentUrl || getTargetUrl(currentPath));
+    return { ok: true };
+  });
+
+  ipcMain.handle('shell:open-external-current', () => {
+    void shell.openExternal(currentUrl || getTargetUrl(currentPath));
+    return { ok: true };
+  });
+
+  ipcMain.handle('overlay:open', (_e, mode: 'palette' | 'settings') => {
+    if (overlayMode === mode) closeOverlay();
+    else openOverlay(mode);
+    return { ok: true };
+  });
+
+  ipcMain.handle('overlay:close', () => {
+    closeOverlay();
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:save', async (_e, patch) => {
+    const prevBase = store.getBaseUrl();
+    const result = store.updateSettings(patch || {});
+    if (result.ok) {
+      // Mirror settings straight into the embedded macOS Desktop Widget so there is only 1 setup
+      if (macWidgetStatus.embedded) {
+        await syncToEmbeddedMacOSWidget({
+          baseUrl: store.getBaseUrl(),
+          widgetToken: patch?.clearWidgetToken ? null : store.getWidgetToken(),
+          clearToken: Boolean(patch?.clearWidgetToken),
+          openInDesktopApp: true,
+        }).catch(() => {});
+      }
+      poller.restart();
+      if (store.getBaseUrl() !== prevBase) {
+        navigateWorkspace('/dashboard');
+      } else {
+        layoutViews();
+        broadcastShellState();
+      }
+    }
+    return {
+      ...result,
+      widgetSynced: macWidgetStatus.embedded,
+    };
+  });
+
+  ipcMain.handle('settings:auto-connect', async () => {
+    const baseUrl = store.getBaseUrl();
+    const cloverSession = session.fromPartition(CLOVER_PARTITION);
+    try {
+      const response = await cloverSession.fetch(`${baseUrl}/api/widget/token`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (response.status === 401) {
+        return {
+          ok: false,
+          error: 'Please sign in to Clover in the main window first, then click Auto-Connect again.',
+        };
+      }
+      const data = (await response.json()) as {
+        success?: boolean;
+        token?: string;
+        error?: string;
+      };
+      if (!response.ok || !data?.success || !data?.token) {
+        return {
+          ok: false,
+          error: data?.error || `Could not provision widget token (HTTP ${response.status}).`,
+        };
+      }
+
+      const saved = store.updateSettings({ widgetToken: data.token });
+      if (!saved.ok) {
+        return saved;
+      }
+
+      const pollRes = await poller.pollNow(true);
+      if (macWidgetStatus.embedded) {
+        await syncToEmbeddedMacOSWidget({
+          baseUrl,
+          widgetToken: data.token,
+          openInDesktopApp: true,
+          summary: pollRes.summary || null,
+        }).catch(() => {});
+      }
+      poller.restart();
+      broadcastShellState();
+
+      return {
+        ok: true,
+        settings: store.getPublicSettings(),
+        summary: pollRes.summary,
+        widgetSynced: macWidgetStatus.embedded,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to reach Clover to auto-connect.',
+      };
+    }
+  });
+
+  ipcMain.handle('widget:reload', async () => {
+    if (!macWidgetStatus.embedded) {
+      return { ok: false, error: 'Embedded macOS widget is not installed.' };
+    }
+    const syncRes = await syncToEmbeddedMacOSWidget({
+      baseUrl: store.getBaseUrl(),
+      widgetToken: store.getWidgetToken(),
+      openInDesktopApp: true,
+      summary: latestSummary,
+    });
+    if (!syncRes.ok) {
+      return reloadEmbeddedMacOSWidget();
+    }
+    return syncRes;
+  });
+
+  ipcMain.handle('poller:refresh', async () => {
+    return poller.pollNow(false);
+  });
+
+  ipcMain.handle('poller:test', async () => {
+    return poller.pollNow(true);
+  });
+}
+
+// Handle macOS `clover://` deep links from the macOS Desktop Widget
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  const parsedPath = parseCloverProtocolUrl(url);
+  if (!parsedPath) return;
+  if (mainWindow && workspaceView) {
+    navigateWorkspace(parsedPath);
+  } else {
+    pendingProtocolPath = parsedPath;
+  }
+});
+
+// Handle Windows/Linux second-instance protocol links
+app.on('second-instance', (_event, argv) => {
+  const protoArg = argv.find((arg) => arg.toLowerCase().startsWith('clover://'));
+  if (protoArg) {
+    const parsedPath = parseCloverProtocolUrl(protoArg);
+    if (parsedPath) {
+      navigateWorkspace(parsedPath);
+      return;
+    }
+  }
+  showAndFocusWindow();
+});
+
+// Check initial launch argv for `clover://`
+const initialProtoArg = process.argv.find((arg) => arg.toLowerCase().startsWith('clover://'));
+if (initialProtoArg) {
+  pendingProtocolPath = parseCloverProtocolUrl(initialProtoArg);
+}
+
+app.whenReady().then(async () => {
+  store = new SecureDesktopStore();
+  macWidgetStatus = await getMacOSWidgetStatus();
+
+  // If the user previously configured the macOS Widget, import credentials automatically so there's zero double setup
+  if (macWidgetStatus.embedded && !store.getWidgetToken()) {
+    const imported = await importExistingMacOSWidgetConfig().catch(() => null);
+    if (imported?.widgetToken) {
+      store.updateSettings({
+        baseUrl: imported.baseUrl || store.getBaseUrl(),
+        widgetToken: imported.widgetToken,
+      });
+    }
+  } else if (macWidgetStatus.embedded && store.getWidgetToken()) {
+    // Ensure embedded macOS Desktop Widget is always synced with Clover Desktop's settings
+    void syncToEmbeddedMacOSWidget({
+      baseUrl: store.getBaseUrl(),
+      widgetToken: store.getWidgetToken(),
+      openInDesktopApp: true,
+    }).catch(() => {});
+  }
+
+  registerIpcHandlers();
+
+  const menuActions = {
+    navigate: (routePath: string) => navigateWorkspace(routePath),
+    openCommandPalette: () => {
+      showAndFocusWindow();
+      if (overlayMode === 'palette') closeOverlay();
+      else openOverlay('palette');
+    },
+    openSettings: () => {
+      showAndFocusWindow();
+      if (overlayMode === 'settings') closeOverlay();
+      else openOverlay('settings');
+    },
+    toggleSplitMode: () => {
+      showAndFocusWindow();
+      toggleSplitMode();
+    },
+    reloadWorkspace: () => {
+      isOffline = false;
+      offlineMessage = '';
+      if (overlayMode === 'offline') {
+        overlayMode = 'none';
+        layoutViews();
+      }
+      workspaceView?.webContents.reload();
+    },
+    copyCurrentUrl: () => {
+      clipboard.writeText(currentUrl || getTargetUrl(currentPath));
+    },
+    openCurrentInBrowser: () => {
+      void shell.openExternal(currentUrl || getTargetUrl(currentPath));
+    },
+    refreshAlerts: () => {
+      void poller.pollNow(false);
+    },
+    showWindow: () => showAndFocusWindow(),
+  };
+
+  buildApplicationMenu(menuActions);
+  trayController = new CloverTrayController(menuActions);
+
+  poller = new CloverBackgroundPoller(store, {
+    onSummaryUpdated: (summary, status) => {
+      latestSummary = summary;
+      summaryError = status.error;
+      trayController?.updateSummary(summary);
+      if (macWidgetStatus.embedded && summary) {
+        void syncToEmbeddedMacOSWidget({
+          baseUrl: store.getBaseUrl(),
+          openInDesktopApp: true,
+          summary,
+        }).catch(() => {});
+      }
+      broadcastShellState();
+    },
+    onNavigateDeepLink: (routePath) => {
+      navigateWorkspace(routePath);
+    },
+  });
+
+  createMainWindow();
+  poller.start();
+
+  app.on('activate', () => {
+    if (!mainWindow) createMainWindow();
+    else showAndFocusWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('before-quit', () => {
+  poller?.stop();
+  trayController?.destroy();
+});

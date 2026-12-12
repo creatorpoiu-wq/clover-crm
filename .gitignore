@@ -42,3 +42,4 @@ next-env.d.ts
 
 dist-desktop/
 macos-widget/build/
+desktop/dist/

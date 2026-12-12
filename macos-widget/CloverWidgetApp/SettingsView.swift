@@ -5,6 +5,7 @@ import AppKit
 struct SettingsView: View {
     @State private var baseURL: String = CloverWidgetStore.shared.baseURL
     @State private var token: String = CloverWidgetStore.shared.widgetToken
+    @State private var openInDesktopApp: Bool = CloverWidgetStore.shared.openInDesktopApp
     @State private var showToken: Bool = false
     @State private var isTesting: Bool = false
     @State private var statusMessage: String? = nil
@@ -73,6 +74,22 @@ struct SettingsView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("OPEN WIDGET LINKS IN")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                        Picker("Open widget links in", selection: $openInDesktopApp) {
+                            Text("Clover Desktop App (clover://)").tag(true)
+                            Text("Default Web Browser").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .onChange(of: openInDesktopApp) { _, newValue in
+                            CloverWidgetStore.shared.openInDesktopApp = newValue
+                            WidgetCenter.shared.reloadAllTimelines()
+                        }
+                    }
                 }
                 .padding(14)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
@@ -127,8 +144,19 @@ struct SettingsView: View {
                     Spacer()
 
                     Button("Open Clover") {
-                        let url = CloverFormatters.resolveDeepLink(baseURL: baseURL, path: "/dashboard")
-                        NSWorkspace.shared.open(url)
+                        let primary = CloverFormatters.resolveDeepLink(
+                            baseURL: baseURL,
+                            path: "/dashboard",
+                            preferDesktopApp: openInDesktopApp
+                        )
+                        if !NSWorkspace.shared.open(primary) && openInDesktopApp {
+                            let fallback = CloverFormatters.resolveDeepLink(
+                                baseURL: baseURL,
+                                path: "/dashboard",
+                                preferDesktopApp: false
+                            )
+                            NSWorkspace.shared.open(fallback)
+                        }
                     }
                     .buttonStyle(.link)
                 }
@@ -197,6 +225,7 @@ struct SettingsView: View {
         let store = CloverWidgetStore.shared
         store.baseURL = baseURL
         store.widgetToken = token
+        store.openInDesktopApp = openInDesktopApp
 
         do {
             let summary = try await CloverAPIClient.shared.fetchSummary()

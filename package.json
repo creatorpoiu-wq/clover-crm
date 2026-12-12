@@ -2,21 +2,31 @@
   "name": "clover",
   "version": "1.0.0",
   "description": "Clover CRM",
-  "main": "main.js",
+  "main": "desktop/dist/main.js",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "dev:desktop": "electron .",
-    "build:windows": "next build && electron-builder --win",
-    "build:mac": "next build && electron-builder --mac"
+    "desktop:compile": "tsc -p desktop/tsconfig.json",
+    "dev:desktop": "npm run desktop:compile && electron .",
+    "install:mac": "bash desktop/install-mac.sh",
+    "build:windows": "npm run desktop:compile && electron-builder --win",
+    "build:mac": "npm run desktop:compile && electron-builder --mac"
   },
   "build": {
-    "asar": false,
-    "appId": "com.epicmanagement.crm",
-    "productName": "CLOVER",
+    "asar": true,
+    "appId": "com.clovercrm.desktop",
+    "productName": "Clover",
+    "protocols": [
+      {
+        "name": "Clover Studio Protocol",
+        "schemes": [
+          "clover"
+        ]
+      }
+    ],
     "directories": {
       "output": "dist-desktop"
     },
@@ -26,25 +36,19 @@
     },
     "mac": {
       "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
       "target": [
         "dmg",
         "zip"
       ]
     },
+    "npmRebuild": false,
     "files": [
-      "main.js",
+      "desktop/dist/**/*",
+      "desktop/renderer/**/*",
+      "build/icon.png",
       "package.json",
-      ".next/standalone/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": ".next/static",
-        "to": "app/.next/standalone/.next/static"
-      },
-      {
-        "from": "public",
-        "to": "app/.next/standalone/public"
-      }
+      "!node_modules/**/*"
     ]
   },
   "dependencies": {
