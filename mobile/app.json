@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Clover Studio",
+    "slug": "clover-studio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "clovermobile",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#FAF9F6",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.clovercrm.mobile",
+      "infoPlist": {
+        "UIBackgroundModes": ["remote-notification"]
+      }
+    },
+    "android": {
+      "package": "com.clovercrm.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#FAF9F6"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#0F766E"
+        }
+      ]
+    ],
+    "extra": {
+      "cloverApiUrl": "https://clover-crm.vercel.app"
+    }
+  }
+}
