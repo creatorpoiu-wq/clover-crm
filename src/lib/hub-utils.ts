@@ -336,10 +336,12 @@ export function getSanitizedSnippet(inq: HubInquiry): string {
   }
 
   let text = stripHtmlAndEntities(inq.Message, true);
-  // Clean up "[Email Sent]\nSubject: ..." prefixes for tidy snippets
+  // Clean up "[Email] ...", "[Email Sent]\nSubject: ..." prefixes for tidy snippets
   text = text
-    .replace(/^\[Email Sent(?: by AI)?\]\s*/i, "")
-    .replace(/^Subject:\s*/i, "");
+    .replace(/^\[Email(?:\s+Sent(?:\s+by\s+AI)?)?\]\s*/i, "")
+    .replace(/^Subject:\s*/i, "")
+    .replace(/\bStyle\s*Config\s*:[\s\S]*$/i, "")
+    .trim();
 
   return text || "No messages yet.";
 }
@@ -390,11 +392,19 @@ export type ThreadStatusKind = "ai_draft" | "needs_reply" | "replied" | "empty";
 
 export function isInboundSender(lastContactBy?: string | null): boolean {
   if (!lastContactBy) return false;
-  const lower = lastContactBy.toLowerCase();
-  if (lower.includes("vendor") || lower.includes("(ai)") || lower.includes("you")) {
+  const lower = lastContactBy.trim().toLowerCase();
+  if (
+    lower === "me" ||
+    lower === "studio" ||
+    lower === "admin" ||
+    lower.includes("vendor") ||
+    lower.includes("(ai)") ||
+    lower.includes("you") ||
+    lower.includes("note")
+  ) {
     return false;
   }
-  return lower.includes("client") || lower.includes("lead") || lower.includes("form") || !lower.includes("note");
+  return lower.includes("client") || lower.includes("lead") || lower.includes("form") || true;
 }
 
 export function getThreadMeta(

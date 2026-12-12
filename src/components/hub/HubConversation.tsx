@@ -15,16 +15,16 @@ import {
   Loader2,
   X,
   MessageCircle,
-  ClipboardList,
   ChevronDown,
 } from "lucide-react";
 import {
   HubInquiry,
   getServiceBadgeStyle,
-  isFormSubmissionMessage,
-  parseFormSubmission,
   stripHtmlAndEntities,
 } from "@/lib/hub-utils";
+import { parseEmailMessage, parseInquiryMessage } from "@/utils/inquiryParser";
+import InquirySummaryCard from "@/components/hub/InquirySummaryCard";
+import EmailMessageBubble from "@/components/hub/EmailMessageBubble";
 
 export interface EmailAttachmentPayload {
   filename: string;
@@ -53,25 +53,6 @@ interface HubConversationProps {
     usedDraftId?: number;
   }) => Promise<boolean>;
   onLogInternalNote: (note: string) => Promise<boolean>;
-}
-
-function extractSubjectAndBody(rawMessage: string): {
-  subject?: string;
-  body: string;
-  isSentEmail: boolean;
-} {
-  const cleaned = stripHtmlAndEntities(rawMessage);
-  const isSentEmail = /^\[Email Sent(?: by AI)?\]/i.test(cleaned);
-  const withoutTag = cleaned.replace(/^\[Email Sent(?: by AI)?\]\s*/i, "");
-  const subjMatch = withoutTag.match(/^Subject:\s*([^\n]+)\n+([\s\S]*)$/i);
-  if (subjMatch) {
-    return {
-      subject: subjMatch[1].trim(),
-      body: subjMatch[2].trim(),
-      isSentEmail,
-    };
-  }
-  return { body: withoutTag.trim(), isSentEmail };
 }
 
 function formatBytes(bytes: number): string {
@@ -356,7 +337,7 @@ export default function HubConversation({
       )}
 
       {/* Chronological Message History */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-4">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-4 bg-[#FAF9F6]/60">
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 py-12">
             <MessageCircle size={36} className="mb-2.5 opacity-40" />
@@ -368,13 +349,17 @@ export default function HubConversation({
         ) : (
           messages.map((msg) => {
             const sender = msg.Last_Contact_By || "Client";
-            const lowerSender = sender.toLowerCase();
+            const lowerSender = sender.trim().toLowerCase();
             const isNote = lowerSender.includes("note");
-            const isClient =
-              lowerSender.includes("client") ||
-              lowerSender.includes("lead") ||
-              (!lowerSender.includes("vendor") && !lowerSender.includes("(ai)") && !isNote);
-            const isForm = isFormSubmissionMessage(msg.Message);
+            const isOutbound =
+              !isNote &&
+              (lowerSender === "me" ||
+                lowerSender === "studio" ||
+                lowerSender === "admin" ||
+                lowerSender.includes("vendor") ||
+                lowerSender.includes("(ai)") ||
+                lowerSender.includes("you"));
+
             const timestamp = msg.Last_Contact_Date
               ? new Date(msg.Last_Contact_Date).toLocaleString([], {
                   dateStyle: "medium",
@@ -382,99 +367,80 @@ export default function HubConversation({
                 })
               : "";
 
-            // Render structured Form Submission Card
-            if (isForm) {
-              const parsed = parseFormSubmission(msg.Message);
-              return (
-                <div key={msg.Comm_ID} className="flex flex-col items-start">
-                  <div className="text-[11px] text-slate-400 font-medium mb-1 px-1">
-                    {timestamp} • {sender}
-                  </div>
-                  <div className="w-full max-w-[92%] sm:max-w-[85%] rounded-2xl border border-teal-200/80 bg-white shadow-2xs overflow-hidden">
-                    <div className="px-4 py-2.5 bg-teal-50/70 border-b border-teal-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-teal-900">
-                        <ClipboardList size={14} className="text-teal-700" />
-                        <span>{parsed.formTitle || "Inquiry Form Submission"}</span>
-                      </div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-teal-700 border border-teal-200/80">
-                        Form
-                      </span>
-                    </div>
-                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {parsed.fields.length > 0 ? (
-                        parsed.fields.map((field, idx) => (
-                          <div
-                            key={`${field.label}-${idx}`}
-                            className={field.value.length > 60 ? "sm:col-span-2" : ""}
-                          >
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                              {field.label}
-                            </div>
-                            <div className="text-xs sm:text-sm text-slate-800 mt-0.5 whitespace-pre-wrap break-words leading-relaxed">
-                              {field.value}
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="sm:col-span-2 text-xs sm:text-sm text-slate-700 whitespace-pre-wrap">
-                          {stripHtmlAndEntities(msg.Message)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
+            // 1. Structured Inquiry Summary Card for incoming form submissions
+            if (!isNote && !isOutbound) {
+              const parsedInquiry = parseInquiryMessage(msg.Message, {
+                type: msg.type,
+                fallbackService: inquiry.Service_Type,
+                fallbackEventDate: inquiry.Event_Date,
+                fallbackLeadSource: inquiry.Lead_Source,
+              });
+
+              if (parsedInquiry.isInquiry) {
+                return (
+                  <InquirySummaryCard
+                    key={msg.Comm_ID}
+                    parsed={parsedInquiry}
+                    sender={inquiry.Contact_Name || sender}
+                    timestamp={timestamp}
+                  />
+                );
+              }
             }
 
-            // Standard Email / Client Reply / Internal Note
-            const { subject: msgSubject, body: cleanBody } = extractSubjectAndBody(msg.Message || "");
-
+            // 2. Private Internal Note
             if (isNote) {
+              const cleanNote = stripHtmlAndEntities(msg.Message || "");
               return (
                 <div key={msg.Comm_ID} className="flex flex-col items-end">
-                  <div className="text-[11px] text-slate-400 font-medium mb-1 px-1">
+                  <div className="text-[11px] text-[#7C7F87] font-medium mb-1 px-1">
                     {timestamp} • Internal Note
                   </div>
-                  <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-amber-200 bg-amber-50/90 px-4 py-3 text-amber-950 shadow-2xs">
+                  <div className="max-w-[90%] sm:max-w-[78%] rounded-2xl rounded-br-sm border border-amber-200/90 bg-amber-50/90 px-4 py-3 text-amber-950 shadow-2xs">
                     <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 mb-1">
                       <StickyNote size={11} /> Private Note
                     </div>
                     <div className="text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">
-                      {cleanBody}
+                      {cleanNote}
                     </div>
                   </div>
                 </div>
               );
             }
 
+            // 3. Formatted Outgoing, Automated, or Synced Email Bubble
+            const parsedEmail = parseEmailMessage(msg.Message, sender, {
+              channel: msg.channel,
+              subject: msg.subject,
+            });
+
+            if (parsedEmail.isEmail || isOutbound) {
+              const displaySender = isOutbound
+                ? lowerSender === "me"
+                  ? "Me"
+                  : sender
+                : inquiry.Contact_Name || sender;
+              return (
+                <EmailMessageBubble
+                  key={msg.Comm_ID}
+                  parsed={parsedEmail}
+                  isOutbound={isOutbound}
+                  senderLabel={displaySender}
+                  timestamp={timestamp}
+                />
+              );
+            }
+
+            // 4. Plain Client Message Bubble
+            const cleanPlain = stripHtmlAndEntities(msg.Message || "");
             return (
-              <div
-                key={msg.Comm_ID}
-                className={`flex flex-col ${isClient ? "items-start" : "items-end"}`}
-              >
-                <div className="text-[11px] text-slate-400 font-medium mb-1 px-1">
-                  {timestamp} • {sender}
+              <div key={msg.Comm_ID} className="flex flex-col items-start">
+                <div className="text-[11px] text-[#7C7F87] font-medium mb-1 px-1">
+                  {timestamp} • {inquiry.Contact_Name || sender}
                 </div>
-                <div
-                  className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 shadow-2xs ${
-                    isClient
-                      ? "bg-white border border-slate-200 text-slate-800 rounded-bl-sm"
-                      : "bg-teal-700 text-white rounded-br-sm"
-                  }`}
-                >
-                  {msgSubject && (
-                    <div
-                      className={`text-[11px] font-bold pb-1.5 mb-1.5 border-b ${
-                        isClient
-                          ? "border-slate-100 text-slate-500"
-                          : "border-white/20 text-teal-100"
-                      }`}
-                    >
-                      Subject: {msgSubject}
-                    </div>
-                  )}
+                <div className="max-w-[90%] sm:max-w-[78%] rounded-2xl rounded-bl-sm bg-white border border-[#E6E3DC] px-4 py-3 text-[#1C1D22] shadow-2xs">
                   <div className="text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">
-                    {cleanBody}
+                    {cleanPlain}
                   </div>
                 </div>
               </div>

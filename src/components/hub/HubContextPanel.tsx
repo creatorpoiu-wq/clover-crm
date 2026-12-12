@@ -22,8 +22,8 @@ import {
 import {
   HubInquiry,
   getServiceBadgeStyle,
-  parseFormSubmission,
 } from "@/lib/hub-utils";
+import { parseInquiryMessage } from "@/utils/inquiryParser";
 
 interface HubContextPanelProps {
   inquiry: HubInquiry;
@@ -38,17 +38,23 @@ export default function HubContextPanel({
 }: HubContextPanelProps) {
   const [copiedPin, setCopiedPin] = useState(false);
 
-  // Combine latest message + any form submission message + Questionnaire_Data for rich metadata
+  // Combine latest message + any form submission message + Questionnaire_Data for clean deduplicated metadata
   const meta = useMemo(() => {
     const formMsg = messages.find((m) =>
-      /submitted form\s*:|form submission data\s*:/i.test(m.Message || "")
+      /submitted form\s*:|form submission data\s*:|location\s*\/?\s*venue\s*:/i.test(m.Message || "")
     );
-    return parseFormSubmission(
-      formMsg?.Message || inquiry.Message,
-      inquiry.Questionnaire_Data,
-      inquiry.Event_Date,
-      inquiry.Lead_Source
-    );
+    const parsed = parseInquiryMessage(formMsg?.Message || inquiry.Message, {
+      questionnaireData: inquiry.Questionnaire_Data,
+      fallbackService: inquiry.Service_Type,
+      fallbackEventDate: inquiry.Event_Date,
+      fallbackLeadSource: inquiry.Lead_Source,
+    });
+    return {
+      eventDate: parsed.eventDateFormatted,
+      venue: parsed.venue,
+      duration: parsed.coverageDuration,
+      leadSource: parsed.referralSource || inquiry.Lead_Source,
+    };
   }, [inquiry, messages]);
 
   const serviceBadge = getServiceBadgeStyle(inquiry.Service_Type);

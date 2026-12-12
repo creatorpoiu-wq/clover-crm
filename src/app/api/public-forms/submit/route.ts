@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { runAutomations } from '@/lib/automationEngine';
+import { sanitizeFormSubmissionRecord } from '@/utils/inquiryParser';
 
 function getServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -100,20 +101,16 @@ export async function POST(req: NextRequest) {
       contactId = newContact.Contact_ID;
     }
 
-    // Build field id → label map from the form schema
-    const fieldLabelMap: Record<string, string> = {};
-    if (form.fields) {
-      form.fields.forEach((f: any) => {
-        if (f.id && f.label) fieldLabelMap[f.id] = f.label;
-      });
-    }
+    // Sanitize & deduplicate form fields — strips internal `_` keys, Style Config, and duplicate labels
+    const { sanitizedMap: labeledFormData, entries: cleanEntries } = sanitizeFormSubmissionRecord(
+      formData,
+      Array.isArray(form.fields) ? form.fields : []
+    );
 
-    // Remap formData keys to human-readable labels before storing
-    const labeledFormData: Record<string, any> = {};
-    for (const [key, value] of Object.entries(formData)) {
-      const label = fieldLabelMap[key] || key; // fallback to raw key if no match
-      labeledFormData[label] = value;
-    }
+    const extractedEventDate =
+      labeledFormData['Event Date'] ||
+      getFieldByLabel(['event date', 'wedding date', 'session date', 'date']) ||
+      null;
 
     // 3. Create Inquiry
     const { data: newInquiry, error: inquiryError } = await supabase
@@ -122,8 +119,9 @@ export async function POST(req: NextRequest) {
         user_id: userId,
         Contact_ID: contactId,
         Service_Type: packageSelection || `Form Submission: ${form.title}`,
+        Event_Date: extractedEventDate,
         Pipeline_Stage: 'New Inquiry',
-        Questionnaire_Data: labeledFormData, // Store with readable labels
+        Questionnaire_Data: labeledFormData, // Store clean, deduplicated readable labels only
       })
       .select()
       .single();
@@ -140,18 +138,9 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({ inquiryId: newInquiry.Inquiry_ID }),
     }).catch((e) => console.error('AI draft auto-trigger (form) failed:', e));
 
-    // Map field IDs to their actual labels for readable output
-    const fieldMap: Record<string, string> = {};
-    if (form.fields) {
-      form.fields.forEach((f: any) => {
-        fieldMap[f.id] = f.label;
-      });
-    }
-
     let formSummaryText = `Submitted form: ${form.title}\n\n`;
-    for (const [label, value] of Object.entries(labeledFormData)) {
-      const displayValue = Array.isArray(value) ? value.join(', ') : value;
-      formSummaryText += `${label}:\n${displayValue}\n\n`;
+    for (const entry of cleanEntries) {
+      formSummaryText += `${entry.label}:\n${entry.value}\n\n`;
     }
 
     // 4. Log Communication

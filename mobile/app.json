@@ -15,7 +15,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.clovercrm.mobile",
       "infoPlist": {
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       }
     },
     "android": {
@@ -34,7 +36,9 @@
         {
           "color": "#0F766E"
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font"
     ],
     "extra": {
       "cloverApiUrl": "https://clover-crm.vercel.app"
