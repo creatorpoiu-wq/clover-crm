@@ -29,7 +29,6 @@ if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && [ -z "${CSC_NAME:-}" ] && [ -z "${CSC
   export CSC_NAME="$APPLE_SIGNING_IDENTITY"
 fi
 
-EXTRA_ARGS=()
 if [ "$PUBLISH_MODE" = "always" ]; then
   if [ -z "${GH_TOKEN:-}" ]; then
     echo "Error: GH_TOKEN is required to publish releases to GitHub Releases."
@@ -46,14 +45,14 @@ if [ -z "${CSC_NAME:-}" ] && [ -z "${CSC_LINK:-}" ]; then
     echo "Warning: No Developer ID signing certificate configured (APPLE_SIGNING_IDENTITY / CSC_LINK)."
     echo "         Auto-updates on macOS require a valid Developer ID Application signature."
   else
-    echo "    Note: No APPLE_SIGNING_IDENTITY or CSC_LINK set — running unsigned local build."
-    echo "          Set APPLE_SIGNING_IDENTITY (or CSC_LINK + CSC_KEY_PASSWORD) for distribution signing."
-    EXTRA_ARGS+=("-c.mac.identity=null")
+    echo "    Note: No APPLE_SIGNING_IDENTITY or CSC_LINK set — running ad-hoc signed local build."
+    echo "          Set APPLE_SIGNING_IDENTITY (or CSC_LINK + CSC_KEY_PASSWORD) for Developer ID signing & notarization."
+    export CSC_IDENTITY_AUTO_DISCOVERY=false
     export SKIP_NOTARIZE=1
   fi
 fi
 
-./node_modules/.bin/electron-builder --mac --universal --publish "$PUBLISH_MODE" "${EXTRA_ARGS[@]}"
+./node_modules/.bin/electron-builder --mac --universal --publish "$PUBLISH_MODE"
 
 echo "==> Step 3/3: Build artifacts in dist-desktop/:"
 ls -lh "$ROOT_DIR/dist-desktop/" | grep -E "(\.dmg|\.zip|latest-mac\.yml|\.blockmap)" || ls -lh "$ROOT_DIR/dist-desktop/"
