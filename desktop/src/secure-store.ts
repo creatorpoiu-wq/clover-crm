@@ -192,4 +192,16 @@ export class SecureDesktopStore {
     this.config.windowBounds = bounds;
     this.saveToDisk();
   }
+
+  getLastEmail(): string | null {
+    return typeof this.config.lastEmail === 'string' && this.config.lastEmail.trim()
+      ? this.config.lastEmail.trim()
+      : null;
+  }
+
+  setLastEmail(email: string | null): void {
+    const clean = (email || '').trim();
+    this.config.lastEmail = clean || null;
+    this.saveToDisk();
+  }
 }

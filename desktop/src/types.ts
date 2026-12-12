@@ -1,5 +1,7 @@
 export type SplitMode = 'off' | 'brief' | 'secondary';
 
+export type AuthPhase = 'splash' | 'login' | 'authenticated';
+
 export type UpdatePhase =
   | 'idle'
   | 'checking'
@@ -45,6 +47,7 @@ export interface PersistedDesktopConfig {
   pollIntervalMinutes: number;
   splitMode: SplitMode;
   secondaryPath: string;
+  lastEmail?: string | null;
   windowBounds?: WindowBoundsState;
 }
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { CloverLogo } from '../../components/auth/CloverLogo';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AuthStackParamList } from '../../navigation/types';
 import { useAuth } from '../../store/AuthContext';
@@ -24,6 +25,7 @@ export const SignUpScreen: React.FC<Props> = ({ navigation }) => {
   const [studioName, setStudioName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -69,13 +71,17 @@ export const SignUpScreen: React.FC<Props> = ({ navigation }) => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => navigation.goBack()}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.ink} />
-        </TouchableOpacity>
+        <View style={styles.topRow}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel="Back to Sign In"
+          >
+            <Ionicons name="arrow-back" size={20} color={colors.ink} />
+          </TouchableOpacity>
+          <CloverLogo variant="brand" size="sm" />
+        </View>
 
         <Text style={typography.heroTitle}>Create your studio</Text>
         <Text style={styles.subtitle}>
@@ -135,14 +141,28 @@ export const SignUpScreen: React.FC<Props> = ({ navigation }) => {
         />
 
         <Text style={styles.label}>Password</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="At least 6 characters"
-          placeholderTextColor={colors.subtle}
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
+        <View style={styles.passwordWrap}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="At least 6 characters"
+            placeholderTextColor={colors.subtle}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={password}
+            onChangeText={setPassword}
+          />
+          <TouchableOpacity
+            style={styles.toggleVisibilityBtn}
+            onPress={() => setShowPassword((prev) => !prev)}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+          >
+            <Text style={styles.toggleVisibilityText}>
+              {showPassword ? 'Hide' : 'Show'}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           style={[styles.primaryBtn, submitting && styles.disabledBtn]}
@@ -175,6 +195,12 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginBottom: spacing.xl,
+  },
   backBtn: {
     width: 44,
     height: 44,
@@ -184,7 +210,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xl,
   },
   subtitle: {
     fontSize: 14.5,
@@ -256,11 +281,40 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.ink,
   },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: touchTarget.minHeight + 2,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: touchTarget.minHeight + 2,
+    paddingHorizontal: spacing.md + 2,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  toggleVisibilityBtn: {
+    minWidth: 56,
+    minHeight: touchTarget.minHeight + 2,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toggleVisibilityText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.muted,
+  },
   primaryBtn: {
     marginTop: spacing.xxl,
     minHeight: 52,
     borderRadius: radius.pill,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.brandMint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -286,6 +340,6 @@ const styles = StyleSheet.create({
   footerLink: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.mint,
+    color: colors.brandMint,
   },
 });

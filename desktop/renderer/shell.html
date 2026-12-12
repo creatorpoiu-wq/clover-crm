@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Clover Studio</title>
   <link rel="stylesheet" href="./shell.css" />
+  <link rel="stylesheet" href="./auth/auth.css" />
 </head>
-<body>
+<body class="auth-active" style="background:#35885B;">
+  <!-- Full-Bleed Brand Mint-Green Splash Screen (#35885B — immediate paint, zero white flash) -->
+  <div id="clover-splash" class="clover-splash" aria-label="Loading Clover Studio"></div>
+
+  <!-- Clean Editorial Login Screen (#FAF9F6 warm ivory, centered card, zero photos) -->
+  <div id="clover-login" class="clover-login is-hidden" aria-label="Sign in to Clover Studio"></div>
+
   <header id="topbar" class="topbar">
     <div class="topbar-left">
       <div class="nav-history">
@@ -74,6 +81,10 @@
     </div>
   </aside>
 
+  <script src="./auth/clover-logo.js"></script>
+  <script src="./auth/splash-screen.js"></script>
+  <script src="./auth/auth-form.js"></script>
+  <script src="./auth/login-screen.js"></script>
   <script src="./shell.js"></script>
 </body>
 </html>

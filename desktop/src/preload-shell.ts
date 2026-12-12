@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { AppUpdateState, DesktopSettingsPublic, SplitMode, WidgetSummaryPayload } from './types';
+import {
+  AppUpdateState,
+  AuthPhase,
+  DesktopSettingsPublic,
+  SplitMode,
+  WidgetSummaryPayload,
+} from './types';
 
 export interface ShellStatePayload {
+  authPhase: AuthPhase;
+  appVersion: string;
+  lastEmail: string | null;
   currentPath: string;
   currentUrl: string;
   canGoBack: boolean;
@@ -14,6 +23,13 @@ export interface ShellStatePayload {
   summaryError?: string;
   update: AppUpdateState;
   platform: NodeJS.Platform;
+}
+
+export interface DesktopAuthResult {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  requiresEmailConfirmation?: boolean;
 }
 
 contextBridge.exposeInMainWorld('cloverShell', {
@@ -30,6 +46,17 @@ contextBridge.exposeInMainWorld('cloverShell', {
   copyCurrentUrl: () => ipcRenderer.invoke('shell:copy-url'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
+  authSignIn: (payload: { email: string; password: string }): Promise<DesktopAuthResult> =>
+    ipcRenderer.invoke('auth:sign-in', payload),
+  authSignUp: (payload: {
+    fullName: string;
+    studioName: string;
+    email: string;
+    password: string;
+  }): Promise<DesktopAuthResult> => ipcRenderer.invoke('auth:sign-up', payload),
+  authForgotPassword: (payload: { email: string }): Promise<DesktopAuthResult> =>
+    ipcRenderer.invoke('auth:forgot-password', payload),
+  authGoogleSignIn: (): Promise<DesktopAuthResult> => ipcRenderer.invoke('auth:google-oauth'),
   onStateChange: (cb: (state: ShellStatePayload) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: ShellStatePayload) => cb(state);
     ipcRenderer.on('shell:state', handler);

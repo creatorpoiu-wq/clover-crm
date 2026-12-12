@@ -20,6 +20,13 @@ export const colors = {
   mintSoft: '#EAF5F1',
   mintBorder: '#C3E3D8',
 
+  // Clover signature brand mint palette (Splash Screen & Primary Auth CTAs)
+  brandMint: '#35885B',
+  brandMintDark: '#2A704A',
+  brandMintSoft: '#EBF5EF',
+  brandMintBorder: '#C3DFCE',
+  splashBg: '#35885B',
+
   amber: '#B45309',
   amberSoft: '#FEF3C7',
   amberBorder: '#FDE68A',

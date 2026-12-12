@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import Constants from 'expo-constants';
 import { AuthUser } from '../types';
 import { cloverApi } from '../services/api/cloverApi';
 import {
@@ -24,6 +25,7 @@ interface AuthContextValue {
     password: string;
   }) => Promise<{ error: string | null; requiresEmailConfirmation?: boolean }>;
   signInWithGoogle: () => Promise<{ error: string | null }>;
+  resetPassword: (email: string) => Promise<{ error: string | null }>;
   enablePushNotifications: () => Promise<{ status: 'granted' | 'denied' | 'simulator' }>;
   signOut: () => Promise<void>;
 }
@@ -153,6 +155,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res;
   }, []);
 
+  const resetPassword = useCallback(async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed) {
+      return { error: 'Enter your email address to receive reset instructions.' };
+    }
+    try {
+      const supabase = getSupabaseClient();
+      const baseUrl = (
+        process.env.EXPO_PUBLIC_CLOVER_API_URL ||
+        (Constants.expoConfig?.extra?.cloverApiUrl as string | undefined) ||
+        'https://clover-crm.vercel.app'
+      ).replace(/\/+$/, '');
+
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+        redirectTo: `${baseUrl}/auth/confirm?next=/dashboard/settings`,
+      });
+      if (error) return { error: error.message };
+      return { error: null };
+    } catch (err) {
+      return {
+        error: err instanceof Error ? err.message : 'Unable to send password reset email.',
+      };
+    }
+  }, []);
+
   const enablePushNotifications = useCallback(async () => {
     try {
       const res = await registerForPushNotificationsAsync();
@@ -198,6 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithEmail,
         signUpWithEmail,
         signInWithGoogle,
+        resetPassword,
         enablePushNotifications,
         signOut,
       }}

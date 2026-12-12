@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import {
   createNavigationContainerRef,
   DefaultTheme,
@@ -12,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { QuickActionSheet } from '../components/QuickActionSheet';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
+import { SplashScreen } from '../screens/auth/SplashScreen';
 import { GalleriesScreen } from '../screens/galleries/GalleriesScreen';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { InboxScreen } from '../screens/inbox/InboxScreen';
@@ -106,6 +108,12 @@ export const RootNavigator: React.FC = () => {
   const { user, isHydrating, needsOnboardingWizard } = useAuth();
   const { inquiries } = useStudioData();
   const [quickSheetVisible, setQuickSheetVisible] = useState(false);
+  const [splashVisible, setSplashVisible] = useState(true);
+
+  // Release native launch screen once our matching #35885B SplashScreen is mounted (zero white flash)
+  const handleRootLayout = useCallback(() => {
+    void ExpoSplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   // Wire up push notification tap deep-linking into exact screens
   useEffect(() => {
@@ -135,50 +143,57 @@ export const RootNavigator: React.FC = () => {
     return () => subscription.remove();
   }, [inquiries]);
 
-  if (isHydrating) {
-    return (
-      <View style={styles.loader}>
-        <ActivityIndicator size="large" color={colors.mint} />
-      </View>
-    );
-  }
-
   return (
-    <NavigationContainer ref={navigationRef} theme={CloverNavTheme}>
-      {!user ? (
-        <AuthStack.Navigator screenOptions={{ headerShown: false }}>
-          <AuthStack.Screen name="Login" component={LoginScreen} />
-          <AuthStack.Screen name="SignUp" component={SignUpScreen} />
-        </AuthStack.Navigator>
-      ) : (
-        <>
-          <RootStack.Navigator
-            initialRouteName={needsOnboardingWizard ? 'CompanyInfo' : 'MainTabs'}
-            screenOptions={{ headerShown: false }}
-          >
-            <RootStack.Screen name="MainTabs">
-              {() => <MainTabsNavigator onOpenQuickAction={() => setQuickSheetVisible(true)} />}
-            </RootStack.Screen>
-            <RootStack.Screen
-              name="CompanyInfo"
-              component={CompanyInfoStepScreen}
-              initialParams={{ fromWizard: needsOnboardingWizard }}
-            />
-            <RootStack.Screen name="Integrations" component={IntegrationsStepScreen} />
-            <RootStack.Screen name="ThreadDetail" component={ThreadDetailScreen} />
-            <RootStack.Screen name="ProjectDetail" component={ProjectDetailScreen} />
-            <RootStack.Screen name="Contacts" component={ContactsScreen} />
-            <RootStack.Screen name="Finance" component={FinanceScreen} />
-            <RootStack.Screen name="Settings" component={SettingsScreen} />
-          </RootStack.Navigator>
+    <View style={styles.rootWrap} onLayout={handleRootLayout}>
+      {!isHydrating ? (
+        <NavigationContainer ref={navigationRef} theme={CloverNavTheme}>
+          {!user ? (
+            <AuthStack.Navigator
+              screenOptions={{ headerShown: false, animation: 'fade' }}
+            >
+              <AuthStack.Screen name="Login" component={LoginScreen} />
+              <AuthStack.Screen name="SignUp" component={SignUpScreen} />
+            </AuthStack.Navigator>
+          ) : (
+            <>
+              <RootStack.Navigator
+                initialRouteName={needsOnboardingWizard ? 'CompanyInfo' : 'MainTabs'}
+                screenOptions={{ headerShown: false }}
+              >
+                <RootStack.Screen name="MainTabs">
+                  {() => (
+                    <MainTabsNavigator onOpenQuickAction={() => setQuickSheetVisible(true)} />
+                  )}
+                </RootStack.Screen>
+                <RootStack.Screen
+                  name="CompanyInfo"
+                  component={CompanyInfoStepScreen}
+                  initialParams={{ fromWizard: needsOnboardingWizard }}
+                />
+                <RootStack.Screen name="Integrations" component={IntegrationsStepScreen} />
+                <RootStack.Screen name="ThreadDetail" component={ThreadDetailScreen} />
+                <RootStack.Screen name="ProjectDetail" component={ProjectDetailScreen} />
+                <RootStack.Screen name="Contacts" component={ContactsScreen} />
+                <RootStack.Screen name="Finance" component={FinanceScreen} />
+                <RootStack.Screen name="Settings" component={SettingsScreen} />
+              </RootStack.Navigator>
 
-          <QuickActionSheet
-            visible={quickSheetVisible}
-            onClose={() => setQuickSheetVisible(false)}
-          />
-        </>
-      )}
-    </NavigationContainer>
+              <QuickActionSheet
+                visible={quickSheetVisible}
+                onClose={() => setQuickSheetVisible(false)}
+              />
+            </>
+          )}
+        </NavigationContainer>
+      ) : null}
+
+      {splashVisible ? (
+        <SplashScreen
+          isReady={!isHydrating}
+          onFadeComplete={() => setSplashVisible(false)}
+        />
+      ) : null}
+    </View>
   );
 };
 
@@ -186,11 +201,9 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  loader: {
+  rootWrap: {
     flex: 1,
-    backgroundColor: colors.canvas,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: colors.splashBg,
   },
   tabBar: {
     backgroundColor: colors.surface,

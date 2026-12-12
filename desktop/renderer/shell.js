@@ -27,8 +27,25 @@ const secondarySelect = document.getElementById('secondary-route-select');
 const briefContainer = document.getElementById('brief-container');
 const briefStudioName = document.getElementById('brief-studio-name');
 const briefBody = document.getElementById('brief-body');
+const splashHost = document.getElementById('clover-splash');
+const loginHost = document.getElementById('clover-login');
+
+const splashController = window.CloverSplashScreen
+  ? window.CloverSplashScreen.mount(splashHost, { version: '1.0.0' })
+  : null;
+
+const loginController = window.CloverLoginScreen
+  ? window.CloverLoginScreen.mount(loginHost, {
+      onSignIn: (payload) => window.cloverShell.authSignIn(payload),
+      onSignUp: (payload) => window.cloverShell.authSignUp(payload),
+      onForgotPassword: (payload) => window.cloverShell.authForgotPassword(payload),
+      onGoogleSignIn: () => window.cloverShell.authGoogleSignIn(),
+      onOpenSettings: () => window.cloverShell.openSettings(),
+    })
+  : null;
 
 let latestState = null;
+let lastAuthPhase = 'splash';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -158,11 +175,44 @@ function renderBrief(state) {
   });
 }
 
+function applyAuthPhase(state) {
+  const phase = state.authPhase || 'authenticated';
+  if (state.appVersion && splashController) {
+    splashController.setVersion(state.appVersion);
+  }
+
+  if (phase === 'splash') {
+    document.body.classList.add('auth-active');
+    document.body.style.background = '#35885B';
+    splashController?.show();
+    loginController?.hide();
+  } else if (phase === 'login') {
+    document.body.classList.add('auth-active');
+    document.body.style.background = '#FAF9F6';
+    if (lastAuthPhase !== 'login') {
+      loginController?.show(state.lastEmail || '');
+      splashController?.hideSmooth();
+    }
+  } else {
+    document.body.classList.remove('auth-active');
+    document.body.style.background = '#FAF9F6';
+    if (lastAuthPhase !== 'authenticated') {
+      loginController?.hide();
+      loginController?.reset();
+      splashController?.hideSmooth();
+    }
+  }
+
+  lastAuthPhase = phase;
+}
+
 function applyState(state) {
   latestState = state;
   if (state.platform === 'darwin') {
     document.body.classList.add('platform-darwin');
   }
+
+  applyAuthPhase(state);
 
   btnBack.disabled = !state.canGoBack;
   btnForward.disabled = !state.canGoForward;

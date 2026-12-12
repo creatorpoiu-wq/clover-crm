@@ -19,13 +19,14 @@ import {
 import { CloverBackgroundPoller } from './poller';
 import { isInternalCloverUrl, parseCloverProtocolUrl, sanitizeCloverPath } from './protocol';
 import { SecureDesktopStore } from './secure-store';
-import { AppUpdateState, SplitMode, WidgetSummaryPayload } from './types';
+import { AppUpdateState, AuthPhase, SplitMode, WidgetSummaryPayload } from './types';
 import { CloverAutoUpdater } from './updater';
 
 const TOP_BAR_HEIGHT = 48;
 const SPLIT_PANEL_WIDTH = 340;
 const SECONDARY_HEADER_HEIGHT = 38;
 const CLOVER_PARTITION = 'persist:clover-studio';
+const BRAND_MINT_BG = '#35885B';
 
 let mainWindow: BrowserWindow | null = null;
 let workspaceView: WebContentsView | null = null;
@@ -37,6 +38,7 @@ let poller: CloverBackgroundPoller;
 let updater: CloverAutoUpdater;
 let trayController: CloverTrayController | null = null;
 
+let authPhase: AuthPhase = 'splash';
 let currentPath = '/dashboard';
 let currentUrl = '';
 let isLoading = true;
@@ -90,6 +92,9 @@ function showAndFocusWindow(): void {
 function buildShellState() {
   const settings = store.getPublicSettings();
   return {
+    authPhase,
+    appVersion: app.getVersion(),
+    lastEmail: store.getLastEmail(),
     currentPath,
     currentUrl: currentUrl || getTargetUrl(currentPath),
     canGoBack: workspaceView?.webContents.navigationHistory.canGoBack() ?? false,
@@ -129,19 +134,27 @@ function broadcastShellState(): void {
 function layoutViews(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const [winW, winH] = mainWindow.getContentSize();
+  const isAuthed = authPhase === 'authenticated';
   const contentHeight = Math.max(200, winH - TOP_BAR_HEIGHT);
   const settings = store.getPublicSettings();
-  const canSplit = winW >= 960 && settings.splitMode !== 'off';
+  const canSplit = isAuthed && winW >= 960 && settings.splitMode !== 'off';
   const splitWidth = canSplit ? SPLIT_PANEL_WIDTH : 0;
   const primaryWidth = Math.max(360, winW - splitWidth);
 
   if (workspaceView) {
-    workspaceView.setBounds({
-      x: 0,
-      y: TOP_BAR_HEIGHT,
-      width: primaryWidth,
-      height: contentHeight,
-    });
+    if (isAuthed) {
+      if (!mainWindow.contentView.children.includes(workspaceView)) {
+        mainWindow.contentView.addChildView(workspaceView);
+      }
+      workspaceView.setBounds({
+        x: 0,
+        y: TOP_BAR_HEIGHT,
+        width: primaryWidth,
+        height: contentHeight,
+      });
+    } else if (mainWindow.contentView.children.includes(workspaceView)) {
+      mainWindow.contentView.removeChildView(workspaceView);
+    }
   }
 
   if (secondaryView) {
@@ -169,14 +182,74 @@ function layoutViews(): void {
       mainWindow.contentView.addChildView(overlayView);
       overlayView.setBounds({
         x: 0,
-        y: TOP_BAR_HEIGHT,
+        y: isAuthed ? TOP_BAR_HEIGHT : 0,
         width: winW,
-        height: contentHeight,
+        height: isAuthed ? contentHeight : winH,
       });
       overlayView.webContents.focus();
     } else if (mainWindow.contentView.children.includes(overlayView)) {
       mainWindow.contentView.removeChildView(overlayView);
     }
+  }
+}
+
+function enterAuthenticatedWorkspace(routePath = '/dashboard'): void {
+  const targetRoute = pendingProtocolPath || routePath;
+  pendingProtocolPath = null;
+  authPhase = 'authenticated';
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor('#FAF9F6');
+  }
+  navigateWorkspace(targetRoute);
+  if (store.getPublicSettings().splitMode === 'secondary' && secondaryView) {
+    const secPath = store.getPublicSettings().secondaryPath || '/dashboard/calendar';
+    void secondaryView.webContents.loadURL(getTargetUrl(secPath)).catch(() => {});
+  }
+}
+
+function enterLoginScreen(): void {
+  authPhase = 'login';
+  isLoading = false;
+  isOffline = false;
+  offlineMessage = '';
+  if (overlayMode === 'offline' || overlayMode === 'palette') {
+    overlayMode = 'none';
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor('#FAF9F6');
+  }
+  layoutViews();
+  broadcastShellState();
+}
+
+async function verifyDesktopSession(): Promise<boolean> {
+  const baseUrl = store.getBaseUrl();
+  const cloverSession = session.fromPartition(CLOVER_PARTITION);
+
+  try {
+    const res = await cloverSession.fetch(`${baseUrl}/api/desktop/auth`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { authenticated?: boolean; user?: { email?: string } };
+      if (data?.user?.email) {
+        store.setLastEmail(data.user.email);
+      }
+      return Boolean(data?.authenticated);
+    }
+  } catch {
+    // Fall through to legacy /api/auth check
+  }
+
+  try {
+    const fallback = await cloverSession.fetch(`${baseUrl}/api/auth`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    return fallback.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -315,11 +388,18 @@ function attachWebViewNavigationRules(view: WebContentsView, isPrimary: boolean)
 
     const syncUrl = (url: string) => {
       currentUrl = url;
+      let pathname = '';
       try {
         const parsed = new URL(url);
+        pathname = parsed.pathname;
         currentPath = `${parsed.pathname}${parsed.search}`;
       } catch {
         // ignore
+      }
+      // If the Clover web app signed out and redirected to /login, transition cleanly to native Desktop Login
+      if (pathname === '/login' || pathname.startsWith('/login/')) {
+        enterLoginScreen();
+        return;
       }
       isOffline = false;
       offlineMessage = '';
@@ -357,7 +437,7 @@ function createMainWindow(): void {
     minWidth: 860,
     minHeight: 620,
     title: 'Clover Studio',
-    backgroundColor: '#FAF9F6',
+    backgroundColor: BRAND_MINT_BG,
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: isMac ? { x: 14, y: 16 } : undefined,
     webPreferences: {
@@ -399,11 +479,11 @@ function createMainWindow(): void {
   });
   overlayView.setBackgroundColor('#00000000');
 
-  mainWindow.contentView.addChildView(workspaceView);
-
+  // Keep workspaceView detached during initial mint-green Splash & Login phases
   attachWebViewNavigationRules(workspaceView, true);
   attachWebViewNavigationRules(secondaryView, false);
 
+  authPhase = 'splash';
   const rendererDir = path.resolve(__dirname, '../renderer');
   void mainWindow.loadFile(path.join(rendererDir, 'shell.html'));
   void overlayView.webContents.loadFile(path.join(rendererDir, 'overlay.html'));
@@ -445,12 +525,25 @@ function createMainWindow(): void {
 
   const initialPath = pendingProtocolPath || '/dashboard';
   pendingProtocolPath = null;
-  navigateWorkspace(initialPath);
 
-  if (store.getPublicSettings().splitMode === 'secondary') {
-    const secPath = store.getPublicSettings().secondaryPath || '/dashboard/calendar';
-    void secondaryView.webContents.loadURL(getTargetUrl(secPath)).catch(() => {});
-  }
+  // Check session cleanly while showing the brand mint-green Splash Screen
+  void (async () => {
+    const startedAt = Date.now();
+    const isAuthenticated = await verifyDesktopSession();
+    const elapsed = Date.now() - startedAt;
+    const minSplashMs = 550;
+    if (elapsed < minSplashMs) {
+      await new Promise((resolve) => setTimeout(resolve, minSplashMs - elapsed));
+    }
+
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    if (isAuthenticated) {
+      enterAuthenticatedWorkspace(initialPath);
+    } else {
+      enterLoginScreen();
+    }
+  })();
 }
 
 function registerIpcHandlers(): void {
@@ -646,6 +739,204 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updater:install', () => {
     return { ok: updater.quitAndInstall() };
   });
+
+  ipcMain.handle(
+    'auth:sign-in',
+    async (_e, payload: { email?: string; password?: string }) => {
+      const baseUrl = store.getBaseUrl();
+      const cloverSession = session.fromPartition(CLOVER_PARTITION);
+      const email = String(payload?.email || '').trim();
+      const password = String(payload?.password || '');
+
+      try {
+        const res = await cloverSession.fetch(`${baseUrl}/api/desktop/auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ action: 'signin', email, password }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          error?: string;
+        };
+
+        if (!res.ok || !data?.success) {
+          return {
+            ok: false,
+            error: data?.error || 'Invalid email or password.',
+          };
+        }
+
+        store.setLastEmail(email);
+        enterAuthenticatedWorkspace('/dashboard');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to reach Clover to sign in.',
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'auth:sign-up',
+    async (
+      _e,
+      payload: { fullName?: string; studioName?: string; email?: string; password?: string }
+    ) => {
+      const baseUrl = store.getBaseUrl();
+      const cloverSession = session.fromPartition(CLOVER_PARTITION);
+      const email = String(payload?.email || '').trim();
+
+      try {
+        const res = await cloverSession.fetch(`${baseUrl}/api/desktop/auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            action: 'signup',
+            fullName: payload?.fullName || '',
+            studioName: payload?.studioName || '',
+            email,
+            password: payload?.password || '',
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          authenticated?: boolean;
+          requiresEmailConfirmation?: boolean;
+          error?: string;
+        };
+
+        if (!res.ok || !data?.success) {
+          return {
+            ok: false,
+            error: data?.error || 'Could not create studio account.',
+          };
+        }
+
+        store.setLastEmail(email);
+        if (data.authenticated) {
+          enterAuthenticatedWorkspace('/dashboard/settings');
+        }
+        return {
+          ok: true,
+          requiresEmailConfirmation: Boolean(data.requiresEmailConfirmation),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to create studio account.',
+        };
+      }
+    }
+  );
+
+  ipcMain.handle('auth:forgot-password', async (_e, payload: { email?: string }) => {
+    const baseUrl = store.getBaseUrl();
+    const cloverSession = session.fromPartition(CLOVER_PARTITION);
+    const email = String(payload?.email || '').trim();
+
+    try {
+      const res = await cloverSession.fetch(`${baseUrl}/api/desktop/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'forgot', email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data?.success) {
+        return { ok: false, error: data?.error || 'Could not send password reset email.' };
+      }
+      return { ok: true, message: data.message };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send password reset email.',
+      };
+    }
+  });
+
+  ipcMain.handle('auth:google-oauth', async () => {
+    const baseUrl = store.getBaseUrl();
+    const cloverSession = session.fromPartition(CLOVER_PARTITION);
+
+    try {
+      const res = await cloverSession.fetch(`${baseUrl}/api/desktop/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'google' }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        url?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data?.success || !data?.url) {
+        return { ok: false, error: data?.error || 'Unable to start Google sign-in.' };
+      }
+
+      return await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        let settled = false;
+        const finish = (result: { ok: boolean; error?: string }) => {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+        };
+
+        const authWin = new BrowserWindow({
+          width: 500,
+          height: 660,
+          parent: mainWindow || undefined,
+          modal: false,
+          title: 'Sign in with Google — Clover',
+          backgroundColor: '#FAF9F6',
+          autoHideMenuBar: true,
+          webPreferences: {
+            session: cloverSession,
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+          },
+        });
+
+        const checkCompletion = (navUrl: string) => {
+          try {
+            const parsed = new URL(navUrl);
+            const targetBase = new URL(baseUrl);
+            if (
+              parsed.host === targetBase.host &&
+              parsed.pathname.startsWith('/dashboard')
+            ) {
+              if (!authWin.isDestroyed()) authWin.close();
+              enterAuthenticatedWorkspace(`${parsed.pathname}${parsed.search}`);
+              finish({ ok: true });
+            }
+          } catch {
+            // ignore
+          }
+        };
+
+        authWin.webContents.on('did-navigate', (_ev, navUrl) => checkCompletion(navUrl));
+        authWin.webContents.on('did-redirect-navigation', (_ev, navUrl) => checkCompletion(navUrl));
+        authWin.on('closed', () => finish({ ok: false, error: 'Google sign-in was cancelled.' }));
+
+        void authWin.loadURL(data.url!).catch(() => {
+          if (!authWin.isDestroyed()) authWin.close();
+          finish({ ok: false, error: 'Could not open Google sign-in window.' });
+        });
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Google sign-in failed.',
+      };
+    }
+  });
 }
 
 // Handle macOS `clover://` deep links from the macOS Desktop Widget
@@ -653,10 +944,11 @@ app.on('open-url', (event, url) => {
   event.preventDefault();
   const parsedPath = parseCloverProtocolUrl(url);
   if (!parsedPath) return;
-  if (mainWindow && workspaceView) {
+  if (mainWindow && workspaceView && authPhase === 'authenticated') {
     navigateWorkspace(parsedPath);
   } else {
     pendingProtocolPath = parsedPath;
+    showAndFocusWindow();
   }
 });
 
@@ -666,7 +958,12 @@ app.on('second-instance', (_event, argv) => {
   if (protoArg) {
     const parsedPath = parseCloverProtocolUrl(protoArg);
     if (parsedPath) {
-      navigateWorkspace(parsedPath);
+      if (authPhase === 'authenticated') {
+        navigateWorkspace(parsedPath);
+      } else {
+        pendingProtocolPath = parsedPath;
+        showAndFocusWindow();
+      }
       return;
     }
   }
