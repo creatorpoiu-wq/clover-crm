@@ -9,14 +9,17 @@ Native macOS 14+ (Sonoma & Sequoia) SwiftUI companion app + `WidgetKit` extensio
    - Click **Generate Widget Token** and copy both your **Clover Base URL** and your `clv_w_...` token.
    - *(Optional)* You can also set `CLOVER_WIDGET_API_KEY` + `CLOVER_WIDGET_USER_ID` as server environment variables.
 
-2. **Open & Run in Xcode:**
-   - Open `macos-widget/CloverWidget.xcodeproj` in Xcode 15+.
-   - Select your **Apple Developer Team** under *Signing & Capabilities* on both `CloverWidgetApp` and `CloverWidgetExtension` targets (and ensure the App Group `group.com.clovercrm.widget` matches in `CloverWidgetStore.swift` and both `.entitlements` files).
-   - Build & Run `CloverWidgetApp`.
+2. **Install Permanently to `/Applications` (Important!):**
+   - Do **not** leave the widget running only inside Xcode's *WidgetKit Simulator* — macOS removes temporary simulator widgets as soon as Simulator closes.
+   - Instead, open `macos-widget/CloverWidget.xcodeproj` in Xcode, select your **Apple Developer Team** under *Signing & Capabilities* on both targets, and run the 1-command installer:
+     ```bash
+     ./macos-widget/install-desktop-widget.sh
+     ```
+   - This builds a **Release** `CloverWidgetApp.app`, installs it into `/Applications/CloverWidgetApp.app`, and registers the WidgetKit extension permanently with macOS.
 
 3. **Connect & Pin the Widget:**
-   - Paste your **Clover Base URL** and **Widget Token** into the companion app and click **Save, Test & Refresh Widget**.
-   - Right-click your Mac desktop → **Edit Widgets…** → search **Clover Studio** → add **Medium** or **Large**.
+   - Launch **CloverWidgetApp** from `/Applications`, paste your **Clover Base URL** and **Widget Token**, and click **Save, Test & Refresh Widget**.
+   - Right-click your real Mac desktop → **Edit Widgets…** → search **Clover Studio** → add **Medium** or **Large**. It will stay pinned permanently even after closing Xcode and rebooting.
 
 ## Security & Offline Behavior
 - Widget tokens are stored securely in **macOS Keychain** (`CloverWidgetStore.swift`), never in source code.

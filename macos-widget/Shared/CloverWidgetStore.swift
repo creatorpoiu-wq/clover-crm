@@ -1,18 +1,30 @@
 import Foundation
 import Security
 
-/// Persists Clover base URL and offline snapshot cache in an App Group UserDefaults suite,
-/// and stores the user's private read-only widget token securely in the macOS Keychain.
+/// Persists Clover base URL, read-only widget token, and offline snapshot cache
+/// across both CloverWidgetApp and CloverWidgetExtension via the signed macOS App Group container
+/// (`$(TeamIdentifierPrefix)com.clovercrm.widget`) and macOS Keychain.
 final class CloverWidgetStore {
     static let shared = CloverWidgetStore()
 
-    /// Update this App Group identifier to match your Apple Developer Team signing settings in Xcode.
-    static let appGroupID = "group.com.clovercrm.widget"
+    /// Resolved automatically from Info.plist (`$(TeamIdentifierPrefix)com.clovercrm.widget`)
+    /// so macOS App Sandbox shares storage cleanly between Host App and WidgetKit Extension.
+    static let appGroupID: String = {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "CloverAppGroupID") as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !trimmed.contains("$(") {
+                return trimmed
+            }
+        }
+        return "group.com.clovercrm.widget"
+    }()
+
     private static let keychainService = "com.clovercrm.macos.widget"
     private static let keychainAccount = "clover_widget_token"
 
     private enum Keys {
         static let baseURL = "clover_widget_base_url"
+        static let sharedReadOnlyToken = "clover_widget_readonly_token"
         static let cachedSummaryData = "clover_widget_cached_summary"
         static let lastSyncDate = "clover_widget_last_sync_date"
     }
@@ -34,20 +46,31 @@ final class CloverWidgetStore {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             defaults.set(trimmed, forKey: Keys.baseURL)
+            defaults.synchronize()
         }
     }
 
-    // MARK: - Keychain Token Storage
+    // MARK: - Token Storage (Keychain + Sandboxed App Group Container)
 
     var widgetToken: String {
-        get { readKeychainToken() ?? "" }
+        get {
+            if let kc = readKeychainToken(), !kc.isEmpty {
+                return kc
+            }
+            return defaults.string(forKey: Keys.sharedReadOnlyToken)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
         set {
             let cleaned = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if cleaned.isEmpty {
                 deleteKeychainToken()
+                defaults.removeObject(forKey: Keys.sharedReadOnlyToken)
             } else {
                 saveKeychainToken(cleaned)
+                // Also mirror into the sandboxed App Group container so WidgetKit Extension
+                // can read it reliably even with Personal Team signing (where Keychain groups aren't shared).
+                defaults.set(cleaned, forKey: Keys.sharedReadOnlyToken)
             }
+            defaults.synchronize()
         }
     }
 
@@ -61,6 +84,7 @@ final class CloverWidgetStore {
         if let data = try? JSONEncoder().encode(summary) {
             defaults.set(data, forKey: Keys.cachedSummaryData)
             defaults.set(Date(), forKey: Keys.lastSyncDate)
+            defaults.synchronize()
         }
     }
 
@@ -76,6 +100,7 @@ final class CloverWidgetStore {
     func clearCache() {
         defaults.removeObject(forKey: Keys.cachedSummaryData)
         defaults.removeObject(forKey: Keys.lastSyncDate)
+        defaults.synchronize()
     }
 
     // MARK: - Keychain Primitives
