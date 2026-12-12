@@ -33,7 +33,7 @@ import {
 } from "@/lib/finance-utils";
 import FinanceKpiStrip from "@/components/finance/FinanceKpiStrip";
 import ExpensesSection from "@/components/finance/ExpensesSection";
-import { printContractPdf, printInvoicePdf } from "@/lib/pdf-document";
+import PdfPreviewModal, { type PdfPreviewSource } from "@/components/PdfPreviewModal";
 
 interface InquiryOption {
   Inquiry_ID: number;
@@ -100,6 +100,7 @@ export default function FinancePage() {
   const [showContractForm, setShowContractForm] = useState(false);
   const [contractForm, setContractForm] = useState({ inquiryId: "", contractText: "This agreement is between the Service Provider and the Client...", status: "Draft", sentDate: "" });
   const [viewContract, setViewContract] = useState<Contract | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewSource | null>(null);
   const [showFullBuilder, setShowFullBuilder] = useState(false);
   const [builderType, setBuilderType] = useState<"Contract" | "Proposal">("Contract");
   const [builderDrafts, setBuilderDrafts] = useState<{Draft_ID:number;Title:string;Status:string;Updated_At:string;Signers:string;Type?:string}[]>([]);
@@ -521,97 +522,36 @@ export default function FinancePage() {
         onQuickLogExpense={() => openExpenseForm()}
       />
 
-      {viewContract && (
-        <div className="mobile-overlay open" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', zIndex: 100 }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '860px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', backgroundColor: 'var(--background)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem' }}>
-              <div>
-                <h2 className="section-header" style={{ marginBottom: 4, border: 'none' }}>{viewContract.Contract_Title || 'Contract Document'}</h2>
-                {viewContract.Status === 'Signed' && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 20, background: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: 12 }}>✓ Signed {viewContract.Signed_Date ? `· ${formatDate(viewContract.Signed_Date)}` : ''}</span>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printContractPdf({
-                      title: viewContract.Contract_Title || "Contract Document",
-                      companyName: studioBranding.companyName || "Your Studio",
-                      businessLogo: studioBranding.businessLogo,
-                      businessAddress: studioBranding.businessAddress,
-                      clientName: viewContract.Contact_Name,
-                      serviceType: viewContract.Service_Type,
-                      status: viewContract.Status,
-                      sentDate: viewContract.Sent_Date,
-                      signedDate: viewContract.Signed_Date,
-                      contractHtml: viewContract.Contract_Text,
-                      providerSignature: viewContract.Provider_Signature,
-                      clientSignature: viewContract.Client_Signature,
-                      accentColor: studioBranding.brandColor,
-                      documentType: viewContract.Type || "Contract",
-                    })
-                  }
-                  className="btn btn-outline"
-                  style={{ width: 'auto', padding: '0.5rem 1rem' }}
-                >
-                  <Printer size={18} /> Print / PDF
-                </button>
-                <button onClick={() => setViewContract(null)} className="btn btn-outline" style={{ width: 'auto', padding: '0.5rem 1rem' }}><X size={18} /> Close</button>
-              </div>
-            </div>
-
-            {/* Contract body */}
-            <div
-              style={{
-                lineHeight: 1.8, fontFamily: 'Georgia, serif', fontSize: 15,
-                padding: '56px 72px', backgroundColor: 'white', color: '#1f2937',
-                border: '1px solid #e5e7eb', borderRadius: 4,
-                minHeight: 400, boxShadow: '0 1px 8px rgba(0,0,0,0.06)',
-                marginBottom: 24,
-              }}
-              dangerouslySetInnerHTML={{ __html: viewContract.Contract_Text || '' }}
-            />
-
-            {/* Signatures block */}
-            <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '28px 32px' }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 20 }}>Signatures</div>
-              <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-
-                {/* Provider signature */}
-                {viewContract.Provider_Signature && (
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', marginBottom: 8 }}>SERVICE PROVIDER</div>
-                    <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: '12px 16px', background: '#f9fafb', position: 'relative' }}>
-                      <img src={viewContract.Provider_Signature} alt="Provider signature" style={{ maxHeight: 70, maxWidth: '100%', objectFit: 'contain', display: 'block' }} />
-                      <span style={{ position: 'absolute', top: 8, right: 8, fontSize: 10, color: '#0d9488', fontWeight: 700 }}>✓ Pre-signed</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Client signature */}
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', marginBottom: 8 }}>CLIENT</div>
-                  {viewContract.Client_Signature ? (
-                    <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: '12px 16px', background: '#f9fafb', position: 'relative' }}>
-                      <img src={viewContract.Client_Signature} alt="Client signature" style={{ maxHeight: 70, maxWidth: '100%', objectFit: 'contain', display: 'block' }} />
-                      <span style={{ position: 'absolute', top: 8, right: 8, fontSize: 10, color: '#15803d', fontWeight: 700 }}>✓ Signed</span>
-                    </div>
-                  ) : (
-                    <div style={{ border: '2px dashed #d1d5db', borderRadius: 8, padding: '20px 16px', textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
-                      Awaiting client signature
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {viewContract.Status !== 'Signed' && (
-                <p style={{ marginTop: 16, fontSize: 11, color: '#9ca3af' }}>Digital signatures are legally binding under ESIGN and UETA.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <PdfPreviewModal
+        source={
+          pdfPreview ||
+          (viewContract
+            ? {
+                kind: "contract",
+                options: {
+                  title: viewContract.Contract_Title || "Contract Document",
+                  companyName: studioBranding.companyName || "Your Studio",
+                  businessLogo: studioBranding.businessLogo,
+                  businessAddress: studioBranding.businessAddress,
+                  clientName: viewContract.Contact_Name,
+                  serviceType: viewContract.Service_Type,
+                  status: viewContract.Status,
+                  sentDate: viewContract.Sent_Date,
+                  signedDate: viewContract.Signed_Date,
+                  contractHtml: viewContract.Contract_Text,
+                  providerSignature: viewContract.Provider_Signature,
+                  clientSignature: viewContract.Client_Signature,
+                  accentColor: studioBranding.brandColor,
+                  documentType: viewContract.Type || "Contract",
+                },
+              }
+            : null)
+        }
+        onClose={() => {
+          setPdfPreview(null);
+          setViewContract(null);
+        }}
+      />
 
       <div className="crm-card overflow-hidden">
         <div className="tabs-scroll px-2 border-b border-slate-200/80" role="tablist" aria-label="Finance sections">
@@ -803,28 +743,31 @@ export default function FinancePage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  printInvoicePdf({
-                                    invoiceNumber: inv.Invoice_ID,
-                                    companyName: studioBranding.companyName || "Your Studio",
-                                    businessLogo: studioBranding.businessLogo,
-                                    businessAddress: studioBranding.businessAddress,
-                                    clientName: inv.Contact_Name,
-                                    clientEmail: inv.Contact_Email,
-                                    serviceType: inv.Service_Type,
-                                    issueDate: inv.Issue_Date,
-                                    dueDate: inv.Due_Date,
-                                    status: inv.Status,
-                                    lineItems: (inv.Invoice_Items || []).map((it) => ({
-                                      description: it.Description,
-                                      quantity: Number(it.Quantity || 1),
-                                      price: Number(it.Price || 0),
-                                    })),
-                                    totalAmount: Number(inv.Total_Amount || 0),
-                                    accentColor: studioBranding.brandColor,
+                                  setPdfPreview({
+                                    kind: "invoice",
+                                    options: {
+                                      invoiceNumber: inv.Invoice_ID,
+                                      companyName: studioBranding.companyName || "Your Studio",
+                                      businessLogo: studioBranding.businessLogo,
+                                      businessAddress: studioBranding.businessAddress,
+                                      clientName: inv.Contact_Name,
+                                      clientEmail: inv.Contact_Email,
+                                      serviceType: inv.Service_Type,
+                                      issueDate: inv.Issue_Date,
+                                      dueDate: inv.Due_Date,
+                                      status: inv.Status,
+                                      lineItems: (inv.Invoice_Items || []).map((it) => ({
+                                        description: it.Description,
+                                        quantity: Number(it.Quantity || 1),
+                                        price: Number(it.Price || 0),
+                                      })),
+                                      totalAmount: Number(inv.Total_Amount || 0),
+                                      accentColor: studioBranding.brandColor,
+                                    },
                                   })
                                 }
                                 className="btn btn-outline px-2.5 min-h-[32px] text-xs inline-flex items-center gap-1"
-                                title="Download / Print Invoice PDF"
+                                title="Preview & Save Invoice PDF"
                               >
                                 <Printer size={14} /> PDF
                               </button>
@@ -1021,27 +964,10 @@ export default function FinancePage() {
                               <button onClick={() => setViewContract(cnt)} className="btn btn-outline" style={{ padding: "0.5rem", width: "auto" }} title="View Document"><FileText size={16} /></button>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  printContractPdf({
-                                    title: cnt.Contract_Title || `${cnt.Type || "Contract"} #${cnt.Contract_ID}`,
-                                    companyName: studioBranding.companyName || "Your Studio",
-                                    businessLogo: studioBranding.businessLogo,
-                                    businessAddress: studioBranding.businessAddress,
-                                    clientName: cnt.Contact_Name,
-                                    serviceType: cnt.Service_Type,
-                                    status: cnt.Status,
-                                    sentDate: cnt.Sent_Date,
-                                    signedDate: cnt.Signed_Date,
-                                    contractHtml: cnt.Contract_Text,
-                                    providerSignature: cnt.Provider_Signature,
-                                    clientSignature: cnt.Client_Signature,
-                                    accentColor: studioBranding.brandColor,
-                                    documentType: cnt.Type || "Contract",
-                                  })
-                                }
+                                onClick={() => setViewContract(cnt)}
                                 className="btn btn-outline"
                                 style={{ padding: "0.5rem", width: "auto" }}
-                                title="Download / Print PDF"
+                                title="Preview & Save PDF"
                               >
                                 <Printer size={16} />
                               </button>

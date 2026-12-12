@@ -25,7 +25,8 @@ import SquareCheckoutButton from "@/components/SquareCheckoutButton";
 import MessagesView from "@/components/portal/MessagesView";
 import TimelineShotListView from "@/components/portal/TimelineShotListView";
 import type { ShotListItem, TimelineBlock } from "@/lib/portal-planning-utils";
-import { printContractPdf, printInvoicePdf } from "@/lib/pdf-document";
+import { printInvoicePdf } from "@/lib/pdf-document";
+import PdfPreviewModal, { type PdfPreviewSource } from "@/components/PdfPreviewModal";
 
 function parseLocalDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -65,6 +66,7 @@ export default function ClientPortal() {
   const [feedbackNotes, setFeedbackNotes] = useState<Record<number, string>>({});
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
   const [payingInvoice, setPayingInvoice] = useState<any>(null);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewSource | null>(null);
 
   const showToast = (msg: string, err = false) => {
     setToast({ msg, err });
@@ -924,21 +926,24 @@ export default function ClientPortal() {
                                 type="button"
                                 onClick={() => {
                                   if (c.Contract_Text) {
-                                    printContractPdf({
-                                      title: c.Contract_Title || "Proposal",
-                                      companyName: vendor.companyName,
-                                      businessLogo: vendor.businessLogo,
-                                      clientName: client.name,
-                                      clientEmail: client.email,
-                                      serviceType: event.serviceType,
-                                      status: c.Status,
-                                      sentDate: c.Sent_Date,
-                                      signedDate: c.Signed_Date,
-                                      contractHtml: c.Contract_Text,
-                                      providerSignature: c.Provider_Signature,
-                                      clientSignature: c.Client_Signature,
-                                      accentColor: brandColor,
-                                      documentType: "Proposal",
+                                    setPdfPreview({
+                                      kind: "contract",
+                                      options: {
+                                        title: c.Contract_Title || "Proposal",
+                                        companyName: vendor.companyName,
+                                        businessLogo: vendor.businessLogo,
+                                        clientName: client.name,
+                                        clientEmail: client.email,
+                                        serviceType: event.serviceType,
+                                        status: c.Status,
+                                        sentDate: c.Sent_Date,
+                                        signedDate: c.Signed_Date,
+                                        contractHtml: c.Contract_Text,
+                                        providerSignature: c.Provider_Signature,
+                                        clientSignature: c.Client_Signature,
+                                        accentColor: brandColor,
+                                        documentType: "Proposal",
+                                      },
                                     });
                                   } else if (c.Sign_Token) {
                                     window.open(`/sign/${c.Sign_Token}`, "_blank");
@@ -946,7 +951,7 @@ export default function ClientPortal() {
                                 }}
                                 className="btn btn-outline min-h-[34px] text-xs inline-flex items-center gap-1"
                               >
-                                <Printer size={13} /> PDF
+                                <Printer size={13} /> View PDF
                               </button>
                             </div>
                           )}
@@ -1015,21 +1020,24 @@ export default function ClientPortal() {
                                 type="button"
                                 onClick={() => {
                                   if (c.Contract_Text) {
-                                    printContractPdf({
-                                      title: c.Contract_Title || "Contract",
-                                      companyName: vendor.companyName,
-                                      businessLogo: vendor.businessLogo,
-                                      clientName: client.name,
-                                      clientEmail: client.email,
-                                      serviceType: event.serviceType,
-                                      status: c.Status,
-                                      sentDate: c.Sent_Date,
-                                      signedDate: c.Signed_Date,
-                                      contractHtml: c.Contract_Text,
-                                      providerSignature: c.Provider_Signature,
-                                      clientSignature: c.Client_Signature,
-                                      accentColor: brandColor,
-                                      documentType: c.Type || "Contract",
+                                    setPdfPreview({
+                                      kind: "contract",
+                                      options: {
+                                        title: c.Contract_Title || "Contract",
+                                        companyName: vendor.companyName,
+                                        businessLogo: vendor.businessLogo,
+                                        clientName: client.name,
+                                        clientEmail: client.email,
+                                        serviceType: event.serviceType,
+                                        status: c.Status,
+                                        sentDate: c.Sent_Date,
+                                        signedDate: c.Signed_Date,
+                                        contractHtml: c.Contract_Text,
+                                        providerSignature: c.Provider_Signature,
+                                        clientSignature: c.Client_Signature,
+                                        accentColor: brandColor,
+                                        documentType: c.Type || "Contract",
+                                      },
                                     });
                                   } else if (c.Sign_Token) {
                                     window.open(`/sign/${c.Sign_Token}`, "_blank");
@@ -1037,7 +1045,7 @@ export default function ClientPortal() {
                                 }}
                                 className="btn btn-outline min-h-[34px] text-xs inline-flex items-center gap-1"
                               >
-                                <Printer size={13} /> PDF
+                                <Printer size={13} /> View PDF
                               </button>
                             </div>
                           )}
@@ -1073,17 +1081,13 @@ export default function ClientPortal() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              const win = window.open("", "_blank");
-                              if (win) {
-                                win.document.write(
-                                  doc.File_Data.startsWith("data:application/pdf")
-                                    ? `<iframe src="${doc.File_Data}" width="100%" height="100%" style="border:none;"></iframe>`
-                                    : `<img src="${doc.File_Data}" style="max-width:100%;" />`
-                                );
-                                win.document.close();
-                              }
-                            }}
+                            onClick={() =>
+                              setPdfPreview({
+                                kind: "uploaded",
+                                title: doc.Title || "Uploaded Document",
+                                fileData: doc.File_Data,
+                              })
+                            }
                             className="btn text-white w-full sm:w-auto"
                             style={{ backgroundColor: brandColor }}
                           >
@@ -1203,17 +1207,13 @@ export default function ClientPortal() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              const win = window.open("", "_blank");
-                              if (win) {
-                                win.document.write(
-                                  doc.File_Data.startsWith("data:application/pdf")
-                                    ? `<iframe src="${doc.File_Data}" width="100%" height="100%" style="border:none;"></iframe>`
-                                    : `<img src="${doc.File_Data}" style="max-width:100%;" />`
-                                );
-                                win.document.close();
-                              }
-                            }}
+                            onClick={() =>
+                              setPdfPreview({
+                                kind: "uploaded",
+                                title: doc.Title || "Uploaded Document",
+                                fileData: doc.File_Data,
+                              })
+                            }
                             className="btn text-white w-full sm:w-auto"
                             style={{ backgroundColor: brandColor }}
                           >
@@ -1626,6 +1626,8 @@ export default function ClientPortal() {
           </div>
         </div>
       )}
+
+      <PdfPreviewModal source={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>
   );
 }

@@ -259,6 +259,12 @@ const SHARED_PRINT_CSS = `
     width: 100%;
     max-width: 100%;
     margin: 0 auto;
+    padding: 0.55in 0.6in;
+  }
+  @media print {
+    .doc-root {
+      padding: 0;
+    }
   }
   .avoid-break {
     break-inside: avoid;
@@ -281,7 +287,14 @@ const SHARED_PRINT_CSS = `
   }
 `;
 
-export function printContractPdf(opts: ContractPdfOptions) {
+export function printHtmlDocument(htmlDoc: string, suggestedFilename: string) {
+  triggerIsolatedPrint(htmlDoc, suggestedFilename);
+}
+
+export function buildContractPdfDocument(opts: ContractPdfOptions): {
+  html: string;
+  filename: string;
+} {
   const accent = opts.accentColor || "#0f766e";
   const docLabel = opts.documentType === "Proposal" ? "Proposal" : "Contract";
   const title = opts.title || `${docLabel} Agreement`;
@@ -471,11 +484,19 @@ export function printContractPdf(opts: ContractPdfOptions) {
 </body>
 </html>`;
 
-  const filename = `${docLabel}-${opts.clientName || title}`;
+  const filename = sanitizeFileTitle(`${docLabel}-${opts.clientName || title}`);
+  return { html, filename };
+}
+
+export function printContractPdf(opts: ContractPdfOptions) {
+  const { html, filename } = buildContractPdfDocument(opts);
   triggerIsolatedPrint(html, filename);
 }
 
-export function printInvoicePdf(opts: InvoicePdfOptions) {
+export function buildInvoicePdfDocument(opts: InvoicePdfOptions): {
+  html: string;
+  filename: string;
+} {
   const accent = opts.accentColor || "#0f766e";
   const company = opts.companyName || "Studio Invoice";
   const status = opts.status || "Sent";
@@ -777,6 +798,11 @@ export function printInvoicePdf(opts: InvoicePdfOptions) {
 </body>
 </html>`;
 
-  const filename = `${invoiceNumStr}-${opts.clientName || company}`;
+  const filename = sanitizeFileTitle(`${invoiceNumStr}-${opts.clientName || company}`);
+  return { html, filename };
+}
+
+export function printInvoicePdf(opts: InvoicePdfOptions) {
+  const { html, filename } = buildInvoicePdfDocument(opts);
   triggerIsolatedPrint(html, filename);
 }

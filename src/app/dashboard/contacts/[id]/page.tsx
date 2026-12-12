@@ -34,22 +34,29 @@ import ContactInfoSidebar, {
 } from "@/components/contacts/ContactInfoSidebar";
 import DraftReplyModal from "@/components/contacts/DraftReplyModal";
 import { parseContactFormSubmission } from "@/lib/contact-inquiry-parser";
+import PdfPreviewModal, { type PdfPreviewSource } from "@/components/PdfPreviewModal";
 
 interface Invoice {
   Invoice_ID: number;
+  Inquiry_ID?: number;
   Status: string;
   Issue_Date: string;
   Due_Date: string;
   Total_Amount: number;
+  Invoice_Items?: { Item_ID: number; Description: string; Quantity: number; Price: number }[];
 }
 
 interface Contract {
   Contract_ID: number;
+  Inquiry_ID?: number;
   Contract_Title: string;
   Status: string;
   Sent_Date: string;
   Signed_Date: string;
   Contract_Text?: string;
+  Provider_Signature?: string;
+  Client_Signature?: string;
+  Type?: string;
 }
 
 export default function ContactDetailPage({
@@ -100,6 +107,13 @@ export default function ContactDetailPage({
 
   const [showContractBuilder, setShowContractBuilder] = useState(false);
   const [showInvoiceBuilder, setShowInvoiceBuilder] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewSource | null>(null);
+  const [studioBranding, setStudioBranding] = useState<{
+    companyName: string;
+    businessLogo: string | null;
+    businessAddress: string;
+    brandColor: string;
+  }>({ companyName: "", businessLogo: null, businessAddress: "", brandColor: "#0f766e" });
   const [showSessionModal, setShowSessionModal] = useState(false);
   const [showCreateDropdown, setShowCreateDropdown] = useState(false);
   const createDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -175,6 +189,18 @@ export default function ContactDetailPage({
         if (data.success) setPackages(data.packages || []);
       })
       .catch(console.error);
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((d) => {
+        const cfg = d.config || d;
+        setStudioBranding({
+          companyName: cfg.companyName || cfg.Company_Name || "",
+          businessLogo: cfg.businessLogo || cfg.Business_Logo || null,
+          businessAddress: cfg.businessAddress || cfg.Business_Address || "",
+          brandColor: cfg.brandColor || cfg.Brand_Color || "#0f766e",
+        });
+      })
+      .catch(() => {});
   }, [id]);
 
   // Close Create New dropdown on outside click or Escape
@@ -1005,17 +1031,29 @@ export default function ContactDetailPage({
                         type="button"
                         onClick={() => {
                           if (c.Contract_Text) {
-                            const win = window.open("", "_blank");
-                            if (win) {
-                              win.document.write(
-                                `<html><head><title>${
-                                  c.Contract_Title || "Contract"
-                                }</title></head><body style="padding:40px;font-family:sans-serif;max-width:800px;margin:0 auto;line-height:1.6;">${
-                                  c.Contract_Text
-                                }</body></html>`
-                              );
-                              win.document.close();
-                            }
+                            const linkedInq = inquiries.find(
+                              (i) => i.Inquiry_ID === c.Inquiry_ID
+                            );
+                            setPdfPreview({
+                              kind: "contract",
+                              options: {
+                                title: c.Contract_Title || "Contract",
+                                companyName: studioBranding.companyName || "Your Studio",
+                                businessLogo: studioBranding.businessLogo,
+                                businessAddress: studioBranding.businessAddress,
+                                clientName: contact?.Name || "",
+                                clientEmail: contact?.Email || "",
+                                serviceType: linkedInq?.Service_Type || "",
+                                status: c.Status,
+                                sentDate: c.Sent_Date,
+                                signedDate: c.Signed_Date,
+                                contractHtml: c.Contract_Text,
+                                providerSignature: c.Provider_Signature || null,
+                                clientSignature: c.Client_Signature || null,
+                                accentColor: studioBranding.brandColor,
+                                documentType: c.Type || "Contract",
+                              },
+                            });
                           } else {
                             router.push("/dashboard/finance");
                           }
@@ -1059,25 +1097,14 @@ export default function ContactDetailPage({
                         <div className="flex gap-4">
                           <button
                             type="button"
-                            onClick={() => {
-                              const win = window.open();
-                              if (win) {
-                                if (
-                                  doc.File_Data.startsWith(
-                                    "data:application/pdf"
-                                  )
-                                ) {
-                                  win.document.write(
-                                    `<iframe src="${doc.File_Data}" width="100%" height="100%" style="border:none;"></iframe>`
-                                  );
-                                } else {
-                                  win.document.write(
-                                    `<img src="${doc.File_Data}" style="max-width:100%;" />`
-                                  );
-                                }
-                              }
-                            }}
-                            className="bg-transparent border-0 text-[#4da685] font-semibold cursor-pointer text-sm"
+                            onClick={() =>
+                              setPdfPreview({
+                                kind: "uploaded",
+                                title: doc.Title || "Uploaded Document",
+                                fileData: doc.File_Data,
+                              })
+                            }
+                            className="bg-transparent border-0 text-[#4da685] font-semibold cursor-pointer text-sm hover:underline"
                           >
                             View
                           </button>
@@ -1171,7 +1198,33 @@ export default function ContactDetailPage({
                       </span>
                       <button
                         type="button"
-                        onClick={() => router.push("/dashboard/finance")}
+                        onClick={() => {
+                          const linkedInq = inquiries.find(
+                            (i) => i.Inquiry_ID === inv.Inquiry_ID
+                          );
+                          setPdfPreview({
+                            kind: "invoice",
+                            options: {
+                              invoiceNumber: inv.Invoice_ID,
+                              companyName: studioBranding.companyName || "Your Studio",
+                              businessLogo: studioBranding.businessLogo,
+                              businessAddress: studioBranding.businessAddress,
+                              clientName: contact?.Name || "",
+                              clientEmail: contact?.Email || "",
+                              serviceType: linkedInq?.Service_Type || "",
+                              issueDate: inv.Issue_Date,
+                              dueDate: inv.Due_Date,
+                              status: inv.Status,
+                              lineItems: (inv.Invoice_Items || []).map((it) => ({
+                                description: it.Description,
+                                quantity: Number(it.Quantity || 1),
+                                price: Number(it.Price || 0),
+                              })),
+                              totalAmount: Number(inv.Total_Amount || 0),
+                              accentColor: studioBranding.brandColor,
+                            },
+                          });
+                        }}
                         className="bg-transparent border-0 text-[#4da685] font-semibold text-sm cursor-pointer hover:underline"
                       >
                         View
@@ -1211,25 +1264,14 @@ export default function ContactDetailPage({
                         <div className="flex gap-4">
                           <button
                             type="button"
-                            onClick={() => {
-                              const win = window.open();
-                              if (win) {
-                                if (
-                                  doc.File_Data.startsWith(
-                                    "data:application/pdf"
-                                  )
-                                ) {
-                                  win.document.write(
-                                    `<iframe src="${doc.File_Data}" width="100%" height="100%" style="border:none;"></iframe>`
-                                  );
-                                } else {
-                                  win.document.write(
-                                    `<img src="${doc.File_Data}" style="max-width:100%;" />`
-                                  );
-                                }
-                              }
-                            }}
-                            className="bg-transparent border-0 text-[#4da685] font-semibold cursor-pointer text-sm"
+                            onClick={() =>
+                              setPdfPreview({
+                                kind: "uploaded",
+                                title: doc.Title || "Uploaded Document",
+                                fileData: doc.File_Data,
+                              })
+                            }
+                            className="bg-transparent border-0 text-[#4da685] font-semibold cursor-pointer text-sm hover:underline"
                           >
                             View
                           </button>
@@ -2342,6 +2384,8 @@ export default function ContactDetailPage({
           </div>
         </div>
       )}
+
+      <PdfPreviewModal source={pdfPreview} onClose={() => setPdfPreview(null)} />
     </>
   );
 }
