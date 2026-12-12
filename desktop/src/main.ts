@@ -19,7 +19,8 @@ import {
 import { CloverBackgroundPoller } from './poller';
 import { isInternalCloverUrl, parseCloverProtocolUrl, sanitizeCloverPath } from './protocol';
 import { SecureDesktopStore } from './secure-store';
-import { SplitMode, WidgetSummaryPayload } from './types';
+import { AppUpdateState, SplitMode, WidgetSummaryPayload } from './types';
+import { CloverAutoUpdater } from './updater';
 
 const TOP_BAR_HEIGHT = 48;
 const SPLIT_PANEL_WIDTH = 340;
@@ -33,6 +34,7 @@ let overlayView: WebContentsView | null = null;
 
 let store: SecureDesktopStore;
 let poller: CloverBackgroundPoller;
+let updater: CloverAutoUpdater;
 let trayController: CloverTrayController | null = null;
 
 let currentPath = '/dashboard';
@@ -48,6 +50,16 @@ let macWidgetStatus: MacOSWidgetStatus = {
   supported: process.platform === 'darwin',
   embedded: false,
   appGroupId: null,
+};
+
+let latestUpdateState: AppUpdateState = {
+  currentVersion: app.getVersion(),
+  phase: app.isPackaged ? 'idle' : 'unsupported',
+  availableVersion: null,
+  downloadPercent: null,
+  lastCheckedAt: null,
+  errorMessage: null,
+  isPackaged: app.isPackaged,
 };
 
 // Enforce single instance so `clover://` links from the macOS Widget always focus this window
@@ -88,6 +100,7 @@ function buildShellState() {
     settings,
     summary: latestSummary,
     summaryError,
+    update: latestUpdateState,
     platform: process.platform,
   };
 }
@@ -99,6 +112,7 @@ function buildOverlayState() {
     currentUrl: currentUrl || getTargetUrl(currentPath),
     offlineMessage,
     settings: store.getPublicSettings(),
+    update: latestUpdateState,
     macWidget: macWidgetStatus,
   };
 }
@@ -624,6 +638,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('poller:test', async () => {
     return poller.pollNow(true);
   });
+
+  ipcMain.handle('updater:check', async () => {
+    return updater.checkForUpdates(true);
+  });
+
+  ipcMain.handle('updater:install', () => {
+    return { ok: updater.quitAndInstall() };
+  });
 }
 
 // Handle macOS `clover://` deep links from the macOS Desktop Widget
@@ -715,8 +737,21 @@ app.whenReady().then(async () => {
     refreshAlerts: () => {
       void poller.pollNow(false);
     },
+    checkForUpdates: () => {
+      showAndFocusWindow();
+      openOverlay('settings');
+      void updater.checkForUpdates(true);
+    },
     showWindow: () => showAndFocusWindow(),
   };
+
+  updater = new CloverAutoUpdater({
+    onStateChange: (nextState) => {
+      latestUpdateState = nextState;
+      broadcastShellState();
+    },
+  });
+  latestUpdateState = updater.getState();
 
   buildApplicationMenu(menuActions);
   trayController = new CloverTrayController(menuActions);
@@ -742,6 +777,7 @@ app.whenReady().then(async () => {
 
   createMainWindow();
   poller.start();
+  updater.start();
 
   app.on('activate', () => {
     if (!mainWindow) createMainWindow();
@@ -757,5 +793,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   poller?.stop();
+  updater?.stop();
   trayController?.destroy();
 });

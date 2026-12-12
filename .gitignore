@@ -18,7 +18,10 @@
 /out/
 
 # production
-/build
+/build/*
+!/build/icon.png
+!/build/entitlements.mac.plist
+!/build/notarize.js
 
 # misc
 .DS_Store

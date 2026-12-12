@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { DesktopSettingsPublic, SplitMode, WidgetSummaryPayload } from './types';
+import { AppUpdateState, DesktopSettingsPublic, SplitMode, WidgetSummaryPayload } from './types';
 
 export interface ShellStatePayload {
   currentPath: string;
@@ -12,6 +12,7 @@ export interface ShellStatePayload {
   settings: DesktopSettingsPublic;
   summary: WidgetSummaryPayload | null;
   summaryError?: string;
+  update: AppUpdateState;
   platform: NodeJS.Platform;
 }
 
@@ -27,6 +28,8 @@ contextBridge.exposeInMainWorld('cloverShell', {
   setSecondaryPath: (routePath: string) => ipcRenderer.invoke('shell:set-secondary-path', routePath),
   refreshSummary: () => ipcRenderer.invoke('poller:refresh'),
   copyCurrentUrl: () => ipcRenderer.invoke('shell:copy-url'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
   onStateChange: (cb: (state: ShellStatePayload) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: ShellStatePayload) => cb(state);
     ipcRenderer.on('shell:state', handler);

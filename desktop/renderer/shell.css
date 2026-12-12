@@ -136,6 +136,46 @@ body.platform-darwin .topbar {
   border: 1px solid var(--border);
 }
 
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #bfe3d8;
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.update-pill:hover {
+  background: #dff2ec;
+  border-color: #93d0bf;
+}
+
+.update-pill.downloading {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--teal);
+  flex-shrink: 0;
+}
+
+.update-pill.downloading .update-dot {
+  background: var(--amber);
+}
+
 .cmd-btn {
   display: inline-flex;
   align-items: center;

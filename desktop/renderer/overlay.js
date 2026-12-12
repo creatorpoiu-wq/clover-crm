@@ -16,7 +16,8 @@ const COMMANDS = [
   { id: 'act-copy', title: 'Copy Current Clover URL', sub: 'Copy page link to clipboard', tag: '⌘⇧C', run: () => { window.cloverOverlay.copyCurrentUrl(); window.cloverOverlay.close(); } },
   { id: 'act-browser', title: 'Open Current Page in Default Browser', sub: 'Launch in Safari / Chrome', tag: 'Action', run: () => { window.cloverOverlay.openCurrentInBrowser(); window.cloverOverlay.close(); } },
   { id: 'act-refresh-alerts', title: 'Refresh Studio Alerts & Brief', sub: 'Poll /api/widget/summary now', tag: 'Action', run: () => { window.cloverOverlay.refreshAlerts(); window.cloverOverlay.close(); } },
-  { id: 'act-settings', title: 'Open Desktop Settings', sub: 'Base URL, secure widget token & alerts', tag: '⌘,', run: () => showSettingsView() },
+  { id: 'act-check-updates', title: 'Check for App Updates', sub: 'Check GitHub Releases for a newer Clover build', tag: 'Update', run: () => { showSettingsView(); window.cloverOverlay.checkForUpdates(); } },
+  { id: 'act-settings', title: 'Open Desktop Settings', sub: 'Base URL, secure widget token, updates & alerts', tag: '⌘,', run: () => showSettingsView() },
 ];
 
 const backdrop = document.getElementById('backdrop');
@@ -35,6 +36,15 @@ const widgetEmbeddedBadge = document.getElementById('widget-embedded-badge');
 const btnAutoConnect = document.getElementById('btn-auto-connect');
 const btnReloadWidget = document.getElementById('btn-reload-widget');
 const btnClearToken = document.getElementById('btn-clear-token');
+const updateVersionMeta = document.getElementById('update-version-meta');
+const updateStatusBadge = document.getElementById('update-status-badge');
+const updateProgressWrap = document.getElementById('update-progress-wrap');
+const updateProgressFill = document.getElementById('update-progress-fill');
+const updateErrorRow = document.getElementById('update-error-row');
+const updateErrorText = document.getElementById('update-error-text');
+const btnCheckUpdates = document.getElementById('btn-check-updates');
+const btnRetryUpdate = document.getElementById('btn-retry-update');
+const btnRestartUpdate = document.getElementById('btn-restart-update');
 const settingsFeedback = document.getElementById('settings-feedback');
 const offlineMessageEl = document.getElementById('offline-message');
 
@@ -89,7 +99,76 @@ function renderPalette() {
   });
 }
 
-function hydrateSettings(settings, macWidget) {
+function formatCheckedTime(iso) {
+  if (!iso) return 'Not checked yet';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return 'Not checked yet';
+    return `Last checked ${dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  } catch {
+    return 'Not checked yet';
+  }
+}
+
+function hydrateUpdateUI(update) {
+  if (!update || !updateVersionMeta || !updateStatusBadge) return;
+
+  const ver = update.currentVersion || '1.0.0';
+  updateVersionMeta.textContent = `Version ${ver} • ${formatCheckedTime(update.lastCheckedAt)}`;
+
+  updateStatusBadge.classList.remove('ok', 'warn', 'err');
+  updateProgressWrap?.classList.add('hidden');
+  updateErrorRow?.classList.add('hidden');
+  btnRestartUpdate?.classList.add('hidden');
+
+  if (btnCheckUpdates) {
+    btnCheckUpdates.disabled = update.phase === 'checking' || update.phase === 'downloading';
+  }
+
+  switch (update.phase) {
+    case 'checking':
+      updateStatusBadge.textContent = 'Checking…';
+      updateStatusBadge.classList.add('warn');
+      break;
+    case 'available':
+    case 'downloading': {
+      const pct = typeof update.downloadPercent === 'number' ? update.downloadPercent : 0;
+      updateStatusBadge.textContent = `Downloading (${pct}%)`;
+      updateStatusBadge.classList.add('warn');
+      if (updateProgressWrap && updateProgressFill) {
+        updateProgressWrap.classList.remove('hidden');
+        updateProgressFill.style.width = `${pct}%`;
+      }
+      break;
+    }
+    case 'ready': {
+      const nextVer = update.availableVersion ? ` v${update.availableVersion}` : '';
+      updateStatusBadge.textContent = `Ready to restart${nextVer}`;
+      updateStatusBadge.classList.add('ok');
+      btnRestartUpdate?.classList.remove('hidden');
+      break;
+    }
+    case 'error':
+      updateStatusBadge.textContent = 'Check failed';
+      updateStatusBadge.classList.add('err');
+      if (updateErrorRow && updateErrorText) {
+        updateErrorText.textContent = update.errorMessage || 'Unable to check for updates.';
+        updateErrorRow.classList.remove('hidden');
+      }
+      break;
+    case 'unsupported':
+      updateStatusBadge.textContent = 'Dev build';
+      break;
+    case 'up-to-date':
+    case 'idle':
+    default:
+      updateStatusBadge.textContent = 'Up to date';
+      updateStatusBadge.classList.add('ok');
+      break;
+  }
+}
+
+function hydrateSettings(settings, macWidget, update) {
   if (!settings) return;
   inputBaseUrl.value = settings.baseUrl || 'https://clover-crm.vercel.app';
   inputWidgetToken.value = '';
@@ -121,6 +200,8 @@ function hydrateSettings(settings, macWidget) {
       btnReloadWidget?.classList.add('hidden');
     }
   }
+
+  hydrateUpdateUI(update);
 }
 
 function showFeedback(text, isErr = false) {
@@ -134,7 +215,7 @@ function showSettingsView() {
   viewOffline.classList.add('hidden');
   viewSettings.classList.remove('hidden');
   settingsFeedback.classList.add('hidden');
-  hydrateSettings(overlayState?.settings, overlayState?.macWidget);
+  hydrateSettings(overlayState?.settings, overlayState?.macWidget, overlayState?.update);
 }
 
 function applyOverlayState(state) {
@@ -152,7 +233,7 @@ function applyOverlayState(state) {
     setTimeout(() => paletteInput.focus(), 20);
   } else if (state.mode === 'settings') {
     viewSettings.classList.remove('hidden');
-    hydrateSettings(state.settings, state.macWidget);
+    hydrateSettings(state.settings, state.macWidget, state.update);
   } else if (state.mode === 'offline') {
     viewOffline.classList.remove('hidden');
     offlineMessageEl.textContent =
@@ -255,10 +336,30 @@ if (btnReloadWidget) {
 btnClearToken.onclick = async () => {
   const res = await window.cloverOverlay.saveSettings({ clearWidgetToken: true });
   if (res.ok) {
-    hydrateSettings(res.settings, overlayState?.macWidget);
+    hydrateSettings(res.settings, overlayState?.macWidget, overlayState?.update);
     showFeedback('Widget token removed from OS secure storage and macOS Widget.');
   }
 };
+
+if (btnCheckUpdates) {
+  btnCheckUpdates.onclick = async () => {
+    const next = await window.cloverOverlay.checkForUpdates();
+    hydrateUpdateUI(next);
+  };
+}
+
+if (btnRetryUpdate) {
+  btnRetryUpdate.onclick = async () => {
+    const next = await window.cloverOverlay.checkForUpdates();
+    hydrateUpdateUI(next);
+  };
+}
+
+if (btnRestartUpdate) {
+  btnRestartUpdate.onclick = () => {
+    window.cloverOverlay.installUpdate();
+  };
+}
 
 document.getElementById('btn-test-conn').onclick = async () => {
   showFeedback('Testing /api/widget/summary connection…');

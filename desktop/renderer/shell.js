@@ -16,6 +16,8 @@ const btnForward = document.getElementById('btn-forward');
 const btnReload = document.getElementById('btn-reload');
 const btnPalette = document.getElementById('btn-palette');
 const btnSettings = document.getElementById('btn-settings');
+const btnUpdatePill = document.getElementById('btn-update-pill');
+const updatePillLabel = document.getElementById('update-pill-label');
 const btnSplitBrief = document.getElementById('btn-split-brief');
 const btnSplitDual = document.getElementById('btn-split-dual');
 const loadingBar = document.getElementById('loading-bar');
@@ -166,6 +168,7 @@ function applyState(state) {
   btnForward.disabled = !state.canGoForward;
   loadingBar.classList.toggle('active', Boolean(state.isLoading));
 
+  renderUpdatePill(state.update);
   renderQuickNav(state.currentPath || '/dashboard');
 
   const mode = state.settings?.splitMode || 'off';
@@ -189,11 +192,43 @@ function applyState(state) {
   }
 }
 
+function renderUpdatePill(update) {
+  if (!btnUpdatePill || !updatePillLabel) return;
+  if (!update) {
+    btnUpdatePill.classList.add('hidden');
+    return;
+  }
+
+  if (update.phase === 'ready') {
+    const ver = update.availableVersion ? `v${update.availableVersion} · ` : '';
+    updatePillLabel.textContent = `Update available · Restart`;
+    btnUpdatePill.title = `Clover ${ver}is ready. Click to restart and install.`;
+    btnUpdatePill.classList.remove('hidden', 'downloading');
+  } else if (update.phase === 'downloading' || update.phase === 'available') {
+    const pct = typeof update.downloadPercent === 'number' ? ` (${update.downloadPercent}%)` : '';
+    updatePillLabel.textContent = `Downloading update${pct}`;
+    btnUpdatePill.title = 'Clover is downloading an update silently in the background.';
+    btnUpdatePill.classList.remove('hidden');
+    btnUpdatePill.classList.add('downloading');
+  } else {
+    btnUpdatePill.classList.add('hidden');
+  }
+}
+
 btnBack.onclick = () => window.cloverShell.goBack();
 btnForward.onclick = () => window.cloverShell.goForward();
 btnReload.onclick = () => window.cloverShell.reload();
 btnPalette.onclick = () => window.cloverShell.openCommandPalette();
 btnSettings.onclick = () => window.cloverShell.openSettings();
+if (btnUpdatePill) {
+  btnUpdatePill.onclick = () => {
+    if (latestState?.update?.phase === 'ready') {
+      window.cloverShell.installUpdate();
+    } else {
+      window.cloverShell.openSettings();
+    }
+  };
+}
 
 btnSplitBrief.onclick = () => {
   const next = latestState?.settings?.splitMode === 'brief' ? 'off' : 'brief';

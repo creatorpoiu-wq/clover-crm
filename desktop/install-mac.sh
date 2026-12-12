@@ -159,7 +159,7 @@ cp "$SYNC_BIN" "$BUILT_APP/Contents/Resources/CloverWidgetSync"
 chmod +x "$BUILT_APP/Contents/Resources/CloverWidgetSync"
 
 # Clean inside-out code signing (preserving CloverWidgetExtension.appex's sandbox entitlements!)
-ELECTRON_ENTITLEMENTS="$SCRIPT_DIR/entitlements.mac.plist"
+ELECTRON_ENTITLEMENTS="$ROOT_DIR/build/entitlements.mac.plist"
 
 echo "    Signing embedded Electron frameworks and helpers..."
 # Sign loose dylibs/helpers inside Electron Framework

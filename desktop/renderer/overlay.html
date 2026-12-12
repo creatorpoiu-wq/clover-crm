@@ -81,6 +81,32 @@
           </select>
         </div>
 
+        <div class="updates-box">
+          <div class="updates-header-row">
+            <div>
+              <div class="updates-title">App Updates</div>
+              <div id="update-version-meta" class="updates-meta">Version 1.0.0 &bull; Not checked yet</div>
+            </div>
+            <span id="update-status-badge" class="token-badge">Up to date</span>
+          </div>
+
+          <div id="update-progress-wrap" class="update-progress-wrap hidden">
+            <div class="update-progress-track">
+              <div id="update-progress-fill" class="update-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="update-error-row" class="update-error-row hidden">
+            <span id="update-error-text"></span>
+            <button id="btn-retry-update" class="link-btn">Retry</button>
+          </div>
+
+          <div class="updates-actions">
+            <button id="btn-check-updates" class="btn-outline btn-sm">Check for Updates</button>
+            <button id="btn-restart-update" class="btn-primary btn-sm hidden">Restart to Install Update</button>
+          </div>
+        </div>
+
         <div id="settings-feedback" class="feedback hidden"></div>
       </div>
 

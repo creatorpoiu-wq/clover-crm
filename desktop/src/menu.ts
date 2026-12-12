@@ -11,6 +11,7 @@ export interface MenuActions {
   copyCurrentUrl: () => void;
   openCurrentInBrowser: () => void;
   refreshAlerts: () => void;
+  checkForUpdates: () => void;
   showWindow: () => void;
 }
 
@@ -51,6 +52,10 @@ export function buildApplicationMenu(actions: MenuActions): void {
             label: app.name,
             submenu: [
               { role: 'about' as const },
+              {
+                label: 'Check for Updates…',
+                click: () => actions.checkForUpdates(),
+              },
               { type: 'separator' as const },
               {
                 label: 'Desktop Settings…',
@@ -149,6 +154,11 @@ export function buildApplicationMenu(actions: MenuActions): void {
     {
       label: 'Help',
       submenu: [
+        {
+          label: 'Check for Updates…',
+          click: () => actions.checkForUpdates(),
+        },
+        { type: 'separator' },
         {
           label: 'Open Clover Support / Web App',
           click: () => {

@@ -1,5 +1,25 @@
 export type SplitMode = 'off' | 'brief' | 'secondary';
 
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'error'
+  | 'unsupported';
+
+export interface AppUpdateState {
+  currentVersion: string;
+  phase: UpdatePhase;
+  availableVersion: string | null;
+  downloadPercent: number | null;
+  lastCheckedAt: string | null;
+  errorMessage: string | null;
+  isPackaged: boolean;
+}
+
 export interface DesktopSettingsPublic {
   baseUrl: string;
   hasWidgetToken: boolean;

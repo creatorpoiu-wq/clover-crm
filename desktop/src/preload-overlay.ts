@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { DesktopSettingsPublic, SplitMode } from './types';
+import { AppUpdateState, DesktopSettingsPublic, SplitMode } from './types';
 
 export interface OverlayStatePayload {
   mode: 'palette' | 'settings' | 'offline';
@@ -7,6 +7,7 @@ export interface OverlayStatePayload {
   currentUrl: string;
   offlineMessage?: string;
   settings: DesktopSettingsPublic;
+  update?: AppUpdateState;
   macWidget?: {
     supported: boolean;
     embedded: boolean;
@@ -34,6 +35,8 @@ contextBridge.exposeInMainWorld('cloverOverlay', {
   }) => ipcRenderer.invoke('settings:save', patch),
   autoConnectWidget: () => ipcRenderer.invoke('settings:auto-connect'),
   reloadDesktopWidget: () => ipcRenderer.invoke('widget:reload'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
   testConnection: () => ipcRenderer.invoke('poller:test'),
   onStateChange: (cb: (state: OverlayStatePayload) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: OverlayStatePayload) => cb(state);

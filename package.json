@@ -12,8 +12,9 @@
     "desktop:compile": "tsc -p desktop/tsconfig.json",
     "dev:desktop": "npm run desktop:compile && electron .",
     "install:mac": "bash desktop/install-mac.sh",
-    "build:windows": "npm run desktop:compile && electron-builder --win",
-    "build:mac": "npm run desktop:compile && electron-builder --mac"
+    "build:mac": "bash desktop/scripts/build-mac.sh",
+    "release:mac": "bash desktop/scripts/build-mac.sh --publish",
+    "build:windows": "npm run desktop:compile && electron-builder --win"
   },
   "build": {
     "asar": true,
@@ -28,8 +29,19 @@
       }
     ],
     "directories": {
-      "output": "dist-desktop"
+      "output": "dist-desktop",
+      "buildResources": "build"
     },
+    "afterSign": "build/notarize.js",
+    "generateUpdatesFilesForAllChannels": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "creatorpoiu-wq",
+        "repo": "clover-crm",
+        "releaseType": "release"
+      }
+    ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.png"
@@ -37,9 +49,44 @@
     "mac": {
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false,
       "target": [
-        "dmg",
-        "zip"
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Clover ${version}",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 210,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 210,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
     },
     "npmRebuild": false,
@@ -48,7 +95,23 @@
       "desktop/renderer/**/*",
       "build/icon.png",
       "package.json",
-      "!node_modules/**/*"
+      "!node_modules/**/*",
+      "node_modules/electron-updater/**/*",
+      "node_modules/builder-util-runtime/**/*",
+      "node_modules/argparse/**/*",
+      "node_modules/debug/**/*",
+      "node_modules/fs-extra/**/*",
+      "node_modules/graceful-fs/**/*",
+      "node_modules/js-yaml/**/*",
+      "node_modules/jsonfile/**/*",
+      "node_modules/lazy-val/**/*",
+      "node_modules/lodash.escaperegexp/**/*",
+      "node_modules/lodash.isequal/**/*",
+      "node_modules/ms/**/*",
+      "node_modules/sax/**/*",
+      "node_modules/semver/**/*",
+      "node_modules/tiny-typed-emitter/**/*",
+      "node_modules/universalify/**/*"
     ]
   },
   "dependencies": {
@@ -67,6 +130,7 @@
     "@tiptap/starter-kit": "^3.23.1",
     "@types/nodemailer": "^8.0.0",
     "date-fns": "^4.4.0",
+    "electron-updater": "^6.8.11",
     "framer-motion": "^12.40.0",
     "googleapis": "^171.4.0",
     "jszip": "^3.10.1",
