@@ -25,6 +25,7 @@ const READ_STORAGE_KEY = "clover_hub_read_at_v1";
 
 export default function HubPage() {
   const [inquiries, setInquiries] = useState<HubInquiry[]>([]);
+  const [companyName, setCompanyName] = useState<string>("");
   const [selectedInquiry, setSelectedInquiry] = useState<HubInquiry | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
@@ -88,6 +89,9 @@ export default function HubPage() {
       const res = await fetch("/api/inquiries", { cache: "no-store" });
       const data = await res.json();
       if (data.success) {
+        if (typeof data.companyName === "string" && data.companyName.trim()) {
+          setCompanyName(data.companyName.trim());
+        }
         const list: HubInquiry[] = data.inquiries || [];
         setInquiries(list);
         setSelectedInquiry((prev) =>
@@ -265,7 +269,7 @@ export default function HubPage() {
     let firstNeedsReply: HubInquiry | null = null;
 
     for (const inq of sorted) {
-      const meta = getThreadMeta(inq, draftInquiryIds.has(inq.Inquiry_ID), lastReadAtMap);
+      const meta = getThreadMeta(inq, draftInquiryIds.has(inq.Inquiry_ID), lastReadAtMap, companyName);
       if (meta.needsReply) {
         unansweredCount++;
         if (!firstNeedsReply) firstNeedsReply = inq;
@@ -281,7 +285,7 @@ export default function HubPage() {
       unreadCount,
       nextTarget: firstUnread || firstNeedsReply || sorted.find((i) => i.Message?.trim()) || null,
     };
-  }, [inquiries, draftInquiryIds, lastReadAtMap]);
+  }, [inquiries, draftInquiryIds, lastReadAtMap, companyName]);
 
   const handleSelectInquiry = (inq: HubInquiry) => {
     setSelectedInquiry(inq);
@@ -429,10 +433,12 @@ export default function HubPage() {
         body: JSON.stringify({
           inquiryId: selectedInquiry.Inquiry_ID,
           contactDate: new Date().toISOString(),
-          contactBy: "Vendor (Email)",
+          contactBy: companyName || "Me",
           message: `[Email Sent]\nSubject: ${subject}\n\n${body}${attachSuffix}`,
         }),
       });
+
+      markInquiryRead(selectedInquiry.Inquiry_ID);
 
       // If this reply came from a pending AI draft, mark that draft as sent
       if (usedDraftId) {
@@ -466,7 +472,7 @@ export default function HubPage() {
         body: JSON.stringify({
           inquiryId: selectedInquiry.Inquiry_ID,
           contactDate: new Date().toISOString(),
-          contactBy: "Vendor (Note)",
+          contactBy: "Internal Note",
           message: note,
         }),
       });
@@ -564,6 +570,7 @@ export default function HubPage() {
           onToggleGroupByClient={() => setGroupByClient((g) => !g)}
           lastReadAtMap={lastReadAtMap}
           draftInquiryIds={draftInquiryIds}
+          companyName={companyName}
         />
 
         {/* Column 2 & Column 3: Active Thread + Context Panel OR Empty State OR AI Draft Review */}
@@ -572,6 +579,7 @@ export default function HubPage() {
             <div className="flex-1 flex min-w-0 min-h-0 relative overflow-hidden">
               <HubConversation
                 inquiry={selectedInquiry}
+                companyName={companyName}
                 messages={messages}
                 templates={templates}
                 pendingDraftForThread={pendingDraftForSelected}

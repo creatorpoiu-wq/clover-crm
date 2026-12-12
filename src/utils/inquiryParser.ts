@@ -776,9 +776,10 @@ export function parseEmailMessage(
       ? "AI Email"
       : "Email";
 
-  const isCollapsible = fullBody.length > 340 || paragraphs.length > 3;
+  // Show full email contents by default; only offer collapse on very long multi-paragraph emails
+  const isCollapsible = fullBody.length > 900 || paragraphs.length > 6;
   const previewBody = isCollapsible
-    ? `${fullBody.slice(0, 260).replace(/\s+\S*$/, "")}…`
+    ? `${fullBody.slice(0, 620).replace(/\s+\S*$/, "")}…`
     : fullBody;
 
   return {

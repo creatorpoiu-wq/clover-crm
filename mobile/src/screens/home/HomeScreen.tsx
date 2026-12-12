@@ -18,7 +18,7 @@ import { SetupChecklistCard } from '../../components/SetupChecklistCard';
 import { StatusBadge, toneForStageOrService } from '../../components/StatusBadge';
 import { useSetupChecklist } from '../../hooks/useSetupChecklist';
 import { RootStackParamList } from '../../navigation/types';
-import { formatMessagePreview } from '../../services/api/cloverApi';
+import { formatMessagePreview, isOutboundSender } from '../../services/api/cloverApi';
 import { getCloverApiBaseUrl } from '../../services/api/client';
 import { useStudioData } from '../../store/StudioDataContext';
 import { ChecklistDeepLink } from '../../types';
@@ -49,9 +49,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenQuickAction }) => 
   } = useSetupChecklist();
 
   const studioName = onboarding?.profile.companyName || 'Clover Studio';
-  const pendingInquiries = inquiries.filter(
-    (inq) => inq.Pipeline_Stage !== 'Booked' && inq.Pipeline_Stage !== 'Lost/Archived'
-  );
+  const pendingInquiries = [...inquiries]
+    .filter(
+      (inq) =>
+        inq.Pipeline_Stage !== 'Booked' &&
+        inq.Pipeline_Stage !== 'Lost/Archived' &&
+        !isOutboundSender(inq.Last_Contact_By, onboarding?.profile.companyName, inq.Message)
+    )
+    .sort((a, b) => {
+      const tA = a.Last_Contact_Date ? new Date(a.Last_Contact_Date).getTime() : 0;
+      const tB = b.Last_Contact_Date ? new Date(b.Last_Contact_Date).getTime() : 0;
+      return tB - tA || b.Inquiry_ID - a.Inquiry_ID;
+    });
 
   const todayStr = new Date().toISOString().split('T')[0];
   const upcomingEvents = calendarEvents

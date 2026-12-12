@@ -41,6 +41,7 @@ interface HubThreadListProps {
   onToggleGroupByClient: () => void;
   lastReadAtMap: Record<number, number>;
   draftInquiryIds: Set<number>;
+  companyName?: string;
 }
 
 export default function HubThreadList({
@@ -62,6 +63,7 @@ export default function HubThreadList({
   onToggleGroupByClient,
   lastReadAtMap,
   draftInquiryIds,
+  companyName,
 }: HubThreadListProps) {
   const enrichedThreads = useMemo(() => {
     // Sort most recently contacted first, empty threads last
@@ -73,7 +75,7 @@ export default function HubThreadList({
 
     return sorted.map((inq) => {
       const hasPendingDraft = draftInquiryIds.has(inq.Inquiry_ID);
-      const meta = getThreadMeta(inq, hasPendingDraft, lastReadAtMap);
+      const meta = getThreadMeta(inq, hasPendingDraft, lastReadAtMap, companyName);
       const parsed = parseFormSubmission(
         inq.Message,
         inq.Questionnaire_Data,
@@ -92,7 +94,7 @@ export default function HubThreadList({
         groupedCount: 1,
       };
     });
-  }, [inquiries, draftInquiryIds, lastReadAtMap]);
+  }, [inquiries, draftInquiryIds, lastReadAtMap, companyName]);
 
   const emptyCount = useMemo(
     () => enrichedThreads.filter((t) => !t.meta.hasMessages).length,

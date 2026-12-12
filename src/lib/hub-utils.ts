@@ -390,27 +390,67 @@ export function getServiceBadgeStyle(serviceType?: string | null): {
 
 export type ThreadStatusKind = "ai_draft" | "needs_reply" | "replied" | "empty";
 
-export function isInboundSender(lastContactBy?: string | null): boolean {
+export function isInboundSender(
+  lastContactBy?: string | null,
+  companyName?: string | null,
+  message?: string | null
+): boolean {
+  if (message && /^\s*\[Email Sent(?:\s+by\s+AI)?\]/i.test(message)) {
+    return false;
+  }
   if (!lastContactBy) return false;
   const lower = lastContactBy.trim().toLowerCase();
   if (
     lower === "me" ||
     lower === "studio" ||
     lower === "admin" ||
+    lower === "system" ||
     lower.includes("vendor") ||
     lower.includes("(ai)") ||
     lower.includes("you") ||
-    lower.includes("note")
+    lower.includes("note") ||
+    lower.includes("automation")
   ) {
     return false;
   }
-  return lower.includes("client") || lower.includes("lead") || lower.includes("form") || true;
+  if (companyName && lower === companyName.trim().toLowerCase()) {
+    return false;
+  }
+  return true;
+}
+
+export function formatOutboundSenderLabel(
+  rawSender?: string | null,
+  companyName?: string | null
+): string {
+  const studioLabel = (companyName || "").trim() || "Me";
+  const sender = (rawSender || "").trim();
+  const lower = sender.toLowerCase();
+  if (
+    !sender ||
+    lower === "me" ||
+    lower === "studio" ||
+    lower === "admin" ||
+    lower === "vendor" ||
+    lower === "vendor (email)" ||
+    lower.startsWith("vendor (email")
+  ) {
+    return studioLabel;
+  }
+  if (lower.includes("(ai)")) {
+    return sender;
+  }
+  if (lower.includes("vendor")) {
+    return studioLabel;
+  }
+  return sender;
 }
 
 export function getThreadMeta(
   inq: HubInquiry,
   hasPendingDraft: boolean,
-  lastReadAtMap: Record<number, number>
+  lastReadAtMap: Record<number, number>,
+  companyName?: string | null
 ): {
   hasMessages: boolean;
   isUnread: boolean;
@@ -420,7 +460,7 @@ export function getThreadMeta(
 } {
   const hasMessages = Boolean(inq.Message && inq.Message.trim().length > 0);
   const isForm = isFormSubmissionMessage(inq.Message);
-  const inbound = hasMessages && isInboundSender(inq.Last_Contact_By);
+  const inbound = hasMessages && isInboundSender(inq.Last_Contact_By, companyName, inq.Message);
 
   const lastContactMs = inq.Last_Contact_Date ? new Date(inq.Last_Contact_Date).getTime() : 0;
   const lastReadMs = lastReadAtMap[inq.Inquiry_ID] || 0;

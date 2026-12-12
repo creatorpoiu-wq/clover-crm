@@ -17,7 +17,8 @@ export default function EmailMessageBubble({
   senderLabel,
   timestamp,
 }: EmailMessageBubbleProps) {
-  const [expanded, setExpanded] = useState(false);
+  // Show full email contents by default so emails are never truncated unexpectedly
+  const [expanded, setExpanded] = useState(true);
 
   const showCollapsed = parsed.isCollapsible && !expanded;
 

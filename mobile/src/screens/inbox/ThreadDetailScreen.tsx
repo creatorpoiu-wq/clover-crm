@@ -15,7 +15,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { StatusBadge, toneForStageOrService } from '../../components/StatusBadge';
 import { RootStackParamList } from '../../navigation/types';
-import { cloverApi, formatMessagePreview } from '../../services/api/cloverApi';
+import {
+  cloverApi,
+  formatOutboundSender,
+  isOutboundSender,
+  parseFullThreadMessage,
+} from '../../services/api/cloverApi';
 import { useStudioData } from '../../store/StudioDataContext';
 import { CommunicationItem, PIPELINE_STAGES } from '../../types';
 import { colors, radius, spacing, touchTarget } from '../../theme/tokens';
@@ -24,7 +29,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ThreadDetail'>;
 
 export const ThreadDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { inquiry } = route.params;
-  const { updateStageOptimistic, refreshAll } = useStudioData();
+  const { onboarding, updateStageOptimistic, refreshAll } = useStudioData();
+  const companyName = onboarding?.profile.companyName || '';
   const [messages, setMessages] = useState<CommunicationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
@@ -63,9 +69,11 @@ export const ThreadDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       await cloverApi.sendReply({
         inquiryId: inquiry.Inquiry_ID,
+        contactId: inquiry.Contact_ID,
         toEmail: inquiry.Email || undefined,
         subject: `Re: ${inquiry.Service_Type || 'Your Inquiry'}`,
         message: trimmed,
+        studioName: companyName || 'Me',
         sendEmail: Boolean(inquiry.Email),
       });
       setReplyText('');
@@ -182,16 +190,95 @@ export const ThreadDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           contentContainerStyle={styles.messagesList}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
-            const isStudio = ['studio', 'admin', 'me'].includes(
-              (item.Last_Contact_By || '').toLowerCase()
-            );
+            const isNote = (item.Last_Contact_By || '').toLowerCase().includes('note');
+            const isStudio = !isNote && isOutboundSender(item.Last_Contact_By, companyName, item.Message);
+            const parsed = parseFullThreadMessage(item.Message);
+            const displaySender = isNote
+              ? 'Internal Note'
+              : isStudio
+                ? formatOutboundSender(item.Last_Contact_By, companyName)
+                : inquiry.Contact_Name || item.Last_Contact_By || 'Client';
+            const timeLabel = item.Last_Contact_Date
+              ? new Date(item.Last_Contact_Date).toLocaleString([], {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })
+              : '';
+
             return (
-              <View style={[styles.bubble, isStudio ? styles.bubbleStudio : styles.bubbleClient]}>
-                <Text style={[styles.bubbleSender, isStudio && styles.bubbleTextStudio]}>
-                  {item.Last_Contact_By || 'Client'}
-                </Text>
+              <View
+                style={[
+                  styles.bubble,
+                  isNote
+                    ? styles.bubbleNote
+                    : isStudio
+                      ? styles.bubbleStudio
+                      : styles.bubbleClient,
+                ]}
+              >
+                <View style={styles.bubbleHeader}>
+                  <View style={styles.bubbleHeaderLeft}>
+                    {parsed.isEmail && !isNote ? (
+                      <View
+                        style={[
+                          styles.channelPill,
+                          isStudio ? styles.channelPillDark : styles.channelPillLight,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.channelPillText,
+                            isStudio ? styles.channelPillTextDark : styles.channelPillTextLight,
+                          ]}
+                        >
+                          {parsed.channelLabel}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.bubbleSender,
+                        isStudio && styles.bubbleTextStudio,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {displaySender}
+                    </Text>
+                  </View>
+                  {timeLabel ? (
+                    <Text
+                      style={[
+                        styles.bubbleTime,
+                        isStudio && styles.bubbleTimeStudio,
+                      ]}
+                    >
+                      {timeLabel}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {parsed.subject ? (
+                  <View
+                    style={[
+                      styles.subjectBox,
+                      isStudio ? styles.subjectBoxDark : styles.subjectBoxLight,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.subjectText,
+                        isStudio && styles.bubbleTextStudio,
+                      ]}
+                    >
+                      {parsed.subject}
+                    </Text>
+                  </View>
+                ) : null}
+
                 <Text style={[styles.bubbleBody, isStudio && styles.bubbleTextStudio]}>
-                  {formatMessagePreview(item.Message)}
+                  {parsed.body}
                 </Text>
               </View>
             );
@@ -326,7 +413,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   bubble: {
-    maxWidth: '86%',
+    maxWidth: '90%',
     borderRadius: radius.lg,
     padding: spacing.md + 2,
   },
@@ -340,11 +427,74 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     backgroundColor: colors.ink,
   },
-  bubbleSender: {
-    fontSize: 11,
+  bubbleNote: {
+    alignSelf: 'flex-end',
+    backgroundColor: colors.amberSoft,
+    borderWidth: 1,
+    borderColor: colors.amberBorder,
+  },
+  bubbleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: 6,
+  },
+  bubbleHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  channelPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  channelPillDark: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  channelPillLight: {
+    backgroundColor: colors.mintSoft,
+  },
+  channelPillText: {
+    fontSize: 10,
     fontWeight: '700',
+  },
+  channelPillTextDark: {
+    color: colors.white,
+  },
+  channelPillTextLight: {
+    color: colors.mint,
+  },
+  bubbleSender: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.inkSecondary,
+    flexShrink: 1,
+  },
+  bubbleTime: {
+    fontSize: 10.5,
     color: colors.subtle,
-    marginBottom: 4,
+  },
+  bubbleTimeStudio: {
+    color: 'rgba(255,255,255,0.65)',
+  },
+  subjectBox: {
+    paddingBottom: 6,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+  },
+  subjectBoxDark: {
+    borderBottomColor: 'rgba(255,255,255,0.16)',
+  },
+  subjectBoxLight: {
+    borderBottomColor: colors.border,
+  },
+  subjectText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.ink,
   },
   bubbleBody: {
     fontSize: 14,

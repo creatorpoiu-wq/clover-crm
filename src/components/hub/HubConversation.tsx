@@ -19,7 +19,9 @@ import {
 } from "lucide-react";
 import {
   HubInquiry,
+  formatOutboundSenderLabel,
   getServiceBadgeStyle,
+  isInboundSender,
   stripHtmlAndEntities,
 } from "@/lib/hub-utils";
 import { parseEmailMessage, parseInquiryMessage } from "@/utils/inquiryParser";
@@ -35,6 +37,7 @@ export interface EmailAttachmentPayload {
 
 interface HubConversationProps {
   inquiry: HubInquiry;
+  companyName?: string;
   messages: any[];
   templates: any[];
   pendingDraftForThread: any | null;
@@ -63,6 +66,7 @@ function formatBytes(bytes: number): string {
 
 export default function HubConversation({
   inquiry,
+  companyName,
   messages,
   templates,
   pendingDraftForThread,
@@ -352,13 +356,7 @@ export default function HubConversation({
             const lowerSender = sender.trim().toLowerCase();
             const isNote = lowerSender.includes("note");
             const isOutbound =
-              !isNote &&
-              (lowerSender === "me" ||
-                lowerSender === "studio" ||
-                lowerSender === "admin" ||
-                lowerSender.includes("vendor") ||
-                lowerSender.includes("(ai)") ||
-                lowerSender.includes("you"));
+              !isNote && !isInboundSender(sender, companyName, msg.Message);
 
             const timestamp = msg.Last_Contact_Date
               ? new Date(msg.Last_Contact_Date).toLocaleString([], {
@@ -416,9 +414,7 @@ export default function HubConversation({
 
             if (parsedEmail.isEmail || isOutbound) {
               const displaySender = isOutbound
-                ? lowerSender === "me"
-                  ? "Me"
-                  : sender
+                ? formatOutboundSenderLabel(sender, companyName)
                 : inquiry.Contact_Name || sender;
               return (
                 <EmailMessageBubble

@@ -16,25 +16,50 @@ import { OfflineBanner } from '../../components/OfflineBanner';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { StatusBadge, toneForStageOrService } from '../../components/StatusBadge';
 import { RootStackParamList } from '../../navigation/types';
-import { formatMessagePreview } from '../../services/api/cloverApi';
+import { formatMessagePreview, isOutboundSender } from '../../services/api/cloverApi';
 import { useStudioData } from '../../store/StudioDataContext';
 import { InquiryItem } from '../../types';
 import { colors, radius, spacing, touchTarget, typography } from '../../theme/tokens';
 
 type FilterTab = 'all' | 'needs-reply' | 'forms';
 
+function formatShortTime(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return 'Yesterday';
+  if (diffDay < 7) return `${diffDay}d`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export const InboxScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { inquiries, isRefreshing, offlineError, refreshAll } = useStudioData();
+  const { onboarding, inquiries, isRefreshing, offlineError, refreshAll } = useStudioData();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterTab>('all');
+  const companyName = onboarding?.profile.companyName || '';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return inquiries.filter((item) => {
-      if (filter === 'needs-reply') {
-        const sender = (item.Last_Contact_By || '').toLowerCase();
-        if (sender === 'studio' || sender === 'admin') return false;
+    // Always sort newest message/email activity to the very top
+    const sorted = [...inquiries].sort((a, b) => {
+      const tA = a.Last_Contact_Date ? new Date(a.Last_Contact_Date).getTime() : 0;
+      const tB = b.Last_Contact_Date ? new Date(b.Last_Contact_Date).getTime() : 0;
+      return tB - tA || b.Inquiry_ID - a.Inquiry_ID;
+    });
+
+    return sorted.filter((item) => {
+      const hasMsg = Boolean(item.Message && item.Message.trim().length > 0);
+      const isReplied = !hasMsg || isOutboundSender(item.Last_Contact_By, companyName, item.Message);
+
+      if (filter === 'needs-reply' && isReplied) {
+        return false;
       }
       if (filter === 'forms') {
         if (!/submitted form|form submission/i.test(item.Message || '')) return false;
@@ -46,11 +71,14 @@ export const InboxScreen: React.FC = () => {
         (item.Message || '').toLowerCase().includes(q)
       );
     });
-  }, [filter, inquiries, query]);
+  }, [companyName, filter, inquiries, query]);
 
   const renderItem = ({ item }: { item: InquiryItem }) => {
-    const needsReply =
-      item.Last_Contact_By && !['studio', 'admin'].includes(item.Last_Contact_By.toLowerCase());
+    const hasMsg = Boolean(item.Message && item.Message.trim().length > 0);
+    const isReplied = !hasMsg || isOutboundSender(item.Last_Contact_By, companyName, item.Message);
+    const needsReply = hasMsg && !isReplied;
+    const timeLabel = formatShortTime(item.Last_Contact_Date);
+
     return (
       <TouchableOpacity
         style={styles.threadCard}
@@ -64,10 +92,13 @@ export const InboxScreen: React.FC = () => {
               {item.Contact_Name || 'Unnamed Client'}
             </Text>
           </View>
-          <StatusBadge
-            label={item.Service_Type || 'Inquiry'}
-            tone={toneForStageOrService(item.Service_Type)}
-          />
+          <View style={styles.topRight}>
+            {timeLabel ? <Text style={styles.timeText}>{timeLabel}</Text> : null}
+            <StatusBadge
+              label={item.Service_Type || 'Inquiry'}
+              tone={toneForStageOrService(item.Service_Type)}
+            />
+          </View>
         </View>
 
         <Text style={styles.snippet} numberOfLines={2}>
@@ -79,7 +110,11 @@ export const InboxScreen: React.FC = () => {
             {item.Pipeline_Stage}
             {item.Event_Date ? ` · ${item.Event_Date}` : ''}
           </Text>
-          {needsReply ? <Text style={styles.needsReplyTag}>Needs Reply</Text> : null}
+          {needsReply ? (
+            <Text style={styles.needsReplyTag}>Needs Reply</Text>
+          ) : hasMsg ? (
+            <Text style={styles.repliedTag}>Replied</Text>
+          ) : null}
         </View>
       </TouchableOpacity>
     );
@@ -230,6 +265,16 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     flex: 1,
   },
+  topRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  timeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.subtle,
+  },
   unreadDot: {
     width: 8,
     height: 8,
@@ -252,5 +297,10 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: colors.mint,
+  },
+  repliedTag: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.subtle,
   },
 });

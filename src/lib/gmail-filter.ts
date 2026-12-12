@@ -291,23 +291,28 @@ export function stripQuotedReplyChain(text: string): string {
 }
 
 export function extractCleanEmailBody(payload: any, fallbackSnippet?: string | null): string {
-  let rawText = findPartBody(payload, "text/plain");
-  if (!rawText) {
-    const htmlBody = findPartBody(payload, "text/html");
-    if (htmlBody) {
-      rawText = stripHtmlAndEntities(htmlBody, false);
-    }
+  const plainPart = findPartBody(payload, "text/plain");
+  const htmlPart = findPartBody(payload, "text/html");
+  let rawText = "";
+
+  // Prefer text/plain when substantive, otherwise decode text/html so HTML-only emails keep full body
+  if (plainPart && plainPart.trim().length >= 25) {
+    rawText = plainPart;
+  } else if (htmlPart) {
+    rawText = stripHtmlAndEntities(htmlPart, false);
+  } else if (plainPart) {
+    rawText = plainPart;
   }
+
   if (!rawText && payload?.body?.data) {
     const decoded = decodeBase64Url(payload.body.data);
     rawText = payload.mimeType === "text/html" ? stripHtmlAndEntities(decoded, false) : decoded;
   }
 
-  const cleaned = stripQuotedReplyChain(stripHtmlAndEntities(rawText || fallbackSnippet || "", false));
-  if (!cleaned) {
-    return stripHtmlAndEntities(fallbackSnippet || "", false);
-  }
-  return cleaned.length > 4000 ? `${cleaned.slice(0, 4000).trim()}…` : cleaned;
+  const normalized = stripHtmlAndEntities(rawText || fallbackSnippet || "", false);
+  const cleaned = stripQuotedReplyChain(normalized);
+  const finalBody = cleaned || normalized || stripHtmlAndEntities(fallbackSnippet || "", false);
+  return finalBody.length > 12000 ? `${finalBody.slice(0, 12000).trim()}…` : finalBody;
 }
 
 export function isStudioSender(lastContactBy?: string | null, companyName?: string | null): boolean {
@@ -319,6 +324,9 @@ export function isStudioSender(lastContactBy?: string | null, companyName?: stri
     who === "admin" ||
     who === "you" ||
     who === "system" ||
+    who.includes("vendor") ||
+    who.includes("(ai)") ||
+    who.includes("(note)") ||
     who.includes("(automation)") ||
     who.includes("automation") ||
     who.includes("photographer") ||

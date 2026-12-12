@@ -83,7 +83,25 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ success: true, inquiries: inquiriesWithFlags });
+    // Sort newest activity first so the latest email/chat is always at the top (Web, Desktop & Mobile)
+    inquiriesWithFlags.sort((a: any, b: any) => {
+      const timeA = a.Last_Contact_Date ? new Date(a.Last_Contact_Date).getTime() : 0;
+      const timeB = b.Last_Contact_Date ? new Date(b.Last_Contact_Date).getTime() : 0;
+      return timeB - timeA || b.Inquiry_ID - a.Inquiry_ID;
+    });
+
+    const { data: appConfig } = await supabase
+      .from('AppConfig')
+      .select('Company_Name')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    return NextResponse.json({
+      success: true,
+      companyName: appConfig?.Company_Name || '',
+      inquiries: inquiriesWithFlags,
+    });
   } catch (error: any) {
     console.error('Inquiries API Error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

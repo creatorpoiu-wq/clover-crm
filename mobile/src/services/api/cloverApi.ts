@@ -12,20 +12,154 @@ import {
 } from '../../types';
 import { apiRequest, getCloverApiBaseUrl } from './client';
 
-/**
- * Strips raw HTML tags/entities and formats form-submission blobs into clean 1-line previews.
- */
-export function formatMessagePreview(raw?: string | null): string {
-  if (!raw) return 'No messages yet.';
-  const cleaned = raw
-    .replace(/<br\s*\/?>/gi, ' • ')
-    .replace(/<[^>]+>/g, ' ')
+function stripHtmlPreservingLines(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, ' ')
+    .replace(/\r\n/g, '\n')
+    .replace(/\s*\bStyle\s*Config\s*:[\s\S]*$/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function isOutboundSender(
+  lastContactBy?: string | null,
+  companyName?: string | null,
+  message?: string | null
+): boolean {
+  if (message && /^\s*\[Email Sent(?:\s+by\s+AI)?\]/i.test(message)) {
+    return true;
+  }
+  const who = (lastContactBy || '').trim().toLowerCase();
+  if (!who) return false;
+  if (
+    who === 'me' ||
+    who === 'studio' ||
+    who === 'admin' ||
+    who === 'system' ||
+    who.includes('vendor') ||
+    who.includes('(ai)') ||
+    who.includes('you') ||
+    who.includes('note') ||
+    who.includes('automation')
+  ) {
+    return true;
+  }
+  if (companyName && who === companyName.trim().toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
+export function formatOutboundSender(
+  lastContactBy?: string | null,
+  companyName?: string | null
+): string {
+  const studioLabel = (companyName || '').trim() || 'Me';
+  const raw = (lastContactBy || '').trim();
+  const lower = raw.toLowerCase();
+  if (
+    !raw ||
+    lower === 'me' ||
+    lower === 'studio' ||
+    lower === 'admin' ||
+    lower.includes('vendor')
+  ) {
+    return studioLabel;
+  }
+  return raw;
+}
+
+export interface ParsedMobileMessage {
+  isEmail: boolean;
+  isAutoReply: boolean;
+  channelLabel: string;
+  subject?: string;
+  body: string;
+}
+
+/**
+ * Parses a full conversation message WITHOUT truncating its body.
+ * Strips raw `[Email]` / `[Email Sent]` brackets and separates subject from body cleanly.
+ */
+export function parseFullThreadMessage(raw?: string | null): ParsedMobileMessage {
+  const cleaned = stripHtmlPreservingLines(raw);
+  const hasEmailTag = /^\[Email(?:\s+Sent(?:\s+by\s+AI)?)?\]/i.test(cleaned);
+  const isAi = /^\[Email Sent by AI\]/i.test(cleaned);
+  const withoutTag = cleaned
+    .replace(/^\[Email(?:\s+Sent(?:\s+by\s+AI)?)?\]\s*/i, '')
+    .trim();
+
+  let subject: string | undefined;
+  let body = withoutTag;
+
+  const explicitSubj = withoutTag.match(/^Subject:\s*([^\n]+)\n+([\s\S]*)$/i);
+  if (explicitSubj) {
+    subject = explicitSubj[1].trim();
+    body = explicitSubj[2].trim();
+  } else {
+    const inlineGreetingRe =
+      /^(.{4,140}?)\s+((?:Hi|Hello|Hey|Dear|Good\s+(?:morning|afternoon|evening))\s+[A-Z][a-zA-Z0-9' -]{0,30}[,!]|\bThank you for reaching out\b)([\s\S]*)$/;
+    const firstBreak = withoutTag.indexOf('\n');
+    if (firstBreak > 0) {
+      const firstLine = withoutTag.slice(0, firstBreak).trim();
+      const rest = withoutTag.slice(firstBreak + 1).trim();
+      const inlineMatch = firstLine.match(inlineGreetingRe);
+      if (inlineMatch) {
+        subject = inlineMatch[1].replace(/^Subject:\s*/i, '').trim();
+        const firstPara = `${inlineMatch[2]}${inlineMatch[3]}`.trim();
+        body = rest ? `${firstPara}\n\n${rest}` : firstPara;
+      } else if (hasEmailTag && firstLine.length <= 160 && rest.length > 0) {
+        subject = firstLine.replace(/^Subject:\s*/i, '').trim();
+        body = rest;
+      }
+    } else if (hasEmailTag) {
+      const singleLineSubj = withoutTag.match(/^Subject:\s*([^\n]+?)\s+([a-z][\s\S]*)$/i);
+      const inlineMatch = withoutTag.match(inlineGreetingRe);
+      if (inlineMatch) {
+        subject = inlineMatch[1].replace(/^Subject:\s*/i, '').trim();
+        body = `${inlineMatch[2]}${inlineMatch[3]}`.trim();
+      } else if (singleLineSubj) {
+        subject = singleLineSubj[1].trim();
+        body = singleLineSubj[2].trim();
+      }
+    }
+  }
+
+  const isAutoReply =
+    /we['’]?ve received your submission|auto[- ]?reply|submission received|thank you for reaching out/i.test(
+      `${subject || ''} ${body}`
+    );
+
+  return {
+    isEmail: hasEmailTag || Boolean(subject),
+    isAutoReply,
+    channelLabel: isAutoReply ? 'Auto-Reply' : isAi ? 'AI Email' : 'Email',
+    subject,
+    body: body || withoutTag || '(Empty message)',
+  };
+}
+
+/**
+ * Strips raw HTML tags/entities and formats form-submission blobs into clean 1-line previews
+ * for Inbox thread list rows ONLY (never used inside full conversation bubbles).
+ */
+export function formatMessagePreview(raw?: string | null): string {
+  if (!raw) return 'No messages yet.';
+  const cleaned = stripHtmlPreservingLines(raw)
+    .replace(/^\[Email(?:\s+Sent(?:\s+by\s+AI)?)?\]\s*/i, '')
+    .replace(/^Subject:\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -147,22 +281,25 @@ export const cloverApi = {
 
   async sendReply(params: {
     inquiryId: number;
+    contactId?: number;
     toEmail?: string;
     subject?: string;
     message: string;
+    studioName?: string;
     sendEmail?: boolean;
   }): Promise<void> {
-    if (params.sendEmail && params.toEmail) {
+    const senderLabel = (params.studioName || '').trim() || 'Me';
+    const subjectLine = params.subject || 'Following up from your photography studio';
+
+    if (params.sendEmail && params.contactId && params.toEmail) {
       await apiRequest('/api/send-email', {
         method: 'POST',
         body: {
-          to: params.toEmail,
-          subject: params.subject || 'Following up from your photography studio',
+          contactId: params.contactId,
+          subject: subjectLine,
           body: params.message,
-          inquiryId: params.inquiryId,
         },
       });
-      return;
     }
 
     await apiRequest('/api/communications', {
@@ -170,8 +307,10 @@ export const cloverApi = {
       body: {
         inquiryId: params.inquiryId,
         contactDate: new Date().toISOString(),
-        contactBy: 'Studio',
-        message: params.message,
+        contactBy: senderLabel,
+        message: params.sendEmail
+          ? `[Email Sent]\nSubject: ${subjectLine}\n\n${params.message}`
+          : params.message,
       },
     });
   },
