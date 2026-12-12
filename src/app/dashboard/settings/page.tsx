@@ -5,6 +5,7 @@ import { Settings as SettingsIcon, Mail, Link as LinkIcon, CheckCircle2, Refresh
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import ImageDropzone from "@/components/ui/ImageDropzone";
+import MacWidgetSettingsCard from "@/components/settings/MacWidgetSettingsCard";
 
 function SettingsInner() {
   const [companyName, setCompanyName] = useState("");
@@ -633,6 +634,9 @@ function SettingsInner() {
           )}
         </div>
         )}
+
+        {/* macOS Desktop Widget */}
+        {activeTab === 'integrations' && <MacWidgetSettingsCard />}
 
         {/* Email Configuration */}
         {activeTab === 'integrations' && (

@@ -1,0 +1,374 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* CloverWidgetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* CloverWidgetApp.swift */; };
+		A10000020000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* SettingsView.swift */; };
+		A10000030000000000000001 /* CloverWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* CloverWidgetModels.swift */; };
+		A10000040000000000000001 /* CloverWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* CloverWidgetStore.swift */; };
+		A10000050000000000000001 /* CloverAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* CloverAPIClient.swift */; };
+		A10000060000000000000001 /* CloverWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* CloverWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A20000010000000000000001 /* CloverWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* CloverWidgetBundle.swift */; };
+		A20000020000000000000001 /* CloverWidgetProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000001 /* CloverWidgetProvider.swift */; };
+		A20000030000000000000001 /* CloverWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000001 /* CloverWidgetViews.swift */; };
+		A20000040000000000000001 /* CloverWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* CloverWidgetModels.swift */; };
+		A20000050000000000000001 /* CloverWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* CloverWidgetStore.swift */; };
+		A20000060000000000000001 /* CloverAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* CloverAPIClient.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = P10000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = T20000010000000000000001;
+			remoteInfo = CloverWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D10000010000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000060000000000000001 /* CloverWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		B10000010000000000000001 /* CloverWidgetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetApp.swift; sourceTree = "<group>"; };
+		B10000020000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B10000030000000000000001 /* CloverWidgetModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetModels.swift; sourceTree = "<group>"; };
+		B10000040000000000000001 /* CloverWidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetStore.swift; sourceTree = "<group>"; };
+		B10000050000000000000001 /* CloverAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverAPIClient.swift; sourceTree = "<group>"; };
+		B10000060000000000000001 /* CloverWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetBundle.swift; sourceTree = "<group>"; };
+		B10000070000000000000001 /* CloverWidgetProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetProvider.swift; sourceTree = "<group>"; };
+		B10000080000000000000001 /* CloverWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloverWidgetViews.swift; sourceTree = "<group>"; };
+		B10000090000000000000001 /* CloverWidgetApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CloverWidgetApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000100000000000000001 /* CloverWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CloverWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000110000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000120000000000000001 /* CloverWidgetApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CloverWidgetApp.entitlements; sourceTree = "<group>"; };
+		B10000130000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000140000000000000001 /* CloverWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CloverWidgetExtension.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F20000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G00000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G10000010000000000000001 /* Shared */,
+				G20000010000000000000001 /* CloverWidgetApp */,
+				G30000010000000000000001 /* CloverWidgetExtension */,
+				G40000010000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G10000010000000000000001 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B10000030000000000000001 /* CloverWidgetModels.swift */,
+				B10000040000000000000001 /* CloverWidgetStore.swift */,
+				B10000050000000000000001 /* CloverAPIClient.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		G20000010000000000000001 /* CloverWidgetApp */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000001 /* CloverWidgetApp.swift */,
+				B10000020000000000000001 /* SettingsView.swift */,
+				B10000110000000000000001 /* Info.plist */,
+				B10000120000000000000001 /* CloverWidgetApp.entitlements */,
+			);
+			path = CloverWidgetApp;
+			sourceTree = "<group>";
+		};
+		G30000010000000000000001 /* CloverWidgetExtension */ = {
+			isa = PBXGroup;
+			children = (
+				B10000060000000000000001 /* CloverWidgetBundle.swift */,
+				B10000070000000000000001 /* CloverWidgetProvider.swift */,
+				B10000080000000000000001 /* CloverWidgetViews.swift */,
+				B10000130000000000000001 /* Info.plist */,
+				B10000140000000000000001 /* CloverWidgetExtension.entitlements */,
+			);
+			path = CloverWidgetExtension;
+			sourceTree = "<group>";
+		};
+		G40000010000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B10000090000000000000001 /* CloverWidgetApp.app */,
+				B10000100000000000000001 /* CloverWidgetExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		T10000010000000000000001 /* CloverWidgetApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = L10000010000000000000001 /* Build configuration list for PBXNativeTarget "CloverWidgetApp" */;
+			buildPhases = (
+				S10000010000000000000001 /* Sources */,
+				F10000010000000000000001 /* Frameworks */,
+				D10000010000000000000001 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E10000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = CloverWidgetApp;
+			productName = CloverWidgetApp;
+			productReference = B10000090000000000000001 /* CloverWidgetApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		T20000010000000000000001 /* CloverWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = L20000010000000000000001 /* Build configuration list for PBXNativeTarget "CloverWidgetExtension" */;
+			buildPhases = (
+				S20000010000000000000001 /* Sources */,
+				F20000010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CloverWidgetExtension;
+			productName = CloverWidgetExtension;
+			productReference = B10000100000000000000001 /* CloverWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		P10000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1540;
+				LastUpgradeCheck = 1540;
+			};
+			buildConfigurationList = L00000010000000000000001 /* Build configuration list for PBXProject "CloverWidget" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = G00000010000000000000001;
+			productRefGroup = G40000010000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				T10000010000000000000001 /* CloverWidgetApp */,
+				T20000010000000000000001 /* CloverWidgetExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		S10000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* CloverWidgetApp.swift in Sources */,
+				A10000020000000000000001 /* SettingsView.swift in Sources */,
+				A10000030000000000000001 /* CloverWidgetModels.swift in Sources */,
+				A10000040000000000000001 /* CloverWidgetStore.swift in Sources */,
+				A10000050000000000000001 /* CloverAPIClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		S20000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000010000000000000001 /* CloverWidgetBundle.swift in Sources */,
+				A20000020000000000000001 /* CloverWidgetProvider.swift in Sources */,
+				A20000030000000000000001 /* CloverWidgetViews.swift in Sources */,
+				A20000040000000000000001 /* CloverWidgetModels.swift in Sources */,
+				A20000050000000000000001 /* CloverWidgetStore.swift in Sources */,
+				A20000060000000000000001 /* CloverAPIClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E10000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = T20000010000000000000001 /* CloverWidgetExtension */;
+			targetProxy = C10000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		X00000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		X00000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		X10000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CloverWidgetApp/CloverWidgetApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CloverWidgetApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.clovercrm.macos.widgetapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		X10000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CloverWidgetApp/CloverWidgetApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CloverWidgetApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.clovercrm.macos.widgetapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		X20000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CloverWidgetExtension/CloverWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CloverWidgetExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.clovercrm.macos.widgetapp.extension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		X20000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CloverWidgetExtension/CloverWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CloverWidgetExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.clovercrm.macos.widgetapp.extension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		L00000010000000000000001 /* Build configuration list for PBXProject "CloverWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				X00000010000000000000001 /* Debug */,
+				X00000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L10000010000000000000001 /* Build configuration list for PBXNativeTarget "CloverWidgetApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				X10000010000000000000001 /* Debug */,
+				X10000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L20000010000000000000001 /* Build configuration list for PBXNativeTarget "CloverWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				X20000010000000000000001 /* Debug */,
+				X20000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = P10000010000000000000001 /* Project object */;
+}
