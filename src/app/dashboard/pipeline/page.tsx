@@ -21,6 +21,7 @@ import {
   Check,
   Lock,
   RefreshCw,
+  ExternalLink,
 } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
 import DeliverablesManager from "@/components/DeliverablesManager";
@@ -196,6 +197,11 @@ export default function PipelinePage() {
     } finally {
       setIsDeleting(false);
     }
+  };
+
+  const getPortalHref = (inq: InquiryData) => {
+    const slug = slugifyName(inq.Contact_Name || "client");
+    return `/portal/${slug}-${inq.Inquiry_ID}`;
   };
 
   const copyPortalUrl = async (inq: InquiryData, includePin = true) => {
@@ -486,6 +492,18 @@ export default function PipelinePage() {
                                 <Phone size={14} aria-hidden="true" />
                               </a>
                             )}
+                            <a
+                              href={getPortalHref(inq)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Open client portal for ${inq.Contact_Name}`}
+                              title="Open Client Portal"
+                              className="inline-flex items-center gap-1 px-2 h-7 rounded-md text-[11px] font-semibold bg-teal-50 hover:bg-teal-100 text-teal-700 transition-colors no-underline"
+                            >
+                              <ExternalLink size={12} aria-hidden="true" />
+                              Portal
+                            </a>
                             <div className="relative">
                               <button
                                 type="button"
@@ -600,7 +618,18 @@ export default function PipelinePage() {
                         {inq.Event_Date ? formatDate(inq.Event_Date) : "—"}
                       </td>
                       <td className="py-3 px-4 text-right font-semibold text-teal-700 whitespace-nowrap tabular-nums">
-                        {formatCurrency(inq.Estimated_Value)}
+                        <div className="inline-flex items-center justify-end gap-2.5">
+                          <a
+                            href={getPortalHref(inq)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-teal-700 text-xs font-semibold no-underline"
+                          >
+                            <ExternalLink size={12} /> Portal
+                          </a>
+                          <span>{formatCurrency(inq.Estimated_Value)}</span>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -831,6 +860,14 @@ export default function PipelinePage() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <a
+                        href={getPortalHref(selectedInquiry)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn bg-teal-700 hover:bg-teal-800 text-white text-xs py-1.5 px-3 no-underline inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink size={13} /> Open Portal
+                      </a>
                       <button
                         type="button"
                         className="btn btn-outline bg-white text-teal-800 border-teal-300 hover:bg-teal-50 text-xs py-1.5 px-3"

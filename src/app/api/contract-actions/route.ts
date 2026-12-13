@@ -5,6 +5,14 @@ import nodemailer from 'nodemailer';
 import { randomUUID } from 'crypto';
 import { createClient } from '@/utils/supabase/server';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
+import {
+  computeContractSigningStatus,
+  normalizeSignersMeta,
+} from '@/lib/contract-signing';
+import {
+  computeContractHashSha256,
+  extractRequestAuditInfo,
+} from '@/lib/contract-signing-server';
 
 export async function GET() {
   try {
@@ -204,6 +212,28 @@ export async function POST(req: NextRequest) {
 
         if (actualInquiryId) {
           const today = new Date().toISOString().split('T')[0];
+          const nowIso = new Date().toISOString();
+          const initialMeta = normalizeSignersMeta(signers, {
+            clientName: firstClientFullName,
+            clientEmail: clientSigners[0]?.email || null,
+            providerName: companyName,
+            providerSignature: providerSignatureDataUrl || null,
+            status: 'Sent',
+          });
+          initialMeta.documentHashSha256 = computeContractHashSha256(finalContent);
+          if (providerSignatureDataUrl) {
+            initialMeta.provider.status = 'signed';
+            initialMeta.provider.signedAt = initialMeta.provider.signedAt || nowIso;
+          }
+          initialMeta.auditEvents.push({
+            event: 'sent',
+            actor: companyName,
+            role: 'Studio',
+            timestamp: nowIso,
+            documentHashSha256: initialMeta.documentHashSha256,
+            note: `Sent to ${recipientEmails.join(', ')}`,
+          });
+
           const { data: cData } = await supabase
             .from('Contracts')
             .insert({
@@ -216,7 +246,7 @@ export async function POST(req: NextRequest) {
               Signed_Date: '',
               Sign_Token: signToken,
               Provider_Signature: providerSignatureDataUrl || '',
-              Signers: JSON.stringify(signers),
+              Signers: JSON.stringify(initialMeta),
               Type: type || 'Contract'
             })
             .select('Contract_ID')
@@ -456,6 +486,165 @@ export async function POST(req: NextRequest) {
       });
 
       return NextResponse.json({ success: true, sentTo: recipientEmails });
+    }
+
+    // ── Studio Countersign ──────────────────────────────────────────
+    if (action === 'countersign') {
+      const { contractId, signatureDataUrl, providerName } = body;
+      if (!contractId || !signatureDataUrl) {
+        return NextResponse.json({ success: false, error: 'Missing contractId or signatureDataUrl' }, { status: 400 });
+      }
+
+      const { data: existing, error: fetchErr } = await supabase
+        .from('Contracts')
+        .select('Contract_ID, Contract_Text, Status, Signed_Date, Provider_Signature, Client_Signature, Signers, Inquiries(Contacts(Name, Email))')
+        .eq('Contract_ID', contractId)
+        .eq('user_id', userId)
+        .single();
+
+      if (fetchErr || !existing) {
+        return NextResponse.json({ success: false, error: 'Contract not found' }, { status: 404 });
+      }
+
+      const { data: config } = await supabase
+        .from('AppConfig')
+        .select('Company_Name')
+        .eq('user_id', userId)
+        .single();
+
+      const companyName = config?.Company_Name || 'Studio';
+      const contactName = (existing as any).Inquiries?.Contacts?.Name || null;
+      const contactEmail = (existing as any).Inquiries?.Contacts?.Email || null;
+
+      const meta = normalizeSignersMeta(existing.Signers, {
+        clientName: contactName,
+        clientEmail: contactEmail,
+        clientSignature: existing.Client_Signature,
+        providerName: companyName,
+        providerSignature: existing.Provider_Signature,
+        signedDate: existing.Signed_Date,
+        status: existing.Status,
+      });
+
+      const { ipAddress, userAgent } = extractRequestAuditInfo(req);
+      const nowIso = new Date().toISOString();
+      if (!meta.documentHashSha256 && existing.Contract_Text) {
+        meta.documentHashSha256 = computeContractHashSha256(existing.Contract_Text);
+      }
+
+      meta.provider = {
+        ...meta.provider,
+        name: (providerName && String(providerName).trim()) || meta.provider.name || companyName,
+        status: 'signed',
+        signatureDataUrl,
+        signedAt: nowIso,
+        ipAddress,
+        userAgent,
+      };
+      meta.auditEvents.push({
+        event: 'countersigned',
+        actor: meta.provider.name || companyName,
+        role: 'Service Provider',
+        timestamp: nowIso,
+        ipAddress,
+        userAgent,
+        documentHashSha256: meta.documentHashSha256,
+      });
+
+      const nextStatus =
+        existing.Status === 'Signed'
+          ? 'Signed'
+          : computeContractSigningStatus(meta);
+
+      const { error: updateErr } = await supabase
+        .from('Contracts')
+        .update({
+          Provider_Signature: signatureDataUrl,
+          Signers: JSON.stringify(meta),
+          Status: nextStatus === 'Pending' && existing.Status === 'Sent' ? 'Sent' : nextStatus,
+        })
+        .eq('Contract_ID', contractId)
+        .eq('user_id', userId);
+
+      if (updateErr) throw updateErr;
+      return NextResponse.json({ success: true, signersMeta: meta, status: nextStatus });
+    }
+
+    // ── Add Partner / Co-Signer ─────────────────────────────────────
+    if (action === 'add_co_signer') {
+      const { contractId, coSignerName, coSignerEmail } = body;
+      if (!contractId || !coSignerName) {
+        return NextResponse.json({ success: false, error: 'Missing contractId or coSignerName' }, { status: 400 });
+      }
+
+      const { data: existing, error: fetchErr } = await supabase
+        .from('Contracts')
+        .select('Contract_ID, Contract_Text, Status, Signed_Date, Provider_Signature, Client_Signature, Signers, Inquiries(Contacts(Name, Email))')
+        .eq('Contract_ID', contractId)
+        .eq('user_id', userId)
+        .single();
+
+      if (fetchErr || !existing) {
+        return NextResponse.json({ success: false, error: 'Contract not found' }, { status: 404 });
+      }
+
+      const { data: config } = await supabase
+        .from('AppConfig')
+        .select('Company_Name')
+        .eq('user_id', userId)
+        .single();
+
+      const companyName = config?.Company_Name || 'Studio';
+      const contactName = (existing as any).Inquiries?.Contacts?.Name || null;
+      const contactEmail = (existing as any).Inquiries?.Contacts?.Email || null;
+
+      const meta = normalizeSignersMeta(existing.Signers, {
+        clientName: contactName,
+        clientEmail: contactEmail,
+        clientSignature: existing.Client_Signature,
+        providerName: companyName,
+        providerSignature: existing.Provider_Signature,
+        signedDate: existing.Signed_Date,
+        status: existing.Status,
+      });
+
+      const nowIso = new Date().toISOString();
+      meta.requireDualClientSigners = true;
+      meta.client2 = {
+        id: 'client_2',
+        roleLabel: 'Partner / Co-Signer',
+        name: String(coSignerName).trim(),
+        email: coSignerEmail ? String(coSignerEmail).trim() : null,
+        required: true,
+        status: 'pending',
+        signatureDataUrl: null,
+        signedAt: null,
+      };
+      meta.auditEvents.push({
+        event: 'co_signer_added',
+        actor: companyName,
+        role: 'Studio',
+        timestamp: nowIso,
+        documentHashSha256: meta.documentHashSha256 || null,
+        note: `Added Partner / Co-Signer: ${meta.client2.name}`,
+      });
+
+      const nextStatus =
+        meta.client1.status === 'signed'
+          ? 'Partially Signed'
+          : existing.Status || 'Sent';
+
+      const { error: updateErr } = await supabase
+        .from('Contracts')
+        .update({
+          Signers: JSON.stringify(meta),
+          Status: nextStatus,
+        })
+        .eq('Contract_ID', contractId)
+        .eq('user_id', userId);
+
+      if (updateErr) throw updateErr;
+      return NextResponse.json({ success: true, signersMeta: meta, status: nextStatus });
     }
 
     return NextResponse.json({ success: false, error: 'Invalid action' }, { status: 400 });

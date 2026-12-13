@@ -74,6 +74,16 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       hasDownloadPin: Boolean(
         typeof rawProtection.downloadPin === 'string' && rawProtection.downloadPin.trim().length > 0
       ),
+      maxFreeDownloads: Math.max(0, Number(rawProtection.maxFreeDownloads) || 0),
+      allowWebSize: rawProtection.allowWebSize !== false,
+      allowHighRes: rawProtection.allowHighRes !== false,
+      extraPhotoPrice: Math.max(1, Number(rawProtection.extraPhotoPrice) || 15),
+      fullGalleryDigitalPrice: Math.max(5, Number(rawProtection.fullGalleryDigitalPrice) || 149),
+      requireGuestEmail: Boolean(rawProtection.requireGuestEmail),
+      guestGateHeadline:
+        typeof rawProtection.guestGateHeadline === 'string' ? rawProtection.guestGateHeadline : '',
+      autoAddGuestsToNewsletter: rawProtection.autoAddGuestsToNewsletter !== false,
+      maxProofingSelections: Math.max(0, Number(rawProtection.maxProofingSelections) || 0),
       ...(isPublic
         ? {}
         : {
@@ -81,6 +91,24 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
               typeof rawProtection.downloadPin === 'string' ? rawProtection.downloadPin : '',
           }),
     };
+
+    const banner = parsedEmailSettings?._store_settings?.saleBanner;
+    const isBannerActive =
+      Boolean(banner?.enabled) &&
+      (!banner.expiresAt || new Date(banner.expiresAt).getTime() > Date.now());
+    const saleBanner = isBannerActive
+      ? {
+          enabled: true,
+          headline: String(banner.headline || 'Early-Bird Print Sale'),
+          discountPct: Number(banner.discountPct) || 0,
+          couponCode: String(banner.couponCode || '').toUpperCase(),
+          expiresAt: String(banner.expiresAt || ''),
+        }
+      : null;
+    const stripeEnabled = Boolean(
+      parsedEmailSettings?._stripe_config?.enableStripe &&
+        parsedEmailSettings?._stripe_config?.stripeSecretKey
+    );
 
     // Server-side password verification for public requests — never leak Password or media when locked
     if (isPublic && gallery.Password && String(gallery.Password).trim().length > 0) {
@@ -137,7 +165,15 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return NextResponse.json({ 
       success: true, 
       locked: false,
-      data: { ...safeGallery, coverFocus, protection, albums: albums || [], media: media || [] },
+      data: {
+        ...safeGallery,
+        coverFocus,
+        protection,
+        saleBanner,
+        stripeEnabled,
+        albums: albums || [],
+        media: media || [],
+      },
       customDomain: config?.Custom_Domain,
       companyName: config?.Company_Name
     });
@@ -214,18 +250,45 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
         : normalizeCoverFocus(existingGalleryMeta.coverFocus);
 
       const nextEntry = {
-        watermarkEnabled: hasProtectionUpdate
+        watermarkEnabled: hasProtectionUpdate && protectionUpdate.watermarkEnabled !== undefined
           ? Boolean(protectionUpdate.watermarkEnabled)
           : Boolean(existingGalleryMeta.watermarkEnabled),
-        watermarkText: hasProtectionUpdate
+        watermarkText: hasProtectionUpdate && protectionUpdate.watermarkText !== undefined
           ? String(protectionUpdate.watermarkText || '').trim()
           : String(existingGalleryMeta.watermarkText || '').trim(),
-        downloadPin: hasProtectionUpdate
+        downloadPin: hasProtectionUpdate && protectionUpdate.downloadPin !== undefined
           ? String(protectionUpdate.downloadPin || '').replace(/\D/g, '').slice(0, 6)
           : String(existingGalleryMeta.downloadPin || '').replace(/\D/g, '').slice(0, 6),
-        expiresAt: hasProtectionUpdate
+        expiresAt: hasProtectionUpdate && protectionUpdate.expiresAt !== undefined
           ? String(protectionUpdate.expiresAt || '').trim()
           : String(existingGalleryMeta.expiresAt || '').trim(),
+        maxFreeDownloads: hasProtectionUpdate && protectionUpdate.maxFreeDownloads !== undefined
+          ? Math.max(0, Number(protectionUpdate.maxFreeDownloads) || 0)
+          : Math.max(0, Number(existingGalleryMeta.maxFreeDownloads) || 0),
+        allowWebSize: hasProtectionUpdate && protectionUpdate.allowWebSize !== undefined
+          ? Boolean(protectionUpdate.allowWebSize)
+          : existingGalleryMeta.allowWebSize !== false,
+        allowHighRes: hasProtectionUpdate && protectionUpdate.allowHighRes !== undefined
+          ? Boolean(protectionUpdate.allowHighRes)
+          : existingGalleryMeta.allowHighRes !== false,
+        extraPhotoPrice: hasProtectionUpdate && protectionUpdate.extraPhotoPrice !== undefined
+          ? Math.max(1, Number(protectionUpdate.extraPhotoPrice) || 15)
+          : Math.max(1, Number(existingGalleryMeta.extraPhotoPrice) || 15),
+        fullGalleryDigitalPrice: hasProtectionUpdate && protectionUpdate.fullGalleryDigitalPrice !== undefined
+          ? Math.max(5, Number(protectionUpdate.fullGalleryDigitalPrice) || 149)
+          : Math.max(5, Number(existingGalleryMeta.fullGalleryDigitalPrice) || 149),
+        requireGuestEmail: hasProtectionUpdate && protectionUpdate.requireGuestEmail !== undefined
+          ? Boolean(protectionUpdate.requireGuestEmail)
+          : Boolean(existingGalleryMeta.requireGuestEmail),
+        guestGateHeadline: hasProtectionUpdate && protectionUpdate.guestGateHeadline !== undefined
+          ? String(protectionUpdate.guestGateHeadline || '').trim()
+          : String(existingGalleryMeta.guestGateHeadline || '').trim(),
+        autoAddGuestsToNewsletter: hasProtectionUpdate && protectionUpdate.autoAddGuestsToNewsletter !== undefined
+          ? Boolean(protectionUpdate.autoAddGuestsToNewsletter)
+          : existingGalleryMeta.autoAddGuestsToNewsletter !== false,
+        maxProofingSelections: hasProtectionUpdate && protectionUpdate.maxProofingSelections !== undefined
+          ? Math.max(0, Number(protectionUpdate.maxProofingSelections) || 0)
+          : Math.max(0, Number(existingGalleryMeta.maxProofingSelections) || 0),
         coverFocus: nextFocus,
       };
 

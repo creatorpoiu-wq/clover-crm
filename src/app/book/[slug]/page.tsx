@@ -50,14 +50,21 @@ function generateTimeOptions(slots: TimeSlot[], dayOfWeek: number): string[] {
   daySlots.forEach(slot => {
     const [startH, startM] = slot.Start_Time.split(':').map(Number);
     const [endH, endM] = slot.End_Time.split(':').map(Number);
-    let current = startH * 60 + startM;
-    const end = endH * 60 + endM;
-    while (current < end) {
+    const startTotal = startH * 60 + startM;
+    const endTotal = endH * 60 + endM;
+    // Mini-session or exact-window slot (< 60 mins): emit its exact start time once
+    if (endTotal - startTotal > 0 && endTotal - startTotal < 60) {
+      const label = `${startH % 12 === 0 ? 12 : startH % 12}:${startM.toString().padStart(2, '0')} ${startH < 12 ? 'AM' : 'PM'}`;
+      timesSet.add(label);
+      return;
+    }
+    let current = startTotal;
+    while (current < endTotal) {
       const h = Math.floor(current / 60);
       const m = current % 60;
       const label = `${h % 12 === 0 ? 12 : h % 12}:${m.toString().padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
       timesSet.add(label);
-      current += 60; // 1-hour intervals
+      current += 60; // 1-hour intervals for full-day/block windows
     }
   });
 
@@ -99,6 +106,7 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const [bookedSlots, setBookedSlots] = useState<{ date: string; time: string }[]>([]);
   const [funnelSettings, setFunnelSettings] = useState<any>(null);
 
   type StepType = 'welcome' | 'datetime' | 'details' | 'packages' | 'contract' | 'payment' | 'confirm';
@@ -140,11 +148,13 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
           
           const avFetch = fetch(`/api/availability?userId=${d.session.user_id}`).then(r => r.json());
           const fsFetch = fetch(`/api/public-booking?type=settings&userId=${d.session.user_id}`).then(r => r.json());
+          const bsFetch = fetch(`/api/session-bookings?publicSessionId=${d.session.Session_ID}`).then(r => r.json());
 
           try {
-            const [avData, fData] = await Promise.all([avFetch, fsFetch]);
+            const [avData, fData, bsData] = await Promise.all([avFetch, fsFetch, bsFetch]);
             if (avData.success) setBlockedDates(avData.blockedDates || []);
             if (fData.success) setFunnelSettings(fData.settings);
+            if (bsData.success) setBookedSlots(bsData.bookedSlots || []);
           } catch (e) {
             console.error('Error fetching supplementary data:', e);
           }
@@ -330,6 +340,14 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
       setStep('confirm');
     } else {
       const d = await res.json();
+      if (res.status === 409 && session?.Session_ID) {
+        fetch(`/api/session-bookings?publicSessionId=${session.Session_ID}`)
+          .then(r => r.json())
+          .then(bsData => { if (bsData.success) setBookedSlots(bsData.bookedSlots || []); })
+          .catch(() => {});
+        setStep('datetime');
+        setSelectedTime(null);
+      }
       alert(`Failed to submit: ${d.error || 'Unknown error'}`);
     }
     setSubmitting(false);
@@ -540,30 +558,52 @@ export default function BookSessionPage({ params }: { params: Promise<{ slug: st
                         <p style={{ margin: 0, fontSize: '0.875rem', fontWeight: 600 }}>Date Selected</p>
                         <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b' }}>This service is booked for the entire day. No time selection required.</p>
                       </div>
-                    ) : availableTimesForSelected.length > 0 ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto', paddingRight: '0.5rem' }}>
-                        {availableTimesForSelected.map(time => (
-                          <button
-                            key={time}
-                            onClick={() => setSelectedTime(time)}
-                            style={{
-                              padding: '0.75rem 1rem',
-                              backgroundColor: selectedTime === time ? '#0f172a' : 'white',
-                              color: selectedTime === time ? 'white' : '#0f172a',
-                              border: selectedTime === time ? '1px solid #0f172a' : '1px solid #cbd5e1',
-                              borderRadius: '0.5rem',
-                              fontWeight: 600,
-                              fontSize: '0.875rem',
-                              cursor: 'pointer',
-                              textAlign: 'left',
-                              transition: 'all 0.15s'
-                            }}
-                          >
-                            {time}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
+                    ) : availableTimesForSelected.length > 0 ? (() => {
+                      const takenForDate = new Set(
+                        bookedSlots.filter(b => b.date === selectedDate).map(b => b.time)
+                      );
+                      const remainingSpots = availableTimesForSelected.filter(t => !takenForDate.has(t)).length;
+                      return (
+                        <div>
+                          <div style={{ marginBottom: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.55rem', borderRadius: '999px', backgroundColor: remainingSpots > 0 ? '#ecfdf5' : '#fef2f2', color: remainingSpots > 0 ? '#065f46' : '#991b1b' }}>
+                              {remainingSpots} {remainingSpots === 1 ? 'spot' : 'spots'} left
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto', paddingRight: '0.5rem' }}>
+                            {availableTimesForSelected.map(time => {
+                              const isTaken = takenForDate.has(time);
+                              return (
+                                <button
+                                  key={time}
+                                  disabled={isTaken}
+                                  onClick={() => !isTaken && setSelectedTime(time)}
+                                  style={{
+                                    padding: '0.75rem 1rem',
+                                    backgroundColor: isTaken ? '#f1f5f9' : selectedTime === time ? '#0f172a' : 'white',
+                                    color: isTaken ? '#94a3b8' : selectedTime === time ? 'white' : '#0f172a',
+                                    border: selectedTime === time && !isTaken ? '1px solid #0f172a' : '1px solid #cbd5e1',
+                                    borderRadius: '0.5rem',
+                                    fontWeight: 600,
+                                    fontSize: '0.875rem',
+                                    cursor: isTaken ? 'not-allowed' : 'pointer',
+                                    textAlign: 'left',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    textDecoration: isTaken ? 'line-through' : 'none',
+                                    transition: 'all 0.15s'
+                                  }}
+                                >
+                                  <span>{time}</span>
+                                  {isTaken && <span style={{ fontSize: '0.7rem', fontWeight: 700, textDecoration: 'none' }}>Booked</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })() : (
                       <p style={{ color: '#94a3b8', fontSize: '0.875rem' }}>No time slots available for this day.</p>
                     )}
                   </>

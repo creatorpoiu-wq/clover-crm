@@ -11,6 +11,7 @@ import {
   MonitorPlay,
   Share2,
   ShoppingBag,
+  Smartphone,
   Square,
 } from "lucide-react";
 import {
@@ -45,6 +46,7 @@ interface GalleryStickyHeaderProps {
   onToggleFavoritesOnly: () => void;
   onOpenDownloadModal: () => void;
   onOpenShareModal: () => void;
+  onOpenInstallModal?: () => void;
   onStartSlideshow: () => void;
 }
 
@@ -72,6 +74,7 @@ export default function GalleryStickyHeader({
   onToggleFavoritesOnly,
   onOpenDownloadModal,
   onOpenShareModal,
+  onOpenInstallModal,
   onStartSlideshow,
 }: GalleryStickyHeaderProps) {
   const totalAllCount = totalPhotosCount + totalVideosCount;
@@ -263,6 +266,18 @@ export default function GalleryStickyHeader({
             >
               <Share2 size={17} />
             </button>
+
+            {onOpenInstallModal && (
+              <button
+                type="button"
+                onClick={onOpenInstallModal}
+                aria-label="Save Gallery App"
+                title="Save Gallery App to Phone"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-stone-100 hover:text-stone-900 cursor-pointer transition-colors"
+              >
+                <Smartphone size={16} />
+              </button>
+            )}
 
             {viewMode === "photos" && visiblePhotosCount > 0 && (
               <button

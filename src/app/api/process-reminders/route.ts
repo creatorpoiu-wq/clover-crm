@@ -4,6 +4,14 @@ import { createClient as createServerClient } from '@/utils/supabase/server';
 import twilio from 'twilio';
 import nodemailer from 'nodemailer';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
+import { parseEmailSettingsJson } from '@/lib/app-config-meta';
+import {
+  calculateInvoiceTotals,
+  isInvoicePastGracePeriod,
+  normalizeBillingDefaults,
+} from '@/lib/invoice-pricing';
+import { chargeStripeOffSession } from '@/lib/stripe-client';
+import { runDateRelativeAutomations } from '@/lib/automationEngine';
 
 export async function GET(req: NextRequest) {
   return handleProcessReminders(req);
@@ -88,46 +96,165 @@ async function handleProcessReminders(req: NextRequest) {
 
     if (remError) throw remError;
 
-    // Also scan unpaid invoices whose Due_Date has passed and mark them Overdue
+    // Also scan unpaid invoices whose Due_Date is today/past-due:
+    // 1) Process Auto-Pay if enabled & client saved a card
+    // 2) Mark overdue invoices & apply configured late-fee metadata past grace period
     const todayDateOnly = new Date().toISOString().split('T')[0];
     let overdueCount = 0;
+    let autoPaidCount = 0;
     try {
-      let overdueQuery = supabase
+      let dueInvQuery = supabase
         .from('Invoices')
-        .select('Invoice_ID, user_id, Inquiry_ID, Due_Date, Total_Amount, Status')
-        .in('Status', ['Sent', 'Pending'])
-        .lt('Due_Date', todayDateOnly);
+        .select('Invoice_ID, user_id, Inquiry_ID, Due_Date, Total_Amount, Status, Inquiries(Questionnaire_Data)')
+        .in('Status', ['Sent', 'Pending', 'Overdue'])
+        .lte('Due_Date', todayDateOnly);
 
       if (!isCronAuthorized && authedUser) {
-        overdueQuery = overdueQuery.eq('user_id', authedUser.id);
+        dueInvQuery = dueInvQuery.eq('user_id', authedUser.id);
       }
 
-      const { data: overdueInvoices } = await overdueQuery;
-      for (const inv of overdueInvoices || []) {
-        await supabase
-          .from('Invoices')
-          .update({ Status: 'Overdue' })
-          .eq('Invoice_ID', inv.Invoice_ID);
-        await supabase.from('Notifications').insert({
-          user_id: inv.user_id,
-          Title: `Invoice #${inv.Invoice_ID} is Overdue`,
-          Message: `Payment of $${Number(inv.Total_Amount || 0).toFixed(2)} was due on ${inv.Due_Date}.`,
-          Link: '/dashboard/finance?tab=invoices',
-          Is_Read: false,
-        });
-        overdueCount++;
+      const { data: dueInvoices } = await dueInvQuery;
+      const sweepUserIds = [...new Set((dueInvoices || []).map((i: any) => i.user_id))];
+      const sweepCfgMap = new Map<string, any>();
+      if (sweepUserIds.length > 0) {
+        const { data: cfgs } = await supabase
+          .from('AppConfig')
+          .select('user_id, Email_Settings')
+          .in('user_id', sweepUserIds);
+        (cfgs || []).forEach((c: any) => sweepCfgMap.set(c.user_id, c));
+      }
+
+      for (const inv of dueInvoices || []) {
+        const cfg = sweepCfgMap.get(inv.user_id);
+        const emailMeta = parseEmailSettingsJson(cfg?.Email_Settings);
+        const stripeMeta = emailMeta._stripe_config || {};
+        const billingDefaults = normalizeBillingDefaults(emailMeta._billing_defaults);
+        const inqObj = Array.isArray((inv as any).Inquiries) ? (inv as any).Inquiries[0] : (inv as any).Inquiries;
+        const qd = inqObj?.Questionnaire_Data && typeof inqObj.Questionnaire_Data === 'object' ? inqObj.Questionnaire_Data : {};
+        const autoPay = qd._autopay;
+
+        // Attempt Stripe Auto-Pay on due/overdue invoices when client saved card
+        if (
+          stripeMeta.enableStripe &&
+          stripeMeta.enableAutoPay &&
+          stripeMeta.stripeSecretKey &&
+          autoPay?.enabled &&
+          autoPay.customerId &&
+          autoPay.paymentMethodId &&
+          !qd?._invoice_meta?.[String(inv.Invoice_ID)]?.autoPayAttemptedToday?.[todayDateOnly]
+        ) {
+          const applyLate =
+            billingDefaults.lateFeeEnabled &&
+            billingDefaults.lateFeeAmount > 0 &&
+            isInvoicePastGracePeriod(inv.Due_Date, billingDefaults.lateFeeGraceDays, inv.Status);
+
+          const pricing = calculateInvoiceTotals({
+            subtotal: Number(inv.Total_Amount) || 0,
+            taxRatePct: billingDefaults.defaultTaxRatePct,
+            lateFeeAmount: applyLate ? billingDefaults.lateFeeAmount : 0,
+          });
+
+          try {
+            const pi = await chargeStripeOffSession({
+              secretKey: stripeMeta.stripeSecretKey,
+              amountCents: Math.round(pricing.grandTotal * 100),
+              customerId: autoPay.customerId,
+              paymentMethodId: autoPay.paymentMethodId,
+              description: `Clover Auto-Pay — Invoice #${inv.Invoice_ID}`,
+              metadata: {
+                kind: 'invoice',
+                userId: inv.user_id,
+                inquiryId: String(inv.Inquiry_ID),
+                invoiceId: String(inv.Invoice_ID),
+              },
+            });
+
+            if (pi.status === 'succeeded') {
+              await supabase.from('Invoices').update({ Status: 'Paid' }).eq('Invoice_ID', inv.Invoice_ID);
+              const nextMeta = { ...(qd._invoice_meta || {}) };
+              nextMeta[String(inv.Invoice_ID)] = {
+                ...(nextMeta[String(inv.Invoice_ID)] || {}),
+                paymentIntentId: pi.id,
+                paidAt: new Date().toISOString(),
+                amountPaid: pricing.grandTotal,
+                autoPayCharged: true,
+              };
+              await supabase
+                .from('Inquiries')
+                .update({ Questionnaire_Data: { ...qd, _invoice_meta: nextMeta } })
+                .eq('Inquiry_ID', inv.Inquiry_ID);
+              await supabase.from('Notifications').insert({
+                user_id: inv.user_id,
+                Title: `Auto-Pay Succeeded — Invoice #${inv.Invoice_ID}`,
+                Message: `Charged $${pricing.grandTotal.toFixed(2)} automatically to ${autoPay.brand || 'Card'} •••• ${autoPay.last4 || ''}.`,
+                Link: '/dashboard/finance?tab=invoices',
+                Is_Read: false,
+              });
+              autoPaidCount++;
+              continue;
+            }
+          } catch (chargeErr: any) {
+            const nextMeta = { ...(qd._invoice_meta || {}) };
+            nextMeta[String(inv.Invoice_ID)] = {
+              ...(nextMeta[String(inv.Invoice_ID)] || {}),
+              autoPayAttemptedToday: { [todayDateOnly]: true },
+              lastAutoPayError: chargeErr?.message || 'Charge declined',
+            };
+            await supabase
+              .from('Inquiries')
+              .update({ Questionnaire_Data: { ...qd, _invoice_meta: nextMeta } })
+              .eq('Inquiry_ID', inv.Inquiry_ID);
+            await supabase.from('Notifications').insert({
+              user_id: inv.user_id,
+              Title: `Auto-Pay Failed — Invoice #${inv.Invoice_ID}`,
+              Message: chargeErr?.message || 'Saved card was declined during scheduled Auto-Pay.',
+              Link: '/dashboard/finance?tab=invoices',
+              Is_Read: false,
+            });
+          }
+        }
+
+        // Flag newly overdue invoices past Due_Date
+        if (inv.Due_Date < todayDateOnly && (inv.Status === 'Sent' || inv.Status === 'Pending')) {
+          await supabase
+            .from('Invoices')
+            .update({ Status: 'Overdue' })
+            .eq('Invoice_ID', inv.Invoice_ID);
+          await supabase.from('Notifications').insert({
+            user_id: inv.user_id,
+            Title: `Invoice #${inv.Invoice_ID} is Overdue`,
+            Message: `Payment of $${Number(inv.Total_Amount || 0).toFixed(2)} was due on ${inv.Due_Date}.`,
+            Link: '/dashboard/finance?tab=invoices',
+            Is_Read: false,
+          });
+          overdueCount++;
+        }
       }
     } catch (overdueErr) {
-      console.error('Overdue invoice sweep warning:', overdueErr);
+      console.error('Overdue/AutoPay invoice sweep warning:', overdueErr);
+    }
+
+    // Run Date-Relative Automations (e.g. 60d before wedding, 14d before due, 1yr anniversary)
+    let dateAutomationsFired = 0;
+    try {
+      dateAutomationsFired = await runDateRelativeAutomations(
+        supabase,
+        isCronAuthorized ? undefined : authedUser?.id
+      );
+    } catch (dateErr) {
+      console.error('Date-relative automations sweep warning:', dateErr);
     }
 
     if (!dueReminders || dueReminders.length === 0) {
       return NextResponse.json({
         success: true,
         overdueFlagged: overdueCount,
-        message: overdueCount > 0
-          ? `No reminders due today; flagged ${overdueCount} overdue invoice(s).`
-          : 'No reminders due today.',
+        autoPaidCount,
+        dateAutomationsFired,
+        message:
+          autoPaidCount > 0 || overdueCount > 0 || dateAutomationsFired > 0
+            ? `Auto-charged ${autoPaidCount}, flagged ${overdueCount} overdue, fired ${dateAutomationsFired} date-relative automations.`
+            : 'No reminders due today.',
       });
     }
 
@@ -245,7 +372,13 @@ async function handleProcessReminders(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, message: `Processed ${processedCount} reminders.` });
+    return NextResponse.json({
+      success: true,
+      overdueFlagged: overdueCount,
+      autoPaidCount,
+      dateAutomationsFired,
+      message: `Processed ${processedCount} reminders.`,
+    });
   } catch (error: any) {
     console.error('Process reminders API error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

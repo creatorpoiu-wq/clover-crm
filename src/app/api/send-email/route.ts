@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import nodemailer from 'nodemailer';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
+import { signCommTrackToken } from '@/lib/comm-tracking';
 
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
-    const { contactId, templateId, subject, body, attachments } = await req.json();
+    const { contactId, templateId, subject, body, attachments, communicationId } = await req.json();
     
     if (!contactId) {
       return NextResponse.json({ success: false, error: 'Missing contactId' }, { status: 400 });
@@ -91,7 +92,26 @@ export async function POST(req: NextRequest) {
       </div>
     `;
 
-    const emailHtml = wrapWithGlobalBranding(innerHtml, companyName, emailSettings.global, undefined, parsedSubject);
+    let emailHtml = wrapWithGlobalBranding(innerHtml, companyName, emailSettings.global, undefined, parsedSubject);
+
+    if (communicationId) {
+      const host = req.headers.get('host') || '';
+      const proto = req.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
+      const baseUrl =
+        process.env.NEXT_PUBLIC_BASE_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `${proto}://${host}`);
+      if (baseUrl && !baseUrl.includes('undefined')) {
+        const sig = signCommTrackToken(userAuth.user.id, communicationId);
+        const pixelUrl = `${baseUrl.replace(/\/$/, '')}/api/communications/track?u=${encodeURIComponent(
+          userAuth.user.id
+        )}&c=${encodeURIComponent(String(communicationId))}&sig=${encodeURIComponent(sig)}`;
+        const pixelTag = `<img src="${pixelUrl}" width="1" height="1" alt="" style="display:none;border:0;width:1px;height:1px;" />`;
+        emailHtml = emailHtml.includes('</body>')
+          ? emailHtml.replace('</body>', `${pixelTag}</body>`)
+          : `${emailHtml}${pixelTag}`;
+      }
+    }
 
     // Build optional Nodemailer attachments
     const mailAttachments = Array.isArray(attachments)

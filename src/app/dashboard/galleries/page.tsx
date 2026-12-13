@@ -12,6 +12,9 @@ import {
   ShoppingCart,
   Kanban,
   ExternalLink,
+  Copy,
+  Download,
+  KeyRound,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -57,6 +60,13 @@ export default function GalleriesList() {
   const [deletingGallery, setDeletingGallery] =
     useState<GalleryCollectionRecord | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Lightroom Classic Plugin modal
+  const [isLrModalOpen, setIsLrModalOpen] = useState(false);
+  const [lrKeyHint, setLrKeyHint] = useState<string | null>(null);
+  const [lrFullToken, setLrFullToken] = useState<string>("");
+  const [lrGeneratingKey, setLrGeneratingKey] = useState(false);
+  const [lrCopied, setLrCopied] = useState(false);
 
   const router = useRouter();
 
@@ -264,6 +274,21 @@ export default function GalleriesList() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setIsLrModalOpen(true);
+              fetch("/api/widget/token")
+                .then((r) => r.json())
+                .then((d) => {
+                  if (d.success && d.hint) setLrKeyHint(d.hint);
+                })
+                .catch(() => {});
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            <Download size={14} /> Lightroom Plugin
+          </button>
           <Link
             href="/dashboard/store"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold no-underline transition-colors"
@@ -680,6 +705,119 @@ export default function GalleriesList() {
               >
                 {isDeleting ? "Deleting..." : "Delete Permanently"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightroom Classic Plugin Modal */}
+      {isLrModalOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Lightroom Classic Plugin"
+          onClick={() => setIsLrModalOpen(false)}
+        >
+          <div
+            className="modal-box max-w-[480px] w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 m-0">
+                  Lightroom Classic Uploader
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 m-0">
+                  Export photos directly from Adobe Lightroom Classic into any Clover Gallery with automatic 1200px WebP thumbnails.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLrModalOpen(false)}
+                className="bg-transparent border-0 text-slate-400 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <KeyRound size={14} className="text-teal-700" />
+                  Step 1: Studio API Key
+                </span>
+                {lrKeyHint && !lrFullToken && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    Active ending ••••{lrKeyHint}
+                  </span>
+                )}
+              </div>
+
+              {lrFullToken ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={lrFullToken}
+                    className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(lrFullToken);
+                      setLrCopied(true);
+                      setTimeout(() => setLrCopied(false), 2000);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1 border-0 cursor-pointer"
+                  >
+                    {lrCopied ? <Check size={13} /> : <Copy size={13} />}
+                    {lrCopied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={lrGeneratingKey}
+                  onClick={async () => {
+                    setLrGeneratingKey(true);
+                    try {
+                      const res = await fetch("/api/widget/token", { method: "POST" });
+                      const d = await res.json();
+                      if (d.success && d.token) {
+                        setLrFullToken(d.token);
+                        setLrKeyHint(d.hint || null);
+                      }
+                    } finally {
+                      setLrGeneratingKey(false);
+                    }
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer"
+                >
+                  {lrGeneratingKey
+                    ? "Generating..."
+                    : lrKeyHint
+                    ? "Rotate / Reveal New Studio API Key"
+                    : "Generate Studio API Key"}
+                </button>
+              )}
+            </div>
+
+            <div className="bg-teal-50/70 border border-teal-200 rounded-xl p-4 space-y-2.5">
+              <div className="text-xs font-bold text-teal-900">
+                Step 2: Download &amp; Install Plugin
+              </div>
+              <p className="text-[11px] text-teal-800 m-0 leading-relaxed">
+                Unzip the download, open Lightroom Classic &rarr; File &rarr; Plug-in Manager &rarr; Add{" "}
+                <code>CloverUpload.lrplugin</code>, then select <strong>Clover Galleries</strong> in Export.
+              </p>
+              <a
+                href="/api/lightroom/plugin"
+                download="CloverUpload.lrplugin.zip"
+                className="w-full py-2.5 px-4 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 no-underline"
+              >
+                <Download size={14} /> Download CloverUpload.lrplugin.zip
+              </a>
             </div>
           </div>
         </div>

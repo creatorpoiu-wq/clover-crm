@@ -30,6 +30,7 @@ import GalleryMediaGrid, {
   type ProofingItemSummary,
 } from "@/components/galleries/GalleryMediaGrid";
 import CoverFocusPicker from "@/components/galleries/CoverFocusPicker";
+import GalleryAnalyticsTab from "@/components/galleries/GalleryAnalyticsTab";
 
 interface UploadItem {
   id: string;
@@ -54,9 +55,10 @@ export default function GalleryManager() {
   const [toast, setToast] = useState<string | null>(null);
 
   // Navigation & filter state
-  const [activeTab, setActiveTab] = useState<"media" | "settings" | "proofing">("media");
+  const [activeTab, setActiveTab] = useState<"media" | "settings" | "proofing" | "analytics">("media");
   const [selectedAlbumId, setSelectedAlbumId] = useState<number | "all">("all");
   const [proofingFavorites, setProofingFavorites] = useState<Record<string, any[]>>({});
+  const [proofingStatuses, setProofingStatuses] = useState<Record<string, any>>({});
   const [selectedClientEmail, setSelectedClientEmail] = useState<string | null>(null);
   const [copiedNames, setCopiedNames] = useState(false);
 
@@ -201,6 +203,7 @@ export default function GalleryManager() {
       const data = await res.json();
       if (data.success) {
         setProofingFavorites(data.data || {});
+        setProofingStatuses(data.clientStatuses || {});
         const emails = Object.keys(data.data || {});
         if (emails.length > 0 && !selectedClientEmail) {
           setSelectedClientEmail(emails[0]);
@@ -506,6 +509,26 @@ export default function GalleryManager() {
         }
 
         setMedia((prev) => [...prev, dbData.data]);
+        if (mediaType === "photo" && dbData.data?.Media_ID) {
+          fetch("/api/gallery-media/optimize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mediaId: dbData.data.Media_ID }),
+          })
+            .then((r) => r.json())
+            .then((opt) => {
+              if (opt.success && opt.thumbnailUrl) {
+                setMedia((prev) =>
+                  prev.map((m) =>
+                    m.Media_ID === dbData.data.Media_ID
+                      ? { ...m, Thumbnail_Url: opt.thumbnailUrl }
+                      : m
+                  )
+                );
+              }
+            })
+            .catch(() => {});
+        }
         setUploadQueue((prev) =>
           prev.map((it) =>
             it.id === itemId ? { ...it, status: "success", progress: 100 } : it
@@ -1265,6 +1288,175 @@ export default function GalleryManager() {
                         </p>
                       </div>
                     </div>
+
+                    {/* Download Allowances & Digital Sales */}
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        Download Resolution, Limits &amp; Digital Sales
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={gallery.protection?.allowHighRes !== false}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), allowHighRes: e.target.checked },
+                              })
+                            }
+                            className="w-4 h-4 accent-teal-600"
+                          />
+                          Allow High-Res Original Downloads
+                        </label>
+                        <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={gallery.protection?.allowWebSize !== false}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), allowWebSize: e.target.checked },
+                              })
+                            }
+                            className="w-4 h-4 accent-teal-600"
+                          />
+                          Allow Web-Size (2048px) Downloads
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Free Download Limit (0 = unlimited)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={gallery.protection?.maxFreeDownloads ?? 0}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), maxFreeDownloads: Math.max(0, Number(e.target.value) || 0) },
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Extra Digital Photo ($)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={gallery.protection?.extraPhotoPrice ?? 15}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), extraPhotoPrice: Math.max(1, Number(e.target.value) || 15) },
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Full Gallery Unlock ($)
+                          </label>
+                          <input
+                            type="number"
+                            min={5}
+                            value={gallery.protection?.fullGalleryDigitalPrice ?? 149}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), fullGalleryDigitalPrice: Math.max(5, Number(e.target.value) || 149) },
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Guest Email Capture Gate & Proofing Cap */}
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        Guest Email Gate &amp; Proofing Cap
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(gallery.protection?.requireGuestEmail)}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), requireGuestEmail: e.target.checked },
+                              })
+                            }
+                            className="mt-0.5 w-4 h-4 accent-teal-600"
+                          />
+                          <span className="text-xs text-slate-700">
+                            <strong className="block">Require Guest Email Before Entering</strong>
+                            Capture wedding/event guests into Analytics &amp; Newsletter.
+                          </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={gallery.protection?.autoAddGuestsToNewsletter !== false}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), autoAddGuestsToNewsletter: e.target.checked },
+                              })
+                            }
+                            className="mt-0.5 w-4 h-4 accent-teal-600"
+                          />
+                          <span className="text-xs text-slate-700">
+                            <strong className="block">Sync Captured Guests to Newsletter</strong>
+                            Automatically enroll captured guests as active subscribers.
+                          </span>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Email Gate Headline (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Welcome! Enter your email to view photos"
+                            value={gallery.protection?.guestGateHeadline || ""}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), guestGateHeadline: e.target.value },
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Max Proofing Selections (0 = unlimited)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={gallery.protection?.maxProofingSelections ?? 0}
+                            onChange={(e) =>
+                              setGallery({
+                                ...gallery,
+                                protection: { ...(gallery.protection || {}), maxProofingSelections: Math.max(0, Number(e.target.value) || 0) },
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1296,6 +1488,15 @@ export default function GalleryManager() {
                         watermarkText: gallery.protection?.watermarkText || "",
                         downloadPin: gallery.protection?.downloadPin || "",
                         expiresAt: gallery.protection?.expiresAt || "",
+                        maxFreeDownloads: Math.max(0, Number(gallery.protection?.maxFreeDownloads) || 0),
+                        allowWebSize: gallery.protection?.allowWebSize !== false,
+                        allowHighRes: gallery.protection?.allowHighRes !== false,
+                        extraPhotoPrice: Math.max(1, Number(gallery.protection?.extraPhotoPrice) || 15),
+                        fullGalleryDigitalPrice: Math.max(5, Number(gallery.protection?.fullGalleryDigitalPrice) || 149),
+                        requireGuestEmail: Boolean(gallery.protection?.requireGuestEmail),
+                        guestGateHeadline: gallery.protection?.guestGateHeadline || "",
+                        autoAddGuestsToNewsletter: gallery.protection?.autoAddGuestsToNewsletter !== false,
+                        maxProofingSelections: Math.max(0, Number(gallery.protection?.maxProofingSelections) || 0),
                       },
                     };
                     if (supportsAllowDownload) {
@@ -1385,19 +1586,59 @@ export default function GalleryManager() {
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
                         <div>
-                          <h3 className="text-base font-extrabold text-slate-900">
-                            {selectedClientEmail}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-extrabold text-slate-900">
+                              {selectedClientEmail}
+                            </h3>
+                            {proofingStatuses[selectedClientEmail]?.locked && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold uppercase">
+                                Submitted &amp; Locked
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-500">
                             {formatMediaCount(
                               proofingFavorites[selectedClientEmail].length,
                               "selected item",
                               "selected items"
                             )}
+                            {proofingStatuses[selectedClientEmail]?.submittedAt
+                              ? ` • Submitted ${new Date(proofingStatuses[selectedClientEmail].submittedAt).toLocaleDateString()}`
+                              : ""}
                           </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                          {proofingStatuses[selectedClientEmail]?.locked && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch("/api/gallery-favorites/admin", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "unlock_selection",
+                                    galleryId: gallery.Gallery_ID,
+                                    clientEmail: selectedClientEmail,
+                                  }),
+                                });
+                                const json = await res.json();
+                                if (json.success) {
+                                  setProofingStatuses((prev) => ({
+                                    ...prev,
+                                    [selectedClientEmail]: {
+                                      ...(prev[selectedClientEmail] || {}),
+                                      locked: false,
+                                    },
+                                  }));
+                                  showToast("Proofing selection unlocked");
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold cursor-pointer"
+                            >
+                              Unlock Selection
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1442,8 +1683,15 @@ export default function GalleryManager() {
                                 #{idx + 1}
                               </span>
                             </div>
-                            <div className="px-2.5 py-2 text-[11px] font-medium text-slate-700 truncate">
-                              {fav.fileName || `media-${fav.mediaId}`}
+                            <div className="px-2.5 py-2 space-y-1">
+                              <div className="text-[11px] font-medium text-slate-700 truncate">
+                                {fav.fileName || `media-${fav.mediaId}`}
+                              </div>
+                              {fav.note && (
+                                <div className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                                  &ldquo;{fav.note}&rdquo;
+                                </div>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -1457,6 +1705,16 @@ export default function GalleryManager() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* VISITOR & DOWNLOAD ANALYTICS TAB */}
+        {activeTab === "analytics" && (
+          <div className="max-w-[1100px] mx-auto">
+            <GalleryAnalyticsTab
+              galleryId={gallery.Gallery_ID}
+              galleryTitle={gallery.Title}
+            />
           </div>
         )}
       </div>

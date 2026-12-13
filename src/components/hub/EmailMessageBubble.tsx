@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Bot, ChevronDown, ChevronUp, Mail, Sparkles } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Mail, Sparkles, CheckCheck } from "lucide-react";
 import { ParsedEmailMessage } from "@/utils/inquiryParser";
 
 interface EmailMessageBubbleProps {
@@ -9,6 +9,8 @@ interface EmailMessageBubbleProps {
   isOutbound: boolean;
   senderLabel: string;
   timestamp?: string;
+  openedAt?: string | null;
+  openCount?: number;
 }
 
 export default function EmailMessageBubble({
@@ -16,6 +18,8 @@ export default function EmailMessageBubble({
   isOutbound,
   senderLabel,
   timestamp,
+  openedAt,
+  openCount,
 }: EmailMessageBubbleProps) {
   // Show full email contents by default so emails are never truncated unexpectedly
   const [expanded, setExpanded] = useState(true);
@@ -74,15 +78,30 @@ export default function EmailMessageBubble({
             </span>
           </div>
 
-          {timestamp && (
-            <span
-              className={`text-[11px] font-medium shrink-0 ${
-                isDarkSurface ? "text-white/60" : "text-[#7C7F87]"
-              }`}
-            >
-              {timestamp}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {isOutbound && openedAt && (
+              <span
+                title={`Opened on ${new Date(openedAt).toLocaleString()}`}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  isDarkSurface
+                    ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/30"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                }`}
+              >
+                <CheckCheck size={11} />
+                Opened{openCount && openCount > 1 ? ` ×${openCount}` : ""}
+              </span>
+            )}
+            {timestamp && (
+              <span
+                className={`text-[11px] font-medium shrink-0 ${
+                  isDarkSurface ? "text-white/60" : "text-[#7C7F87]"
+                }`}
+              >
+                {timestamp}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Visually Separated Email Subject */}

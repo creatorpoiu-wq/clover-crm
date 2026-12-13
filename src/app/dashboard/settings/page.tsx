@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, Suspense } from "react";
-import { Settings as SettingsIcon, Mail, Link as LinkIcon, CheckCircle2, RefreshCw, Eye, EyeOff, Send, ShieldCheck } from "lucide-react";
+import { Settings as SettingsIcon, Mail, Link as LinkIcon, CheckCircle2, RefreshCw, Eye, EyeOff, Send, ShieldCheck, Copy, Plus, Trash2, CreditCard } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import ImageDropzone from "@/components/ui/ImageDropzone";
 import MacWidgetSettingsCard from "@/components/settings/MacWidgetSettingsCard";
+import { DEFAULT_BILLING_DEFAULTS, type StudioBillingDefaults } from "@/lib/invoice-pricing";
 
 function SettingsInner() {
   const [companyName, setCompanyName] = useState("");
@@ -66,6 +67,20 @@ function SettingsInner() {
   const [enablePaypal, setEnablePaypal] = useState(true);
   const [enableSquare, setEnableSquare] = useState(false);
 
+  // Stripe + Auto-Pay + Studio Billing Defaults
+  const [enableStripe, setEnableStripe] = useState(false);
+  const [enableAutoPay, setEnableAutoPay] = useState(false);
+  const [stripePublishableKey, setStripePublishableKey] = useState("");
+  const [stripeSecretKey, setStripeSecretKey] = useState("");
+  const [stripeWebhookSecret, setStripeWebhookSecret] = useState("");
+  const [hasStripeSecretKey, setHasStripeSecretKey] = useState(false);
+  const [hasStripeWebhookSecret, setHasStripeWebhookSecret] = useState(false);
+  const [billingDefaults, setBillingDefaults] = useState<StudioBillingDefaults>(DEFAULT_BILLING_DEFAULTS);
+  const [newPromoCode, setNewPromoCode] = useState("");
+  const [newPromoType, setNewPromoType] = useState<"percent" | "fixed">("percent");
+  const [newPromoValue, setNewPromoValue] = useState("10");
+  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
+
   // Reset CRM state
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
@@ -109,6 +124,14 @@ function SettingsInner() {
           setSquareAccessToken(data.config.squareAccessToken || "");
           setEnablePaypal(data.config.enablePaypal ?? true);
           setEnableSquare(data.config.enableSquare ?? false);
+          setEnableStripe(Boolean(data.config.enableStripe));
+          setEnableAutoPay(Boolean(data.config.enableAutoPay));
+          setStripePublishableKey(data.config.stripePublishableKey || "");
+          setHasStripeSecretKey(Boolean(data.config.hasStripeSecretKey));
+          setHasStripeWebhookSecret(Boolean(data.config.hasStripeWebhookSecret));
+          if (data.config.billingDefaults) {
+            setBillingDefaults(data.config.billingDefaults);
+          }
           if (data.config.customDomain) {
             setCustomDomain(data.config.customDomain);
             handleCheckDomain(data.config.customDomain);
@@ -171,10 +194,26 @@ function SettingsInner() {
           squareLocationId,
           squareAccessToken,
           enablePaypal,
-          enableSquare
+          enableSquare,
+          enableStripe,
+          enableAutoPay,
+          stripePublishableKey,
+          ...(stripeSecretKey.trim() ? { stripeSecretKey: stripeSecretKey.trim() } : {}),
+          ...(stripeWebhookSecret.trim() ? { stripeWebhookSecret: stripeWebhookSecret.trim() } : {}),
+          billingDefaults,
         })
       });
-      if (res.ok) setMessage({ type: "success", text: "Settings saved successfully!" });
+      if (res.ok) {
+        if (stripeSecretKey.trim()) {
+          setHasStripeSecretKey(true);
+          setStripeSecretKey("");
+        }
+        if (stripeWebhookSecret.trim()) {
+          setHasStripeWebhookSecret(true);
+          setStripeWebhookSecret("");
+        }
+        setMessage({ type: "success", text: "Settings saved successfully!" });
+      }
       else setMessage({ type: "error", text: "Failed to save settings." });
     } catch {
       setMessage({ type: "error", text: "An error occurred." });
@@ -798,6 +837,27 @@ function SettingsInner() {
               <input type="text" style={inputStyle} value={twilioPhone}
                 onChange={e => setTwilioPhone(e.target.value)} placeholder="+1234567890" />
             </div>
+            <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--muted-bg)", border: "1px solid var(--border)", fontSize: 12 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>2-Way SMS Inbound Webhook (Twilio)</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <code style={{ fontSize: 11, wordBreak: "break-all" }}>
+                  {typeof window !== "undefined" ? `${window.location.origin}/api/sms/webhook` : "/api/sms/webhook"}
+                </code>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ width: "auto", padding: "4px 10px", fontSize: 11 }}
+                  onClick={() => {
+                    const url = typeof window !== "undefined" ? `${window.location.origin}/api/sms/webhook` : "/api/sms/webhook";
+                    navigator.clipboard?.writeText(url);
+                    setCopiedWebhook("sms");
+                    setTimeout(() => setCopiedWebhook(null), 2000);
+                  }}
+                >
+                  <Copy size={12} /> {copiedWebhook === "sms" ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
             <div style={{ display: "flex", gap: 10 }}>
               <button type="submit" className="btn btn-primary" style={{ width: "auto" }}>Save SMS Config</button>
               <button type="button" onClick={handleTestSms} disabled={testingSms} className="btn btn-outline" style={{ width: "auto" }}>
@@ -821,6 +881,212 @@ function SettingsInner() {
           </p>
 
           <form onSubmit={handleSave} className="space-y-4 mb-6">
+            {/* Stripe Checkout & Auto-Pay */}
+            <div style={{ padding: '1.15rem', borderRadius: 12, border: '1px solid var(--border)', background: '#FAF9F6' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <CreditCard size={17} className="text-[var(--primary)]" />
+                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>Stripe Checkout (Cards, Apple Pay, Google Pay &amp; ACH)</h3>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                  <input type="checkbox" checked={enableStripe} onChange={e => setEnableStripe(e.target.checked)} /> Enable Stripe
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>Stripe Publishable Key</label>
+                  <input type="text" style={inputStyle} value={stripePublishableKey}
+                    onChange={e => setStripePublishableKey(e.target.value)} placeholder="pk_live_... or pk_test_..." />
+                </div>
+                <div>
+                  <label style={labelStyle}>
+                    Stripe Secret Key {hasStripeSecretKey && <span style={{ color: '#0F766E', fontWeight: 700 }}>(Saved)</span>}
+                  </label>
+                  <input type="password" style={inputStyle} value={stripeSecretKey}
+                    onChange={e => setStripeSecretKey(e.target.value)} placeholder={hasStripeSecretKey ? "Enter new key to replace existing secret" : "sk_live_... or sk_test_..."} />
+                </div>
+                <div>
+                  <label style={labelStyle}>
+                    Stripe Webhook Signing Secret {hasStripeWebhookSecret && <span style={{ color: '#0F766E', fontWeight: 700 }}>(Saved)</span>}
+                  </label>
+                  <input type="password" style={inputStyle} value={stripeWebhookSecret}
+                    onChange={e => setStripeWebhookSecret(e.target.value)} placeholder={hasStripeWebhookSecret ? "Enter new signing secret to replace existing" : "whsec_..."} />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+                  <input type="checkbox" checked={enableAutoPay} onChange={e => setEnableAutoPay(e.target.checked)} />
+                  Enable Auto-Pay (save client card during checkout &amp; auto-charge future installment due dates)
+                </label>
+
+                <div style={{ padding: "8px 10px", borderRadius: 8, background: "#fff", border: "1px solid var(--border)", fontSize: 12 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>Stripe Webhook Endpoint</div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <code style={{ fontSize: 11, wordBreak: "break-all" }}>
+                      {typeof window !== "undefined" ? `${window.location.origin}/api/stripe/webhook` : "/api/stripe/webhook"}
+                    </code>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ width: "auto", padding: "4px 10px", fontSize: 11 }}
+                      onClick={() => {
+                        const url = typeof window !== "undefined" ? `${window.location.origin}/api/stripe/webhook` : "/api/stripe/webhook";
+                        navigator.clipboard?.writeText(url);
+                        setCopiedWebhook("stripe");
+                        setTimeout(() => setCopiedWebhook(null), 2000);
+                      }}
+                    >
+                      <Copy size={12} /> {copiedWebhook === "stripe" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Studio Billing Defaults: Tax, Tips, Late Fees & Promo Codes */}
+            <div style={{ padding: '1.15rem', borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}>
+              <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px' }}>Invoice Billing Defaults (Tax, Tips, Late Fees &amp; Promo Codes)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>Default Sales Tax (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    step="0.1"
+                    style={inputStyle}
+                    value={billingDefaults.defaultTaxRatePct}
+                    onChange={e => setBillingDefaults(prev => ({ ...prev, defaultTaxRatePct: Number(e.target.value) || 0 }))}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Late Fee Amount ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    style={inputStyle}
+                    value={billingDefaults.lateFeeAmount}
+                    onChange={e => setBillingDefaults(prev => ({ ...prev, lateFeeAmount: Number(e.target.value) || 0 }))}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Grace Period (Days)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="60"
+                    style={inputStyle}
+                    value={billingDefaults.lateFeeGraceDays}
+                    onChange={e => setBillingDefaults(prev => ({ ...prev, lateFeeGraceDays: Math.max(0, Number(e.target.value) || 0) }))}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, marginTop: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={billingDefaults.enableTips}
+                    onChange={e => setBillingDefaults(prev => ({ ...prev, enableTips: e.target.checked }))}
+                  />
+                  Allow Client Tips / Gratuity in Portal
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={billingDefaults.lateFeeEnabled}
+                    onChange={e => setBillingDefaults(prev => ({ ...prev, lateFeeEnabled: e.target.checked }))}
+                  />
+                  Auto-Apply Late Fee Past Grace Period
+                </label>
+              </div>
+
+              {/* Invoice Promo Codes */}
+              <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                <label style={labelStyle}>Invoice Promo Codes</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  <input
+                    type="text"
+                    style={{ ...inputStyle, width: 150, textTransform: 'uppercase' }}
+                    placeholder="SPRING15"
+                    value={newPromoCode}
+                    onChange={e => setNewPromoCode(e.target.value.toUpperCase())}
+                  />
+                  <select
+                    style={{ ...inputStyle, width: 120 }}
+                    value={newPromoType}
+                    onChange={e => setNewPromoType(e.target.value === 'fixed' ? 'fixed' : 'percent')}
+                  >
+                    <option value="percent">% Off</option>
+                    <option value="fixed">$ Off</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    style={{ ...inputStyle, width: 90 }}
+                    value={newPromoValue}
+                    onChange={e => setNewPromoValue(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ width: 'auto' }}
+                    onClick={() => {
+                      const clean = newPromoCode.trim().toUpperCase();
+                      const val = Number(newPromoValue) || 0;
+                      if (!clean || val <= 0) return;
+                      setBillingDefaults(prev => ({
+                        ...prev,
+                        promoCodes: [
+                          ...prev.promoCodes.filter(p => p.code !== clean),
+                          { code: clean, type: newPromoType, value: val, active: true },
+                        ],
+                      }));
+                      setNewPromoCode("");
+                    }}
+                  >
+                    <Plus size={14} /> Add Code
+                  </button>
+                </div>
+                {billingDefaults.promoCodes.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {billingDefaults.promoCodes.map((p) => (
+                      <span
+                        key={p.code}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          background: '#EAF5F1',
+                          color: '#0B5D56',
+                          fontSize: 12,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {p.code} ({p.type === 'percent' ? `${p.value}%` : `$${p.value}`} off)
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBillingDefaults(prev => ({
+                              ...prev,
+                              promoCodes: prev.promoCodes.filter(x => x.code !== p.code),
+                            }))
+                          }
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#B91C1C' }}
+                          aria-label={`Remove ${p.code}`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <label style={labelStyle}>PayPal Client ID</label>

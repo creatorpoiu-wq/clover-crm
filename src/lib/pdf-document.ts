@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  getSignerList,
+  normalizeSignersMeta,
+  type ContractSignerRecord,
+  type ContractSignersMetadata,
+} from "@/lib/contract-signing";
+
 export interface ContractPdfOptions {
   title?: string;
   companyName?: string;
@@ -16,6 +23,8 @@ export interface ContractPdfOptions {
   clientSignature?: string | null;
   accentColor?: string | null;
   documentType?: string | null;
+  signersMeta?: ContractSignersMetadata | null;
+  rawSigners?: unknown;
 }
 
 export interface InvoicePdfLineItem {
@@ -308,6 +317,21 @@ export function buildContractPdfDocument(opts: ContractPdfOptions): {
     ? `✓ Signed${opts.signedDate ? ` • ${formatDisplayDate(opts.signedDate)}` : ""}`
     : opts.status || "Draft";
 
+  const signersMeta = normalizeSignersMeta(opts.signersMeta ?? opts.rawSigners, {
+    clientName: opts.clientName,
+    clientEmail: opts.clientEmail,
+    clientSignature: opts.clientSignature,
+    providerName: company,
+    providerSignature: opts.providerSignature,
+    signedDate: opts.signedDate,
+    status: opts.status,
+  });
+  const signerRecords: ContractSignerRecord[] = getSignerList(signersMeta);
+  const hasAuditDetails =
+    Boolean(signersMeta.documentHashSha256) ||
+    signersMeta.auditEvents.length > 0 ||
+    signerRecords.some((s) => Boolean(s.ipAddress || s.signedAt));
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -424,6 +448,51 @@ export function buildContractPdfDocument(opts: ContractPdfOptions): {
       font-size: 10.5px;
       color: #94a3b8;
     }
+    .audit-cert {
+      margin-top: 24px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 14px 16px;
+      background: #ffffff;
+    }
+    .audit-title {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #0f172a;
+      margin: 0 0 8px;
+    }
+    .audit-hash {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.5px;
+      color: #334155;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 6px 8px;
+      word-break: break-all;
+      margin-bottom: 10px;
+    }
+    .audit-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10px;
+      color: #475569;
+    }
+    .audit-table th, .audit-table td {
+      text-align: left;
+      padding: 5px 6px;
+      border-top: 1px solid #f1f5f9;
+      vertical-align: top;
+    }
+    .audit-table th {
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      font-size: 9px;
+      letter-spacing: 0.05em;
+    }
   </style>
 </head>
 <body>
@@ -451,34 +520,97 @@ export function buildContractPdfDocument(opts: ContractPdfOptions): {
     <div class="sig-section avoid-break">
       <div class="sig-heading">Signatures</div>
       <div class="sig-grid">
+        ${signerRecords
+          .map((rec) => {
+            const sigSrc =
+              rec.signatureDataUrl ||
+              (rec.id === "provider"
+                ? opts.providerSignature
+                : rec.id === "client_1"
+                ? opts.clientSignature
+                : null);
+            const fallbackPlaceholder =
+              rec.id === "provider"
+                ? "Authorized studio representative"
+                : "Awaiting signature";
+            const signedWhen = rec.signedAt
+              ? formatDisplayDate(rec.signedAt)
+              : rec.id === "client_1" && opts.signedDate && isSigned
+              ? formatDisplayDate(opts.signedDate)
+              : "";
+            return `
         <div class="sig-card">
-          <div class="sig-role">Service Provider</div>
+          <div class="sig-role">${escapeHtml(rec.roleLabel)}</div>
           <div class="sig-img-wrap">
             ${
-              opts.providerSignature
-                ? `<img src="${escapeHtml(opts.providerSignature)}" alt="Provider signature" class="sig-img" />`
-                : `<span style="font-size:12px;color:#94a3b8;font-style:italic;">Authorized studio representative</span>`
-            }
-          </div>
-          <div class="sig-caption">${escapeHtml(company)}</div>
-        </div>
-        <div class="sig-card">
-          <div class="sig-role">Client</div>
-          <div class="sig-img-wrap">
-            ${
-              opts.clientSignature
-                ? `<img src="${escapeHtml(opts.clientSignature)}" alt="Client signature" class="sig-img" />`
-                : `<span style="font-size:12px;color:#94a3b8;font-style:italic;">Awaiting signature</span>`
+              sigSrc
+                ? `<img src="${escapeHtml(sigSrc)}" alt="${escapeHtml(rec.roleLabel)} signature" class="sig-img" />`
+                : `<span style="font-size:12px;color:#94a3b8;font-style:italic;">${escapeHtml(fallbackPlaceholder)}</span>`
             }
           </div>
           <div class="sig-caption">
-            ${escapeHtml(opts.clientName || "Client")}${opts.signedDate ? ` • Signed ${escapeHtml(formatDisplayDate(opts.signedDate))}` : ""}
+            <strong>${escapeHtml(rec.name || (rec.id === "provider" ? company : "Client"))}</strong>
+            ${rec.initials ? ` · Initials: ${escapeHtml(rec.initials)}` : ""}
+            ${signedWhen ? ` • Signed ${escapeHtml(signedWhen)}` : ""}
           </div>
-        </div>
+        </div>`;
+          })
+          .join("")}
       </div>
       <p class="legal-note">
         Digital signatures executed on this document are legally binding under the U.S. ESIGN Act and UETA.
       </p>
+      ${
+        hasAuditDetails
+          ? `
+      <div class="audit-cert avoid-break">
+        <div class="audit-title">Electronic Signature &amp; Integrity Audit Certificate</div>
+        ${
+          signersMeta.documentHashSha256
+            ? `<div class="audit-hash"><strong>Document SHA-256:</strong> ${escapeHtml(signersMeta.documentHashSha256)}</div>`
+            : ""
+        }
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Signer / Event</th>
+              <th>Identity</th>
+              <th>Timestamp (UTC)</th>
+              <th>IP / Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              signersMeta.auditEvents.length > 0
+                ? signersMeta.auditEvents
+                    .map(
+                      (ev) => `
+              <tr>
+                <td><strong>${escapeHtml(ev.event.toUpperCase())}</strong>${ev.role ? ` (${escapeHtml(ev.role)})` : ""}</td>
+                <td>${escapeHtml(ev.actor)}</td>
+                <td>${escapeHtml(ev.timestamp ? new Date(ev.timestamp).toUTCString() : "—")}</td>
+                <td>${escapeHtml([ev.ipAddress ? `IP: ${ev.ipAddress}` : "", ev.note || ""].filter(Boolean).join(" · ") || "Verified")}</td>
+              </tr>`
+                    )
+                    .join("")
+                : signerRecords
+                    .filter((r) => r.status === "signed")
+                    .map(
+                      (r) => `
+              <tr>
+                <td><strong>SIGNED</strong> (${escapeHtml(r.roleLabel)})</td>
+                <td>${escapeHtml(r.name || "Signer")}${r.email ? ` &lt;${escapeHtml(r.email)}&gt;` : ""}</td>
+                <td>${escapeHtml(r.signedAt ? new Date(r.signedAt).toUTCString() : "Recorded")}</td>
+                <td>${escapeHtml(r.ipAddress ? `IP: ${r.ipAddress}` : "Verified signature capture")}</td>
+              </tr>`
+                    )
+                    .join("")
+            }
+          </tbody>
+        </table>
+      </div>`
+          : ""
+      }
     </div>
   </div>
 </body>

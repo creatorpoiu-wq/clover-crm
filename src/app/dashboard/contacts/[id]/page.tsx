@@ -16,9 +16,14 @@ import {
   DollarSign,
   Images,
   ArrowUpRight,
+  ExternalLink,
+  Copy,
+  Check,
+  Lock,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { slugifyName } from "@/lib/slugify";
 import ContractBuilder from "@/components/ContractBuilder";
 import InvoiceBuilder from "@/components/InvoiceBuilder";
 import DeliverablesManager from "@/components/DeliverablesManager";
@@ -35,6 +40,9 @@ import ContactInfoSidebar, {
 import DraftReplyModal from "@/components/contacts/DraftReplyModal";
 import { parseContactFormSubmission } from "@/lib/contact-inquiry-parser";
 import PdfPreviewModal, { type PdfPreviewSource } from "@/components/PdfPreviewModal";
+import SignaturePad from "signature_pad";
+import { normalizeSignersMeta } from "@/lib/contract-signing";
+import PortalClientFilesSection from "@/components/portal/PortalClientFilesSection";
 
 interface Invoice {
   Invoice_ID: number;
@@ -56,6 +64,7 @@ interface Contract {
   Contract_Text?: string;
   Provider_Signature?: string;
   Client_Signature?: string;
+  Signers?: unknown;
   Type?: string;
 }
 
@@ -108,6 +117,15 @@ export default function ContactDetailPage({
   const [showContractBuilder, setShowContractBuilder] = useState(false);
   const [showInvoiceBuilder, setShowInvoiceBuilder] = useState(false);
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewSource | null>(null);
+  const [copiedPortalId, setCopiedPortalId] = useState<number | null>(null);
+  const [countersignContract, setCountersignContract] = useState<Contract | null>(null);
+  const [countersignSaving, setCountersignSaving] = useState(false);
+  const countersignCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const countersignPadRef = useRef<SignaturePad | null>(null);
+  const [coSignerContract, setCoSignerContract] = useState<Contract | null>(null);
+  const [coSignerName, setCoSignerName] = useState("");
+  const [coSignerEmail, setCoSignerEmail] = useState("");
+  const [coSignerSaving, setCoSignerSaving] = useState(false);
   const [studioBranding, setStudioBranding] = useState<{
     companyName: string;
     businessLogo: string | null;
@@ -224,6 +242,44 @@ export default function ContactDetailPage({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [showCreateDropdown]);
+
+  const getPortalHref = (inquiryId: number) => {
+    const slug = slugifyName(contact?.Name || "client");
+    return `/portal/${slug}-${inquiryId}`;
+  };
+
+  const handleCopyPortalLink = async (inq: ContactInquiryItem) => {
+    const path = getPortalHref(inq.Inquiry_ID);
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const fullUrl = `${origin}${path}`;
+    let pin: string | null = inq.Questionnaire_Data?._portalPin || null;
+    if (!pin) {
+      try {
+        const res = await fetch("/api/inquiries", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: inq.Inquiry_ID, ensurePortalPinFlag: true }),
+        });
+        const json = await res.json();
+        if (json.success && json.portalPin) {
+          pin = String(json.portalPin);
+          setInquiries((prev) =>
+            prev.map((row) =>
+              row.Inquiry_ID === inq.Inquiry_ID
+                ? { ...row, Questionnaire_Data: { ...(row.Questionnaire_Data || {}), _portalPin: pin } }
+                : row
+            )
+          );
+        }
+      } catch {
+        // Fallback to URL only
+      }
+    }
+    const text = pin ? `Client Portal: ${fullUrl}\nAccess PIN: ${pin}` : fullUrl;
+    navigator.clipboard?.writeText(text);
+    setCopiedPortalId(inq.Inquiry_ID);
+    setTimeout(() => setCopiedPortalId(null), 2000);
+  };
 
   // Infer best Lead Source from contact record or parsed form submissions
   const resolvedLeadSource = useMemo(() => {
@@ -654,6 +710,18 @@ export default function ContactDetailPage({
             className="flex items-center gap-2.5 relative shrink-0"
             ref={createDropdownRef}
           >
+            {inquiries.length > 0 && (
+              <a
+                href={getPortalHref(inquiries[0].Inquiry_ID)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#d5ece3] bg-[#e8f5f0] hover:bg-[#d5ece3] text-[#2f7d61] text-sm font-semibold no-underline transition-colors"
+                title="Open latest project's Client Portal"
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+                <span>Client Portal</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setShowCreateDropdown((prev) => !prev)}
@@ -801,6 +869,7 @@ export default function ContactDetailPage({
                   )
                 }
                 onOpenDeliverablesTab={() => setActiveTab("deliverables")}
+                onCopyPortalLink={handleCopyPortalLink}
                 onDeleteProject={(inq) =>
                   handleDeleteInquiryById(inq.Inquiry_ID)
                 }
@@ -1017,16 +1086,57 @@ export default function ContactDetailPage({
                           ).toLocaleDateString()}`}
                       </div>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span
                         className={`text-xs font-bold px-3 py-1 rounded-full uppercase ${
                           c.Status === "Signed"
                             ? "bg-[#e8f5f0] text-[#4da685]"
+                            : c.Status === "Partially Signed"
+                            ? "bg-indigo-50 text-indigo-700"
                             : "bg-[#fff8f0] text-[#d97706]"
                         }`}
                       >
                         {c.Status}
                       </span>
+                      {!c.Provider_Signature && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCountersignContract(c);
+                            setTimeout(() => {
+                              if (countersignCanvasRef.current) {
+                                const cnv = countersignCanvasRef.current;
+                                const ratio = Math.max(window.devicePixelRatio || 1, 1);
+                                cnv.width = cnv.offsetWidth * ratio;
+                                cnv.height = cnv.offsetHeight * ratio;
+                                const ctx = cnv.getContext("2d");
+                                if (ctx) ctx.scale(ratio, ratio);
+                                countersignPadRef.current = new SignaturePad(cnv, {
+                                  minWidth: 1,
+                                  maxWidth: 2.5,
+                                  penColor: "#0f172a",
+                                });
+                              }
+                            }, 50);
+                          }}
+                          className="bg-transparent border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+                        >
+                          Countersign
+                        </button>
+                      )}
+                      {c.Status !== "Signed" && !normalizeSignersMeta(c.Signers).requireDualClientSigners && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoSignerContract(c);
+                            setCoSignerName("");
+                            setCoSignerEmail("");
+                          }}
+                          className="bg-transparent border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+                        >
+                          + Partner 2
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1052,6 +1162,7 @@ export default function ContactDetailPage({
                                 clientSignature: c.Client_Signature || null,
                                 accentColor: studioBranding.brandColor,
                                 documentType: c.Type || "Contract",
+                                rawSigners: c.Signers,
                               },
                             });
                           } else {
@@ -1602,6 +1713,26 @@ export default function ContactDetailPage({
                     </div>
                   </div>
                   <DeliverablesManager inquiryId={inq.Inquiry_ID} />
+                  <div className="mt-5 pt-5 border-t border-slate-100">
+                    <PortalClientFilesSection
+                      inquiryId={inq.Inquiry_ID}
+                      clientName="Studio"
+                      initialFiles={
+                        (() => {
+                          try {
+                            const raw = inq.Questionnaire_Data;
+                            const parsed =
+                              typeof raw === "string" ? JSON.parse(raw) : raw || {};
+                            return Array.isArray(parsed?._client_files)
+                              ? parsed._client_files
+                              : [];
+                          } catch {
+                            return [];
+                          }
+                        })()
+                      }
+                    />
+                  </div>
                 </div>
               ))
             )}
@@ -2127,6 +2258,38 @@ export default function ContactDetailPage({
                       </div>
                     </div>
                   </div>
+
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 bg-teal-50/70 p-4 rounded-xl border border-teal-200/80">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-teal-800 uppercase tracking-wider">
+                        <Lock size={12} /> Private Client Portal
+                      </div>
+                      <div className="text-xs text-slate-600 mt-1">
+                        Access PIN:{" "}
+                        <span className="font-mono font-extrabold tracking-widest bg-white px-2 py-0.5 rounded border border-teal-200 text-slate-900">
+                          {selectedInquiry.Questionnaire_Data?._portalPin || "Auto on open"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPortalLink(selectedInquiry)}
+                        className="px-3 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedPortalId === selectedInquiry.Inquiry_ID ? <Check size={13} /> : <Copy size={13} />}
+                        {copiedPortalId === selectedInquiry.Inquiry_ID ? "Copied Link & PIN" : "Copy Link & PIN"}
+                      </button>
+                      <a
+                        href={getPortalHref(selectedInquiry.Inquiry_ID)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-[#4da685] hover:bg-[#3f8f71] text-white text-xs font-bold inline-flex items-center gap-1.5 no-underline"
+                      >
+                        <ExternalLink size={13} /> Open Portal
+                      </a>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-3 pt-4 border-t border-[#f0efe9]">
@@ -2386,6 +2549,211 @@ export default function ContactDetailPage({
       )}
 
       <PdfPreviewModal source={pdfPreview} onClose={() => setPdfPreview(null)} />
+
+      {/* Studio Countersign Modal */}
+      {countersignContract && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 m-0">
+                Studio Countersignature
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  countersignPadRef.current?.off();
+                  countersignPadRef.current = null;
+                  setCountersignContract(null);
+                }}
+                className="bg-transparent border-0 text-slate-400 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 m-0">
+              Sign below as {studioBranding.companyName || "Service Provider"} on{" "}
+              <strong>{countersignContract.Contract_Title || "Contract"}</strong>.
+            </p>
+            <div className="border-2 border-dashed border-teal-600 rounded-xl h-36 bg-teal-50/30 relative">
+              <canvas
+                ref={countersignCanvasRef}
+                className="w-full h-full rounded-xl block touch-none"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => countersignPadRef.current?.clear()}
+                className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-600 cursor-pointer"
+              >
+                Clear
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    countersignPadRef.current?.off();
+                    countersignPadRef.current = null;
+                    setCountersignContract(null);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={countersignSaving}
+                  onClick={async () => {
+                    if (!countersignPadRef.current || countersignPadRef.current.isEmpty()) {
+                      alert("Please draw your countersignature first.");
+                      return;
+                    }
+                    setCountersignSaving(true);
+                    try {
+                      const sigData = countersignPadRef.current.toDataURL("image/png");
+                      const res = await fetch("/api/contract-actions", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "countersign",
+                          contractId: countersignContract.Contract_ID,
+                          signatureDataUrl: sigData,
+                          providerName: studioBranding.companyName || "Studio",
+                        }),
+                      });
+                      const json = await res.json();
+                      if (json.success) {
+                        setContracts((prev) =>
+                          prev.map((row) =>
+                            row.Contract_ID === countersignContract.Contract_ID
+                              ? {
+                                  ...row,
+                                  Provider_Signature: sigData,
+                                  Signers: json.signersMeta,
+                                  Status: json.status || row.Status,
+                                }
+                              : row
+                          )
+                        );
+                        countersignPadRef.current?.off();
+                        countersignPadRef.current = null;
+                        setCountersignContract(null);
+                      } else {
+                        alert(json.error || "Failed to save countersignature.");
+                      }
+                    } finally {
+                      setCountersignSaving(false);
+                    }
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#4da685] text-white border-0 cursor-pointer disabled:opacity-50"
+                >
+                  {countersignSaving ? "Saving..." : "Save Countersignature"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Partner 2 / Co-Signer Modal */}
+      {coSignerContract && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 m-0">
+                Add Partner / Co-Signer
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCoSignerContract(null)}
+                className="bg-transparent border-0 text-slate-400 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 m-0">
+              Require a second signature on{" "}
+              <strong>{coSignerContract.Contract_Title || "Contract"}</strong>.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Partner Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={coSignerName}
+                  onChange={(e) => setCoSignerName(e.target.value)}
+                  placeholder="e.g. Jordan Taylor"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Partner Email (optional)
+                </label>
+                <input
+                  type="email"
+                  value={coSignerEmail}
+                  onChange={(e) => setCoSignerEmail(e.target.value)}
+                  placeholder="partner@example.com"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCoSignerContract(null)}
+                className="px-4 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={coSignerSaving || !coSignerName.trim()}
+                onClick={async () => {
+                  setCoSignerSaving(true);
+                  try {
+                    const res = await fetch("/api/contract-actions", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "add_co_signer",
+                        contractId: coSignerContract.Contract_ID,
+                        coSignerName: coSignerName.trim(),
+                        coSignerEmail: coSignerEmail.trim() || undefined,
+                      }),
+                    });
+                    const json = await res.json();
+                    if (json.success) {
+                      setContracts((prev) =>
+                        prev.map((row) =>
+                          row.Contract_ID === coSignerContract.Contract_ID
+                            ? {
+                                ...row,
+                                Signers: json.signersMeta,
+                                Status: json.status || row.Status,
+                              }
+                            : row
+                        )
+                      );
+                      setCoSignerContract(null);
+                    } else {
+                      alert(json.error || "Failed to add co-signer.");
+                    }
+                  } finally {
+                    setCoSignerSaving(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#4da685] text-white border-0 cursor-pointer disabled:opacity-50"
+              >
+                {coSignerSaving ? "Adding..." : "Add Co-Signer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

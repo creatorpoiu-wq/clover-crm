@@ -11,6 +11,8 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Sparkles,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -21,6 +23,7 @@ import {
   type ParsedStoreProduct,
   type StoreOrderItem,
 } from "@/lib/store-utils";
+import { calculateInvoiceTotals, type StudioPromoCode } from "@/lib/invoice-pricing";
 
 interface GalleryPhoto {
   Media_ID: number;
@@ -60,7 +63,13 @@ export default function Storefront() {
   const [completedOrder, setCompletedOrder] = useState<{
     orderId: string;
     totalAmount: number;
+    paidOnline?: boolean;
   } | null>(null);
+  const [publicSettings, setPublicSettings] = useState<any>(null);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<StudioPromoCode | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -86,9 +95,10 @@ export default function Storefront() {
             : null;
           setSelectedPhoto(requestedPhoto || mediaList[0] || null);
 
-          const resProd = await fetch(
-            `/api/store/products?userId=${dataGal.data.User_ID}`
-          );
+          const [resProd, resStoreCfg] = await Promise.all([
+            fetch(`/api/store/products?userId=${dataGal.data.User_ID}`),
+            fetch(`/api/store/settings?slug=${encodeURIComponent(slug)}`),
+          ]);
           const dataProd = await resProd.json();
           if (dataProd.success) {
             const parsed = (dataProd.data || []).map(parseStoreProduct);
@@ -98,6 +108,47 @@ export default function Storefront() {
               if (p.variants[0]) defaults[String(p.Product_ID)] = p.variants[0].id;
             });
             setSelectedVariantByProduct(defaults);
+          }
+
+          const storeCfgJson = await resStoreCfg.json().catch(() => null);
+          if (storeCfgJson?.success && storeCfgJson.publicSettings) {
+            setPublicSettings(storeCfgJson.publicSettings);
+            const banner = storeCfgJson.publicSettings.saleBanner;
+            if (banner?.enabled && banner?.couponCode && banner?.discountPct) {
+              setCouponInput(String(banner.couponCode).toUpperCase());
+              setAppliedCoupon({
+                code: String(banner.couponCode).toUpperCase(),
+                type: "percent",
+                value: Number(banner.discountPct),
+                active: true,
+              });
+            }
+          }
+
+          // Verify completed Stripe checkout on return
+          if (typeof window !== "undefined") {
+            const params = new URLSearchParams(window.location.search);
+            const sessionId = params.get("stripe_session_id");
+            const orderIdParam = params.get("orderId") || "";
+            if (sessionId) {
+              const verifyRes = await fetch("/api/stripe/verify-session", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sessionId, slug }),
+              }).then((r) => r.json()).catch(() => null);
+              if (verifyRes?.success && verifyRes.paid) {
+                setCompletedOrder({
+                  orderId: orderIdParam || "Paid Order",
+                  totalAmount: 0,
+                  paidOnline: true,
+                });
+                setIsCartOpen(true);
+              }
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.delete("stripe_session_id");
+              nextUrl.searchParams.delete("orderId");
+              window.history.replaceState({}, "", nextUrl.toString());
+            }
           }
         }
       } catch (err) {
@@ -126,6 +177,63 @@ export default function Storefront() {
     () => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
     [cart]
   );
+
+  const cartPricing = useMemo(() => {
+    return calculateInvoiceTotals({
+      subtotal: cartSubtotal,
+      taxRatePct: Number(publicSettings?.taxRatePct) || 0,
+      promoCode: appliedCoupon?.code || null,
+      availablePromoCodes: appliedCoupon ? [appliedCoupon] : [],
+    });
+  }, [cartSubtotal, publicSettings?.taxRatePct, appliedCoupon]);
+
+  const handleAddDigitalDownload = (mode: "single" | "full") => {
+    const dp = publicSettings?.digitalPricing || { singlePhotoPrice: 15, fullGalleryPrice: 149 };
+    const price = mode === "single" ? Number(dp.singlePhotoPrice) || 15 : Number(dp.fullGalleryPrice) || 149;
+    const item: StoreOrderItem = {
+      productId: mode === "single" ? "digital-single" : "digital-full",
+      productName: mode === "single" ? "High-Res Digital Photo" : "Full Gallery Digital Download",
+      category: "Digital",
+      variantLabel: mode === "single" ? "Original High-Res JPEG" : "Full Collection Unlock",
+      unitPrice: price,
+      quantity: 1,
+      photoId: mode === "single" ? selectedPhoto?.Media_ID ?? null : null,
+      photoUrl: mode === "single" ? selectedPhoto?.Thumbnail_Url || selectedPhoto?.Url || null : null,
+      photoFileName: mode === "single" ? selectedPhoto?.File_Name || null : null,
+    };
+    setCart((prev) => [...prev, item]);
+    setJustAddedId(String(item.productId));
+    setTimeout(() => setJustAddedId(null), 1600);
+  };
+
+  const handleApplyCoupon = async () => {
+    const clean = couponInput.trim().toUpperCase();
+    if (!clean) return;
+    setApplyingCoupon(true);
+    setCouponError("");
+    try {
+      const res = await fetch("/api/store/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          validateCouponOnly: true,
+          gallerySlug: slug,
+          couponCode: clean,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setAppliedCoupon(null);
+        setCouponError(json.error || "Invalid coupon code.");
+      } else {
+        setAppliedCoupon(json.coupon);
+      }
+    } catch {
+      setCouponError("Unable to check coupon code.");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
 
   const handleAddToCart = (product: ParsedStoreProduct) => {
     const selectedVarId = selectedVariantByProduct[String(product.Product_ID)];
@@ -190,6 +298,8 @@ export default function Storefront() {
         body: JSON.stringify({
           gallerySlug: slug,
           ...checkoutForm,
+          couponCode: appliedCoupon?.code || "",
+          paymentMethod: publicSettings?.enableStripe ? "stripe" : "manual",
           items: cart,
         }),
       });
@@ -197,6 +307,27 @@ export default function Storefront() {
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Could not place order.");
       }
+
+      // If Stripe checkout is enabled, redirect client straight to Stripe Card / Apple Pay checkout
+      if (publicSettings?.enableStripe) {
+        const stripeRes = await fetch("/api/stripe/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "store_order",
+            gallerySlug: slug,
+            orderId: data.orderId,
+            couponCode: appliedCoupon?.code || "",
+          }),
+        });
+        const stripeJson = await stripeRes.json();
+        if (stripeRes.ok && stripeJson.success && stripeJson.url) {
+          setCart([]);
+          window.location.href = stripeJson.url;
+          return;
+        }
+      }
+
       setCompletedOrder({
         orderId: data.orderId,
         totalAmount: data.totalAmount,
@@ -234,9 +365,42 @@ export default function Storefront() {
   const activeCategories = STORE_CATEGORIES.filter((cat) =>
     products.some((p) => p.Category === cat)
   );
+  const saleBanner = publicSettings?.saleBanner;
 
   return (
     <div className="min-h-[100dvh] bg-[#faf9f6] text-stone-900 overflow-x-clip">
+      {/* Early-Bird Sale Countdown Banner */}
+      {saleBanner?.enabled && (
+        <div className="bg-[#1C1D22] text-white px-4 py-2.5 text-center text-xs sm:text-sm font-medium flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+            <Sparkles size={13} />
+            {saleBanner.headline}
+          </span>
+          {saleBanner.couponCode && (
+            <button
+              type="button"
+              onClick={() => {
+                setCouponInput(saleBanner.couponCode);
+                setAppliedCoupon({
+                  code: saleBanner.couponCode,
+                  type: "percent",
+                  value: Number(saleBanner.discountPct) || 0,
+                  active: true,
+                });
+                setIsCartOpen(true);
+              }}
+              className="px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold tracking-wider uppercase border-0 cursor-pointer"
+            >
+              Code: {saleBanner.couponCode}
+            </button>
+          )}
+          {saleBanner.expiresAt && (
+            <span className="text-[11px] text-white/75">
+              Ends {new Date(saleBanner.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+            </span>
+          )}
+        </div>
+      )}
       {/* Sticky Header */}
       <header
         className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3"
@@ -490,6 +654,57 @@ export default function Storefront() {
             );
           })
         )}
+
+        {/* Instant Digital Downloads Section */}
+        <section id="Digital-Downloads" className="space-y-4">
+          <div className="flex items-baseline justify-between border-b border-stone-200 pb-2.5">
+            <h3 className="text-lg sm:text-xl font-extrabold tracking-tight text-stone-900 m-0">
+              Digital Downloads
+            </h3>
+            <span className="text-xs text-stone-400 font-semibold">Instant High-Res Delivery</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <article className="bg-white rounded-2xl border border-stone-200/90 p-5 flex items-center justify-between gap-4 shadow-xs">
+              <div>
+                <h4 className="text-base font-extrabold text-stone-900 m-0">
+                  Single High-Resolution Photo
+                </h4>
+                <p className="text-xs text-stone-500 mt-1 m-0">
+                  Original unwatermarked JPEG for{" "}
+                  <strong>{selectedPhoto?.File_Name || "selected photo"}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddDigitalDownload("single")}
+                className="shrink-0 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
+              >
+                {justAddedId === "digital-single"
+                  ? "Added!"
+                  : `Add • $${(publicSettings?.digitalPricing?.singlePhotoPrice || 15).toFixed(2)}`}
+              </button>
+            </article>
+            <article className="bg-white rounded-2xl border border-stone-200/90 p-5 flex items-center justify-between gap-4 shadow-xs">
+              <div>
+                <h4 className="text-base font-extrabold text-stone-900 m-0">
+                  Full Gallery Digital Archive
+                </h4>
+                <p className="text-xs text-stone-500 mt-1 m-0">
+                  Unlimited high-resolution downloads for all {photos.length} photos in this gallery.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddDigitalDownload("full")}
+                className="shrink-0 px-4 py-2.5 rounded-xl bg-[#35885B] hover:bg-[#2A704A] text-white text-xs font-bold cursor-pointer"
+              >
+                {justAddedId === "digital-full"
+                  ? "Added!"
+                  : `Unlock All • $${(publicSettings?.digitalPricing?.fullGalleryPrice || 149).toFixed(2)}`}
+              </button>
+            </article>
+          </div>
+        </section>
       </main>
 
       {/* Slide-Over Cart & Checkout Drawer */}
@@ -529,12 +744,21 @@ export default function Storefront() {
                     <CheckCircle2 size={28} />
                   </div>
                   <h4 className="text-lg font-extrabold text-stone-900 m-0">
-                    Order Request Received!
+                    {completedOrder.paidOnline ? "Order Confirmed & Paid!" : "Order Request Received!"}
                   </h4>
                   <p className="text-xs text-stone-500 max-w-xs mx-auto leading-relaxed">
-                    Order <strong>{completedOrder.orderId}</strong> ($
-                    {completedOrder.totalAmount.toFixed(2)}) has been sent to{" "}
-                    {companyName || "your photographer"}. They will confirm payment and shipping details shortly.
+                    {completedOrder.paidOnline ? (
+                      <>
+                        Thank you! Order <strong>{completedOrder.orderId}</strong> has been paid and sent for fulfillment by{" "}
+                        {companyName || "your studio"}.
+                      </>
+                    ) : (
+                      <>
+                        Order <strong>{completedOrder.orderId}</strong> ($
+                        {completedOrder.totalAmount.toFixed(2)}) has been sent to{" "}
+                        {companyName || "your photographer"}. They will confirm payment and shipping details shortly.
+                      </>
+                    )}
                   </p>
                   <button
                     type="button"
@@ -688,14 +912,59 @@ export default function Storefront() {
             {/* Cart Footer */}
             {!completedOrder && cart.length > 0 && (
               <div className="p-5 border-t border-stone-200 bg-stone-50 space-y-3">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-semibold text-stone-600">
-                    Order Total ({cartItemCount}{" "}
-                    {cartItemCount === 1 ? "item" : "items"})
-                  </span>
-                  <span className="text-lg font-extrabold text-stone-900 tabular-nums">
-                    ${cartSubtotal.toFixed(2)}
-                  </span>
+                {/* Coupon Code */}
+                <div className="space-y-1">
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <Tag size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                      <input
+                        type="text"
+                        placeholder="Coupon code"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs uppercase"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleApplyCoupon}
+                      disabled={applyingCoupon || !couponInput.trim()}
+                      className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-xs font-bold text-stone-800 cursor-pointer disabled:opacity-50"
+                    >
+                      {applyingCoupon ? "..." : "Apply"}
+                    </button>
+                  </div>
+                  {couponError && <p className="text-[11px] text-red-600 m-0">{couponError}</p>}
+                  {appliedCoupon && (
+                    <p className="text-[11px] text-emerald-700 font-semibold m-0">
+                      Coupon {appliedCoupon.code} applied (-${cartPricing.discountAmount.toFixed(2)})
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1 text-xs text-stone-600">
+                  <div className="flex justify-between">
+                    <span>Subtotal ({cartItemCount} {cartItemCount === 1 ? "item" : "items"})</span>
+                    <span className="tabular-nums">${cartPricing.subtotal.toFixed(2)}</span>
+                  </div>
+                  {cartPricing.discountAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Discount ({cartPricing.appliedPromoCode})</span>
+                      <span className="tabular-nums">-${cartPricing.discountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {cartPricing.taxAmount > 0 && (
+                    <div className="flex justify-between">
+                      <span>Tax ({cartPricing.taxRatePct}%)</span>
+                      <span className="tabular-nums">${cartPricing.taxAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-sm pt-1.5 border-t border-stone-200">
+                    <span className="font-bold text-stone-900">Total</span>
+                    <span className="text-lg font-extrabold text-stone-900 tabular-nums">
+                      ${cartPricing.grandTotal.toFixed(2)}
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -703,7 +972,11 @@ export default function Storefront() {
                   disabled={isSubmittingOrder}
                   className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-60 transition-colors"
                 >
-                  {isSubmittingOrder ? "Submitting Order…" : "Place Print Order"}
+                  {isSubmittingOrder
+                    ? "Processing…"
+                    : publicSettings?.enableStripe
+                      ? `Checkout & Pay $${cartPricing.grandTotal.toFixed(2)}`
+                      : "Place Print Order"}
                 </button>
               </div>
             )}

@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { createClient as createServerClient } from '@/utils/supabase/server';
 import { SquareClient, SquareEnvironment } from 'square';
 import crypto from 'crypto';
 import {
@@ -10,6 +11,13 @@ import {
   stripInternalQuestionnaireKeys,
   verifyPortalPin,
 } from '@/lib/portal-pin';
+import { parseEmailSettingsJson } from '@/lib/app-config-meta';
+import {
+  calculateInvoiceTotals,
+  findValidPromoCode,
+  isInvoicePastGracePeriod,
+  normalizeBillingDefaults,
+} from '@/lib/invoice-pricing';
 
 // Service role client — bypasses RLS for public read access
 function getServiceClient() {
@@ -64,7 +72,7 @@ export async function GET(req: NextRequest) {
     // Fetch minimal Vendor Branding first (safe to show on the PIN lock screen)
     const { data: config } = await supabase
       .from('AppConfig')
-      .select('Company_Name, Business_Logo, Brand_Color, Paypal_Client_Id, Enable_Paypal, Enable_Square, Square_App_Id, Square_Location_Id')
+      .select('Company_Name, Business_Logo, Brand_Color, Paypal_Client_Id, Enable_Paypal, Enable_Square, Square_App_Id, Square_Location_Id, Email_Settings')
       .eq('user_id', userId)
       .single();
 
@@ -72,7 +80,22 @@ export async function GET(req: NextRequest) {
     const expectedPin = await ensurePortalPin(supabase, parsedInquiryId);
     const providedPin = req.headers.get('x-portal-pin') || '';
 
+    let isStudioPreview = false;
     if (!verifyPortalPin(providedPin, expectedPin)) {
+      try {
+        const authSupabase = await createServerClient();
+        const {
+          data: { user },
+        } = await authSupabase.auth.getUser();
+        if (user?.id && user.id === userId) {
+          isStudioPreview = true;
+        }
+      } catch {
+        // Ignore session errors for public visitors
+      }
+    }
+
+    if (!isStudioPreview && !verifyPortalPin(providedPin, expectedPin)) {
       return NextResponse.json({
         success: true,
         locked: true,
@@ -124,9 +147,16 @@ export async function GET(req: NextRequest) {
       .eq('Contact_ID', inquiry.Contact_ID)
       .order('Upload_Date', { ascending: false });
 
+    const emailMeta = parseEmailSettingsJson(config?.Email_Settings);
+    const stripeMeta = emailMeta._stripe_config || {};
+    const billingDefaults = normalizeBillingDefaults(emailMeta._billing_defaults);
+    const autoPayMeta = inquiry.Questionnaire_Data?._autopay;
+
     return NextResponse.json({
       success: true,
       locked: false,
+      isStudioPreview,
+      studioPortalPin: isStudioPreview ? expectedPin : undefined,
       portal: {
         vendor: {
           id: inquiry.user_id,
@@ -137,7 +167,17 @@ export async function GET(req: NextRequest) {
           enablePaypal: config?.Enable_Paypal ?? true,
           enableSquare: config?.Enable_Square ?? false,
           squareAppId: config?.Square_App_Id || '',
-          squareLocationId: config?.Square_Location_Id || ''
+          squareLocationId: config?.Square_Location_Id || '',
+          enableStripe: Boolean(stripeMeta.enableStripe && stripeMeta.stripeSecretKey),
+          enableAutoPay: Boolean(stripeMeta.enableStripe && stripeMeta.stripeSecretKey && stripeMeta.enableAutoPay),
+          billingDefaults: {
+            defaultTaxRatePct: billingDefaults.defaultTaxRatePct,
+            enableTips: billingDefaults.enableTips,
+            lateFeeEnabled: billingDefaults.lateFeeEnabled,
+            lateFeeAmount: billingDefaults.lateFeeAmount,
+            lateFeeGraceDays: billingDefaults.lateFeeGraceDays,
+            hasPromoCodes: billingDefaults.promoCodes.some((p) => p.active !== false),
+          },
         },
         client: {
           name: Array.isArray((inquiry as any).Contacts) ? (inquiry as any).Contacts[0]?.Name : (inquiry as any).Contacts?.Name,
@@ -158,6 +198,16 @@ export async function GET(req: NextRequest) {
             ? inquiry.Questionnaire_Data._shot_list
             : [],
           paymentSchedule: inquiry.Questionnaire_Data?._payment_schedule || null,
+          clientFiles: Array.isArray(inquiry.Questionnaire_Data?._client_files)
+            ? inquiry.Questionnaire_Data._client_files
+            : [],
+          autoPay: autoPayMeta?.enabled
+            ? {
+                enabled: true,
+                brand: autoPayMeta.brand || 'Card',
+                last4: autoPayMeta.last4 || '••••',
+              }
+            : null,
         },
         contracts: contracts || [],
         invoices: invoices || [],
@@ -201,10 +251,24 @@ export async function POST(req: NextRequest) {
       .single();
     if (inqErr || !inquiry) return NextResponse.json({ success: false, error: 'Invalid portal link' }, { status: 404 });
 
-    const expectedPin = getPortalPinFromData(inquiry.Questionnaire_Data);
+    const expectedPin = await ensurePortalPin(supabase, parsedInquiryId);
     const providedPin = req.headers.get('x-portal-pin') || body.pin || '';
-    if (!expectedPin || !verifyPortalPin(providedPin, expectedPin)) {
-      return NextResponse.json({ success: false, error: 'Invalid or missing portal PIN' }, { status: 401 });
+    let isStudioOwner = false;
+    if (!verifyPortalPin(providedPin, expectedPin)) {
+      try {
+        const authSupabase = await createServerClient();
+        const {
+          data: { user },
+        } = await authSupabase.auth.getUser();
+        if (user?.id && user.id === inquiry.user_id) {
+          isStudioOwner = true;
+        }
+      } catch {
+        // Ignore session errors
+      }
+      if (!isStudioOwner) {
+        return NextResponse.json({ success: false, error: 'Invalid or missing portal PIN' }, { status: 401 });
+      }
     }
 
     if (action === 'send_message') {
@@ -282,6 +346,49 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json({ success: true });
+    }
+
+    if (action === 'validate_promo') {
+      const { invoiceId, promoCode, tipAmount } = payload || {};
+      const { data: invoiceRow } = await supabase
+        .from('Invoices')
+        .select('Invoice_ID, Total_Amount, Due_Date, Status')
+        .eq('Invoice_ID', invoiceId)
+        .eq('Inquiry_ID', parsedInquiryId)
+        .maybeSingle();
+
+      if (!invoiceRow) {
+        return NextResponse.json({ success: false, error: 'Invoice not found' }, { status: 404 });
+      }
+
+      const { data: cfg } = await supabase
+        .from('AppConfig')
+        .select('Email_Settings')
+        .eq('user_id', inquiry.user_id)
+        .maybeSingle();
+      const billingDefaults = normalizeBillingDefaults(
+        parseEmailSettingsJson(cfg?.Email_Settings)._billing_defaults
+      );
+      const validPromo = findValidPromoCode(promoCode, billingDefaults.promoCodes);
+      if (!validPromo) {
+        return NextResponse.json({ success: false, error: 'Invalid or expired promo code.' }, { status: 400 });
+      }
+
+      const applyLateFee =
+        billingDefaults.lateFeeEnabled &&
+        billingDefaults.lateFeeAmount > 0 &&
+        isInvoicePastGracePeriod(invoiceRow.Due_Date, billingDefaults.lateFeeGraceDays, invoiceRow.Status);
+
+      const pricing = calculateInvoiceTotals({
+        subtotal: Number(invoiceRow.Total_Amount) || 0,
+        taxRatePct: billingDefaults.defaultTaxRatePct,
+        tipAmount: billingDefaults.enableTips ? Number(tipAmount) || 0 : 0,
+        promoCode: validPromo.code,
+        availablePromoCodes: billingDefaults.promoCodes,
+        lateFeeAmount: applyLateFee ? billingDefaults.lateFeeAmount : 0,
+      });
+
+      return NextResponse.json({ success: true, promo: validPromo, pricing });
     }
 
     if (action === 'pay_invoice_square') {

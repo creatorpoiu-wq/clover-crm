@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import SignaturePad from "signature_pad";
-import { CheckCircle2, AlertTriangle, PenTool, Printer } from "lucide-react";
+import { CheckCircle2, AlertTriangle, PenTool, Printer, Users, Copy, Check, ShieldCheck } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
 import { printContractPdf } from "@/lib/pdf-document";
 import {
   syncContractFormDOM,
   validateRequiredInputs,
 } from "@/lib/processContract";
+import type { ContractSignersMetadata } from "@/lib/contract-signing";
 
 export default function SignPage() {
   const { token } = useParams<{ token: string }>();
@@ -29,13 +30,25 @@ export default function SignPage() {
   const padRef = useRef<SignaturePad | null>(null);
   const [showSigPad, setShowSigPad] = useState(false);
   const [signature, setSignature] = useState("");
+  const [signersMeta, setSignersMeta] = useState<ContractSignersMetadata | null>(null);
+  const [signerRole, setSignerRole] = useState<"client_1" | "client_2">("client_1");
+  const [signerName, setSignerName] = useState("");
+  const [signerEmail, setSignerEmail] = useState("");
+  const [initials, setInitials] = useState("");
+  const [partialSignedMsg, setPartialSignedMsg] = useState(false);
+  const [copiedPartnerLink, setCopiedPartnerLink] = useState(false);
 
   useEffect(() => {
     setYear(String(new Date().getFullYear()));
   }, []);
 
   useEffect(() => {
-    fetch(`/api/sign?token=${token}`, { cache: "no-store" })
+    const querySigner =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("signer")
+        : null;
+    const qs = querySigner ? `&signer=${encodeURIComponent(querySigner)}` : "";
+    fetch(`/api/sign?token=${token}${qs}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (!data.success) {
@@ -44,6 +57,16 @@ export default function SignPage() {
           if (data.alreadySigned) setAlreadySigned(true);
           setContract(data.contract);
           if (data.companyName) setCompanyName(data.companyName);
+          if (data.signersMeta) {
+            const meta: ContractSignersMetadata = data.signersMeta;
+            setSignersMeta(meta);
+            const role: "client_1" | "client_2" =
+              data.suggestedRole === "client_2" ? "client_2" : "client_1";
+            setSignerRole(role);
+            const target = role === "client_2" ? meta.client2 : meta.client1;
+            setSignerName(target?.name || "");
+            setSignerEmail(target?.email || "");
+          }
         }
       })
       .catch(() => setError("Failed to load contract."))
@@ -113,10 +136,24 @@ export default function SignPage() {
       const res = await fetch("/api/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, signatureDataUrl: signature, contractHtml }),
+        body: JSON.stringify({
+          token,
+          signatureDataUrl: signature,
+          contractHtml,
+          signerRole,
+          signerName: signerName.trim() || undefined,
+          signerEmail: signerEmail.trim() || undefined,
+          initials: initials.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (data.success) {
+        if (data.signersMeta) setSignersMeta(data.signersMeta);
+        if (data.status === "Partially Signed") {
+          setPartialSignedMsg(true);
+        } else {
+          setPartialSignedMsg(false);
+        }
         setSigned(true);
         setSignedDate(formatDate(data.signedDate || new Date().toISOString()));
       } else {
@@ -128,6 +165,23 @@ export default function SignPage() {
       setSubmitting(false);
     }
   };
+
+  const handleRoleSwitch = (nextRole: "client_1" | "client_2") => {
+    if (!signersMeta) return;
+    setSignerRole(nextRole);
+    setSignature("");
+    setShowSigPad(false);
+    setFormError("");
+    const rec = nextRole === "client_2" ? signersMeta.client2 : signersMeta.client1;
+    setSignerName(rec?.name || "");
+    setSignerEmail(rec?.email || "");
+    setInitials(rec?.initials || "");
+  };
+
+  const partnerShareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/sign/${token}?signer=client_2`
+      : `/sign/${token}?signer=client_2`;
 
   if (loading) {
     return (
@@ -162,16 +216,40 @@ export default function SignPage() {
             <CheckCircle2 size={32} />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 mb-2">
-            Contract Signed
+            {partialSignedMsg ? "Signature Recorded" : "Contract Signed"}
           </h1>
           <p className="text-sm text-slate-600 m-0">
-            Thank you. Your signature has been securely recorded.
+            {partialSignedMsg
+              ? "Your signature has been recorded. One remaining signature is required to finalize this agreement."
+              : "Thank you. All required signatures have been securely recorded."}
           </p>
           <p className="text-xs text-slate-400 mt-1 mb-0">
-            Signed on {signedDate}
+            Recorded on {signedDate}
           </p>
-          <div className="mt-6 p-4 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-800 leading-relaxed">
-            A copy of this signed agreement has been saved. You can download a PDF copy below or close this window.
+          {partialSignedMsg && signersMeta?.requireDualClientSigners && (
+            <div className="mt-5 p-4 rounded-xl bg-amber-50 border border-amber-200 text-left space-y-2.5">
+              <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <Users size={14} /> Partner / Co-Signer Required
+              </div>
+              <p className="text-xs text-amber-800 m-0 leading-relaxed">
+                Share this link with {signersMeta.client2?.name || "your partner"} so they can add their signature:
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(partnerShareUrl);
+                  setCopiedPartnerLink(true);
+                  setTimeout(() => setCopiedPartnerLink(false), 2000);
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedPartnerLink ? <Check size={14} /> : <Copy size={14} />}
+                {copiedPartnerLink ? "Copied Partner Signing Link" : "Copy Partner 2 Signing Link"}
+              </button>
+            </div>
+          )}
+          <div className="mt-5 p-4 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-800 leading-relaxed">
+            A tamper-evident SHA-256 audit certificate has been attached to this agreement. Download a PDF copy below.
           </div>
           <button
             type="button"
@@ -179,12 +257,14 @@ export default function SignPage() {
               printContractPdf({
                 title: contract?.Contract_Title || "Signed Agreement",
                 companyName,
-                status: "Signed",
+                status: partialSignedMsg ? "Partially Signed" : "Signed",
                 signedDate: signedDate || new Date().toISOString(),
                 contractHtml: contract?.Contract_Text || "",
                 providerSignature: contract?.Provider_Signature || null,
                 clientSignature: signature || contract?.Client_Signature || null,
                 documentType: contract?.Type || "Contract",
+                signersMeta,
+                rawSigners: contract?.Signers,
               })
             }
             className="mt-4 w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 border-0 cursor-pointer"
@@ -230,6 +310,8 @@ export default function SignPage() {
                 providerSignature: contract?.Provider_Signature || null,
                 clientSignature: contract?.Client_Signature || signature || null,
                 documentType: contract?.Type || "Contract",
+                signersMeta,
+                rawSigners: contract?.Signers,
               })
             }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
@@ -257,6 +339,84 @@ export default function SignPage() {
               : "Review the full agreement below, then add your digital signature at the bottom."}
           </p>
         </div>
+
+        {/* Multi-Signer Progress & Role Selector */}
+        {signersMeta && (
+          <div className="crm-card p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <ShieldCheck size={15} className="text-teal-700" />
+                Signing Checklist
+              </div>
+              {signersMeta.documentHashSha256 && (
+                <span className="text-[10px] font-mono text-slate-400">
+                  SHA-256: {signersMeta.documentHashSha256.slice(0, 12)}…
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                signersMeta.client1,
+                ...(signersMeta.requireDualClientSigners && signersMeta.client2 ? [signersMeta.client2] : []),
+                signersMeta.provider,
+              ].map((rec) => (
+                <div
+                  key={rec.id}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium ${
+                    rec.status === "signed"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600"
+                  }`}
+                >
+                  <span>{rec.status === "signed" ? "✓" : "○"}</span>
+                  <span className="font-semibold">{rec.name || rec.roleLabel}</span>
+                  <span className="text-[11px] opacity-75">({rec.roleLabel})</span>
+                </div>
+              ))}
+            </div>
+            {!alreadySigned && signersMeta.requireDualClientSigners && signersMeta.client2 && (
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-slate-500">Signing as:</span>
+                  {(["client_1", "client_2"] as const).map((r) => {
+                    const rec = r === "client_2" ? signersMeta.client2! : signersMeta.client1;
+                    const disabled = rec.status === "signed";
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleRoleSwitch(r)}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          signerRole === r
+                            ? "bg-teal-700 text-white border-teal-700"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        {rec.name || (r === "client_2" ? "Partner 2" : "Partner 1")}
+                        {disabled ? " ✓" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+                {signersMeta.client2.status !== "signed" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(partnerShareUrl);
+                      setCopiedPartnerLink(true);
+                      setTimeout(() => setCopiedPartnerLink(false), 2000);
+                    }}
+                    className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 bg-transparent border-0 cursor-pointer p-0"
+                  >
+                    {copiedPartnerLink ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedPartnerLink ? "Copied Partner 2 link" : "Share link with Partner 2"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Contract Document */}
         <div
@@ -294,10 +454,41 @@ export default function SignPage() {
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Your Signature
+                {signersMeta?.requireDualClientSigners
+                  ? signerRole === "client_2"
+                    ? "Partner 2 / Co-Signer Signature"
+                    : "Primary Client Signature"
+                  : "Your Signature"}
               </div>
+
+              {!alreadySigned && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={signerName}
+                    onChange={(e) => setSignerName(e.target.value)}
+                    placeholder="Your Full Name"
+                    className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-teal-600"
+                  />
+                  <input
+                    type="text"
+                    value={initials}
+                    onChange={(e) => setInitials(e.target.value.toUpperCase())}
+                    maxLength={8}
+                    placeholder="Initials (e.g. JD)"
+                    className="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-teal-600 uppercase"
+                  />
+                  <input
+                    type="email"
+                    value={signerEmail}
+                    onChange={(e) => setSignerEmail(e.target.value)}
+                    placeholder="Your Email Address (for audit receipt)"
+                    className="sm:col-span-3 px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+              )}
 
               {alreadySigned ? (
                 <div>

@@ -90,6 +90,20 @@ export default function ServicesPage() {
   const [showSlotForm, setShowSlotForm] = useState(false);
   const [slotForm, setSlotForm] = useState({ dayOfWeek: 1, startTime: '09:00', endTime: '17:00' });
 
+  // Mini-Session Marathon batch generator
+  const [showMarathonForm, setShowMarathonForm] = useState(false);
+  const [marathonSaving, setMarathonSaving] = useState(false);
+  const [marathonMessage, setMarathonMessage] = useState('');
+  const [marathonForm, setMarathonForm] = useState({
+    dayOfWeek: 6,
+    date: '',
+    startTime: '09:00',
+    endTime: '13:00',
+    slotMinutes: 20,
+    bufferMinutes: 10,
+    marathonTitle: '',
+  });
+
   // Bookings for panel
   const [panelBookings, setPanelBookings] = useState<any[]>([]);
 
@@ -353,6 +367,40 @@ export default function ServicesPage() {
   const deleteSlot = async (id: number) => {
     await fetch(`/api/time-slots?id=${id}`, { method: 'DELETE' });
     fetchData(false);
+  };
+
+  const generateMarathonSlots = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePanel) return;
+    setMarathonSaving(true);
+    setMarathonMessage('');
+    try {
+      const res = await fetch('/api/time-slots/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activePanel.Session_ID,
+          dayOfWeek: marathonForm.date ? undefined : marathonForm.dayOfWeek,
+          date: marathonForm.date || undefined,
+          startTime: marathonForm.startTime,
+          endTime: marathonForm.endTime,
+          slotMinutes: Number(marathonForm.slotMinutes) || 20,
+          bufferMinutes: Number(marathonForm.bufferMinutes) || 0,
+          marathonTitle: marathonForm.marathonTitle || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setShowMarathonForm(false);
+        setMarathonMessage(`Added ${json.createdCount} mini-session slot${json.createdCount === 1 ? '' : 's'}!`);
+        fetchData(false);
+        setTimeout(() => setMarathonMessage(''), 4000);
+      } else {
+        setMarathonMessage(json.error || 'Failed to generate slots');
+      }
+    } finally {
+      setMarathonSaving(false);
+    }
   };
 
   const updateBookingStatus = async (bookingId: number, status: string) => {
@@ -730,18 +778,34 @@ export default function ServicesPage() {
                   </div>
                 ) : (
                   <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <div>
                         <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>Weekly Time Slots</h3>
-                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>Add the days and times clients can book this session.</p>
+                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>Add regular hours or generate a back-to-back Mini-Session Marathon.</p>
                       </div>
-                      <button
-                        onClick={() => setShowSlotForm(true)}
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
-                      >
-                        <Plus size={14} /> Add Slot
-                      </button>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => { setShowMarathonForm(true); setShowSlotForm(false); }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.75rem', backgroundColor: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe', borderRadius: '0.375rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          <Plus size={13} /> Mini-Session Marathon
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowSlotForm(true); setShowMarathonForm(false); }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          <Plus size={14} /> Add Slot
+                        </button>
+                      </div>
                     </div>
+
+                    {marathonMessage && (
+                      <div style={{ marginBottom: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '0.375rem', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: '0.78rem', fontWeight: 600 }}>
+                        {marathonMessage}
+                      </div>
+                    )}
 
                     {/* Slots grouped by day */}
                     {DAY_NAMES.map((day, dayIndex) => {
@@ -796,6 +860,76 @@ export default function ServicesPage() {
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
                           <button type="button" onClick={() => setShowSlotForm(false)} style={{ flex: 1, padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '0.375rem', backgroundColor: 'white', cursor: 'pointer', fontWeight: 600, fontSize: '0.8rem' }}>Cancel</button>
                           <button type="submit" style={{ flex: 1, padding: '0.5rem', border: 'none', borderRadius: '0.375rem', backgroundColor: 'var(--primary)', color: 'white', cursor: 'pointer', fontWeight: 600, fontSize: '0.8rem' }}>Save Slot</button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Mini-Session Marathon Batch Generator */}
+                    {showMarathonForm && (
+                      <form onSubmit={generateMarathonSlots} style={{ marginTop: '1rem', padding: '1rem', backgroundColor: '#eef2ff', borderRadius: '0.5rem', border: '1px solid #c7d2fe' }}>
+                        <p style={{ margin: '0 0 0.25rem', fontWeight: 700, fontSize: '0.88rem', color: '#312e81' }}>Mini-Session Marathon Generator</p>
+                        <p style={{ margin: '0 0 0.75rem', fontSize: '0.75rem', color: '#4338ca' }}>Batch-create sequential timed mini slots with optional breaks.</p>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.6rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Marathon Title (Optional)</label>
+                            <input
+                              type="text"
+                              placeholder="Fall Golden Hour Minis"
+                              value={marathonForm.marathonTitle}
+                              onChange={e => setMarathonForm(p => ({ ...p, marathonTitle: e.target.value }))}
+                              className="input"
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Target Date (auto-selects weekday)</label>
+                            <input
+                              type="date"
+                              value={marathonForm.date}
+                              onChange={e => setMarathonForm(p => ({ ...p, date: e.target.value }))}
+                              className="input"
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                        </div>
+                        {!marathonForm.date && (
+                          <div style={{ marginBottom: '0.6rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Day of Week</label>
+                            <select
+                              value={marathonForm.dayOfWeek}
+                              onChange={e => setMarathonForm(p => ({ ...p, dayOfWeek: parseInt(e.target.value) }))}
+                              className="input"
+                              style={{ width: '100%' }}
+                            >
+                              {DAY_NAMES.map((d, i) => <option key={i} value={i}>{d}</option>)}
+                            </select>
+                          </div>
+                        )}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.6rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Start Time</label>
+                            <input type="time" value={marathonForm.startTime} onChange={e => setMarathonForm(p => ({ ...p, startTime: e.target.value }))} className="input" style={{ width: '100%' }} required />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>End Time</label>
+                            <input type="time" value={marathonForm.endTime} onChange={e => setMarathonForm(p => ({ ...p, endTime: e.target.value }))} className="input" style={{ width: '100%' }} required />
+                          </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Slot Duration (mins)</label>
+                            <input type="number" min={5} step={5} value={marathonForm.slotMinutes} onChange={e => setMarathonForm(p => ({ ...p, slotMinutes: Number(e.target.value) || 20 }))} className="input" style={{ width: '100%' }} required />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#312e81', marginBottom: '0.2rem' }}>Buffer Break (mins)</label>
+                            <input type="number" min={0} step={5} value={marathonForm.bufferMinutes} onChange={e => setMarathonForm(p => ({ ...p, bufferMinutes: Number(e.target.value) || 0 }))} className="input" style={{ width: '100%' }} required />
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button type="button" onClick={() => setShowMarathonForm(false)} style={{ flex: 1, padding: '0.5rem', border: '1px solid #c7d2fe', borderRadius: '0.375rem', backgroundColor: 'white', cursor: 'pointer', fontWeight: 600, fontSize: '0.8rem' }}>Cancel</button>
+                          <button type="submit" disabled={marathonSaving} style={{ flex: 1, padding: '0.5rem', border: 'none', borderRadius: '0.375rem', backgroundColor: '#4338ca', color: 'white', cursor: 'pointer', fontWeight: 700, fontSize: '0.8rem' }}>
+                            {marathonSaving ? 'Generating...' : 'Generate Time Slots'}
+                          </button>
                         </div>
                       </form>
                     )}

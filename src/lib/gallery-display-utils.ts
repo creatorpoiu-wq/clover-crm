@@ -26,6 +26,23 @@ export interface GalleryProtectionSettings {
   expiresAt?: string;
   hasDownloadPin?: boolean;
   downloadPin?: string;
+  maxFreeDownloads?: number;
+  allowWebSize?: boolean;
+  allowHighRes?: boolean;
+  extraPhotoPrice?: number;
+  fullGalleryDigitalPrice?: number;
+  requireGuestEmail?: boolean;
+  guestGateHeadline?: string;
+  autoAddGuestsToNewsletter?: boolean;
+  maxProofingSelections?: number;
+}
+
+export interface GallerySaleBanner {
+  enabled: boolean;
+  headline?: string;
+  discountPct?: number;
+  couponCode?: string;
+  expiresAt?: string;
 }
 
 export interface PublicGalleryData {
@@ -43,6 +60,8 @@ export interface PublicGalleryData {
   Allow_Download?: boolean;
   Download_Url?: string | null;
   protection?: GalleryProtectionSettings;
+  saleBanner?: GallerySaleBanner | null;
+  stripeEnabled?: boolean;
 }
 
 export function normalizeCoverFocus(raw?: Partial<GalleryCoverFocus> | null): GalleryCoverFocus {

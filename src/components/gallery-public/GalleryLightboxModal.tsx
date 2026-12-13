@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   ShoppingBag,
+  MessageSquare,
   X,
 } from "lucide-react";
 import {
@@ -28,6 +29,9 @@ interface GalleryLightboxModalProps {
   allowDownload?: boolean;
   watermarkEnabled?: boolean;
   watermarkText?: string;
+  proofingNotes?: Record<string, string>;
+  isProofingLocked?: boolean;
+  onSaveProofingNote?: (mediaId: number, note: string) => Promise<void> | void;
   isSlideshowPlaying: boolean;
   activeThumbRef: RefObject<HTMLButtonElement | null>;
   onSelectIndex: (index: number) => void;
@@ -49,6 +53,9 @@ export default function GalleryLightboxModal({
   allowDownload = true,
   watermarkEnabled = false,
   watermarkText = "PROOF",
+  proofingNotes = {},
+  isProofingLocked = false,
+  onSaveProofingNote,
   isSlideshowPlaying,
   activeThumbRef,
   onSelectIndex,
@@ -234,11 +241,49 @@ export default function GalleryLightboxModal({
         )}
       </div>
 
-      {/* Caption + Bottom Filmstrip */}
+      {/* Caption + Proofing Comment + Bottom Filmstrip */}
       <div
         className="shrink-0 border-t border-white/10 bg-black/75 backdrop-blur-sm px-4 pt-2.5"
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0px))" }}
       >
+        {enableProofing && onSaveProofingNote && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (isProofingLocked) return;
+              const formEl = e.currentTarget;
+              const inputEl = formEl.elements.namedItem("proofingNote") as HTMLInputElement | null;
+              if (inputEl) {
+                onSaveProofingNote(activePhoto.Media_ID, inputEl.value);
+              }
+            }}
+            className="max-w-xl mx-auto mb-2.5 flex items-center gap-2"
+          >
+            <MessageSquare size={14} className="text-white/55 shrink-0" />
+            <input
+              key={activePhoto.Media_ID}
+              name="proofingNote"
+              type="text"
+              defaultValue={proofingNotes[String(activePhoto.Media_ID)] || ""}
+              disabled={isProofingLocked}
+              placeholder={
+                isProofingLocked
+                  ? "Proofing locked"
+                  : "Leave a note for the studio (e.g. retouch request or crop)..."
+              }
+              className="flex-1 bg-white/10 border border-white/20 rounded-full px-3 py-1.5 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50 disabled:opacity-60"
+            />
+            {!isProofingLocked && (
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-full bg-white text-black text-[11px] font-bold uppercase tracking-wider cursor-pointer border-0 hover:bg-stone-200"
+              >
+                Save Note
+              </button>
+            )}
+          </form>
+        )}
+
         {activePhoto.Caption && (
           <p className="text-center text-xs sm:text-sm text-white/85 mb-2.5 max-w-2xl mx-auto">
             {activePhoto.Caption}

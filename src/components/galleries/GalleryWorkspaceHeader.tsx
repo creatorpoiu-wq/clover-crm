@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  BarChart2,
   Check,
   ChevronLeft,
   Copy,
@@ -30,8 +31,8 @@ interface GalleryWorkspaceHeaderProps {
   };
   mediaCount: number;
   albumCount: number;
-  activeTab: "media" | "settings" | "proofing";
-  onChangeTab: (tab: "media" | "settings" | "proofing") => void;
+  activeTab: "media" | "settings" | "proofing" | "analytics";
+  onChangeTab: (tab: "media" | "settings" | "proofing" | "analytics") => void;
   totalProofingSelections: number;
   proofingClientCount: number;
   liveUrl: string;
@@ -156,6 +157,19 @@ export default function GalleryWorkspaceHeader({
                     {totalProofingSelections}
                   </span>
                 )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "analytics"}
+                onClick={() => onChangeTab("analytics")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  activeTab === "analytics"
+                    ? "bg-white text-indigo-700 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <BarChart2 size={14} /> Analytics
               </button>
             </div>
 

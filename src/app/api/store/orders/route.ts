@@ -2,6 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient as createServerClient } from "@/utils/supabase/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import type { StoreOrderItem, StoreOrderRecord } from "@/lib/store-utils";
+import { parseEmailSettingsJson } from "@/lib/app-config-meta";
+import {
+  calculateInvoiceTotals,
+  findValidPromoCode,
+  normalizeBillingDefaults,
+} from "@/lib/invoice-pricing";
+import {
+  getProdigiOrderStatus,
+  submitProdigiOrder,
+  type ProdigiEnv,
+} from "@/lib/prodigi-client";
 
 function getServiceClient() {
   return createServiceClient(
@@ -88,10 +99,12 @@ export async function GET() {
         notes: orderMeta.notes || "",
         status: orderMeta.status || "Pending",
         trackingNumber: orderMeta.trackingNumber || "",
+        prodigiOrderId: orderMeta.prodigiOrderId || undefined,
+        trackingUrl: orderMeta.trackingUrl || undefined,
         totalAmount: Number(orderMeta.totalAmount) || 0,
         items: Array.isArray(orderMeta.items) ? orderMeta.items : [],
         createdAt: orderMeta.createdAt || inq.Created_At || new Date().toISOString(),
-      });
+      } as any);
     });
 
     orders.sort(
@@ -123,6 +136,9 @@ export async function POST(req: NextRequest) {
       shippingAddress,
       notes,
       items,
+      couponCode,
+      paymentMethod,
+      validateCouponOnly,
     } = body as {
       gallerySlug?: string;
       clientName?: string;
@@ -130,7 +146,48 @@ export async function POST(req: NextRequest) {
       shippingAddress?: string;
       notes?: string;
       items?: StoreOrderItem[];
+      couponCode?: string;
+      paymentMethod?: string;
+      validateCouponOnly?: boolean;
     };
+
+    const supabase = getServiceClient();
+
+    // Optional lightweight public coupon validation for Store Cart
+    if (validateCouponOnly && gallerySlug) {
+      const { data: gal } = await supabase
+        .from("Galleries")
+        .select("User_ID")
+        .eq("Slug", gallerySlug)
+        .maybeSingle();
+      if (!gal?.User_ID) {
+        return NextResponse.json({ success: false, error: "Store not found" }, { status: 404 });
+      }
+      const { data: cfg } = await supabase
+        .from("AppConfig")
+        .select("Email_Settings")
+        .eq("user_id", gal.User_ID)
+        .maybeSingle();
+      const meta = parseEmailSettingsJson(cfg?.Email_Settings);
+      const storeCoupons = Array.isArray(meta._store_settings?.storeCoupons)
+        ? meta._store_settings.storeCoupons
+        : [];
+      const banner = meta._store_settings?.saleBanner;
+      const isBannerActive =
+        Boolean(banner?.enabled) &&
+        (!banner.expiresAt || new Date(banner.expiresAt).getTime() > Date.now());
+      const allCoupons = [
+        ...storeCoupons,
+        ...(isBannerActive && banner?.couponCode && banner?.discountPct
+          ? [{ code: String(banner.couponCode).toUpperCase(), type: "percent" as const, value: Number(banner.discountPct), active: true }]
+          : []),
+      ];
+      const match = findValidPromoCode(couponCode, allCoupons);
+      if (!match) {
+        return NextResponse.json({ success: false, error: "Invalid or expired coupon code." }, { status: 400 });
+      }
+      return NextResponse.json({ success: true, coupon: match });
+    }
 
     if (!gallerySlug || !clientName?.trim() || !clientEmail?.trim() || !shippingAddress?.trim()) {
       return NextResponse.json(
@@ -145,8 +202,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const supabase = getServiceClient();
 
     // 1. Resolve gallery & studio owner
     const { data: gallery } = await supabase
@@ -163,11 +218,39 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = gallery.User_ID;
-    const totalAmount = items.reduce(
+    const { data: cfg } = await supabase
+      .from("AppConfig")
+      .select("Email_Settings")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const meta = parseEmailSettingsJson(cfg?.Email_Settings);
+    const billingDefaults = normalizeBillingDefaults(meta._billing_defaults);
+    const storeCoupons = Array.isArray(meta._store_settings?.storeCoupons)
+      ? meta._store_settings.storeCoupons
+      : [];
+    const banner = meta._store_settings?.saleBanner;
+    const isBannerActive =
+      Boolean(banner?.enabled) &&
+      (!banner.expiresAt || new Date(banner.expiresAt).getTime() > Date.now());
+    const combinedCoupons = [
+      ...storeCoupons,
+      ...(isBannerActive && banner?.couponCode && banner?.discountPct
+        ? [{ code: String(banner.couponCode).toUpperCase(), type: "percent" as const, value: Number(banner.discountPct), active: true }]
+        : []),
+    ];
+
+    const rawSubtotal = items.reduce(
       (sum, item) =>
         sum + Math.max(0, Number(item.unitPrice) || 0) * Math.max(1, Number(item.quantity) || 1),
       0
     );
+    const pricing = calculateInvoiceTotals({
+      subtotal: rawSubtotal,
+      taxRatePct: billingDefaults.defaultTaxRatePct,
+      promoCode: couponCode,
+      availablePromoCodes: combinedCoupons,
+    });
+    const totalAmount = pricing.grandTotal;
 
     // 2. Find or create Contact
     const normalizedEmail = clientEmail.trim().toLowerCase();
@@ -234,6 +317,10 @@ export async function POST(req: NextRequest) {
       shippingAddress: shippingAddress.trim(),
       notes: notes?.trim() || "",
       status: "Pending",
+      paymentMethod: paymentMethod || "manual",
+      couponCode: pricing.appliedPromoCode,
+      discountAmount: pricing.discountAmount,
+      taxAmount: pricing.taxAmount,
       trackingNumber: "",
       totalAmount,
       items,
@@ -403,6 +490,157 @@ export async function PUT(req: NextRequest) {
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || "Failed to update order" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH /api/store/orders — Submit a print order to Prodigi or sync live lab tracking.
+ */
+export async function PATCH(req: NextRequest) {
+  try {
+    const supabase = await createServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { orderId, action } = await req.json();
+    if (!orderId || !action) {
+      return NextResponse.json({ success: false, error: "Missing orderId or action" }, { status: 400 });
+    }
+
+    const { data: cfg } = await supabase
+      .from("AppConfig")
+      .select("Email_Settings")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    const storeSettings = parseEmailSettingsJson(cfg?.Email_Settings)._store_settings || {};
+
+    if (!storeSettings.prodigiApiKey) {
+      return NextResponse.json(
+        { success: false, error: "Configure your Prodigi API Key in Print Store Settings first." },
+        { status: 400 }
+      );
+    }
+
+    const env: ProdigiEnv = storeSettings.prodigiEnv === "live" ? "live" : "sandbox";
+    const origin = (
+      req.nextUrl.origin ||
+      process.env.NEXT_PUBLIC_BASE_URL ||
+      "https://clover-crm.vercel.app"
+    ).replace(/\/+$/, "");
+
+    if (!String(orderId).startsWith("INQ-")) {
+      return NextResponse.json(
+        { success: false, error: "Lab fulfillment currently requires an INQ-linked print order." },
+        { status: 400 }
+      );
+    }
+
+    const inquiryId = Number(String(orderId).replace("INQ-", ""));
+    const { data: inq } = await supabase
+      .from("Inquiries")
+      .select("Questionnaire_Data")
+      .eq("Inquiry_ID", inquiryId)
+      .eq("user_id", user.id)
+      .single();
+
+    const orderMeta = inq?.Questionnaire_Data?._store_order;
+    if (!orderMeta) {
+      return NextResponse.json({ success: false, error: "Order metadata not found" }, { status: 404 });
+    }
+
+    if (action === "fulfill_prodigi") {
+      const printable = (orderMeta.items || []).filter(
+        (it: any) => String(it?.category || "").toLowerCase() !== "digital" && it.photoUrl
+      );
+      const prodigiRes = await submitProdigiOrder({
+        apiKey: storeSettings.prodigiApiKey,
+        env,
+        merchantReference: orderId,
+        recipientName: orderMeta.clientName || "Gallery Client",
+        recipientEmail: orderMeta.clientEmail || "",
+        shippingAddress: orderMeta.shippingAddress || "",
+        items: printable.map((it: any) => ({
+          sku: it.prodigiSku,
+          productName: it.productName,
+          variantLabel: it.variantLabel,
+          category: it.category,
+          copies: Number(it.quantity) || 1,
+          photoUrl: /^https?:\/\//i.test(it.photoUrl)
+            ? it.photoUrl
+            : `${origin}${it.photoUrl.startsWith("/") ? "" : "/"}${it.photoUrl}`,
+        })),
+      });
+
+      await supabase
+        .from("Inquiries")
+        .update({
+          Questionnaire_Data: {
+            ...inq.Questionnaire_Data,
+            _store_order: {
+              ...orderMeta,
+              status: "In Production",
+              prodigiOrderId: prodigiRes.id,
+              trackingNumber: prodigiRes.trackingNumber || orderMeta.trackingNumber || "",
+              trackingUrl: prodigiRes.trackingUrl || "",
+            },
+          },
+        })
+        .eq("Inquiry_ID", inquiryId)
+        .eq("user_id", user.id);
+
+      return NextResponse.json({ success: true, prodigi: prodigiRes });
+    }
+
+    if (action === "sync_prodigi") {
+      if (!orderMeta.prodigiOrderId) {
+        return NextResponse.json(
+          { success: false, error: "This order has not been sent to Prodigi yet." },
+          { status: 400 }
+        );
+      }
+
+      const prodigiRes = await getProdigiOrderStatus({
+        apiKey: storeSettings.prodigiApiKey,
+        env,
+        prodigiOrderId: orderMeta.prodigiOrderId,
+      });
+
+      const nextStatus =
+        prodigiRes.status === "Complete"
+          ? "Shipped"
+          : prodigiRes.trackingNumber
+            ? "Shipped"
+            : orderMeta.status;
+
+      await supabase
+        .from("Inquiries")
+        .update({
+          Questionnaire_Data: {
+            ...inq.Questionnaire_Data,
+            _store_order: {
+              ...orderMeta,
+              status: nextStatus,
+              trackingNumber: prodigiRes.trackingNumber || orderMeta.trackingNumber || "",
+              trackingUrl: prodigiRes.trackingUrl || orderMeta.trackingUrl || "",
+            },
+          },
+        })
+        .eq("Inquiry_ID", inquiryId)
+        .eq("user_id", user.id);
+
+      return NextResponse.json({ success: true, prodigi: prodigiRes, status: nextStatus });
+    }
+
+    return NextResponse.json({ success: false, error: "Unknown action" }, { status: 400 });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || "Prodigi action failed" },
       { status: 500 }
     );
   }

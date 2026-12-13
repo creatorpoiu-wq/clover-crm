@@ -12,8 +12,11 @@ import {
   FileSignature,
   CheckSquare,
   Trash2,
+  ExternalLink,
+  Copy,
 } from "lucide-react";
 import { extractProjectMetadata } from "@/lib/contact-inquiry-parser";
+import { slugifyName } from "@/lib/slugify";
 import { ContactCommunicationItem } from "./LeadInquiryBriefCard";
 
 export interface ContactInquiryItem {
@@ -36,6 +39,7 @@ interface ContactProjectsSectionProps {
   onCreateProposalForProject: (inq: ContactInquiryItem) => void;
   onOpenDeliverablesTab: () => void;
   onDeleteProject: (inq: ContactInquiryItem) => void;
+  onCopyPortalLink?: (inq: ContactInquiryItem) => void;
 }
 
 function getStageBadgeStyle(stage?: string | null): {
@@ -90,6 +94,7 @@ export default function ContactProjectsSection({
   onCreateProposalForProject,
   onOpenDeliverablesTab,
   onDeleteProject,
+  onCopyPortalLink,
 }: ContactProjectsSectionProps) {
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -223,11 +228,22 @@ export default function ContactProjectsSection({
                   )}
                 </div>
 
-                {/* Right: Pipeline Stage Pill + Actions Menu */}
+                {/* Right: Portal Link + Pipeline Stage Pill + Actions Menu */}
                 <div
-                  className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0"
+                  className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0"
                   ref={isMenuOpen ? menuContainerRef : undefined}
                 >
+                  <a
+                    href={`/portal/${slugifyName(contactName || "client")}-${inq.Inquiry_ID}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e8f5f0] hover:bg-[#d5ece3] text-[#2f7d61] text-[11px] font-bold no-underline transition-colors"
+                    title="Open Client Portal"
+                  >
+                    <ExternalLink size={12} aria-hidden="true" />
+                    <span>Portal</span>
+                  </a>
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${stageStyle.bg} ${stageStyle.text}`}
                   >
@@ -257,8 +273,34 @@ export default function ContactProjectsSection({
                       <div
                         role="menu"
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute right-0 mt-1.5 w-44 rounded-lg bg-white border border-[#eae8e1] shadow-lg py-1 z-30"
+                        className="absolute right-0 mt-1.5 w-48 rounded-lg bg-white border border-[#eae8e1] shadow-lg py-1 z-30"
                       >
+                        <a
+                          href={`/portal/${slugifyName(contactName || "client")}-${inq.Inquiry_ID}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          role="menuitem"
+                          onClick={() => setOpenMenuId(null)}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[#2f7d61] hover:bg-emerald-50/70 no-underline"
+                        >
+                          <ExternalLink size={13} />
+                          Open Client Portal
+                        </a>
+                        {onCopyPortalLink && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              onCopyPortalLink(inq);
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 bg-transparent border-0 cursor-pointer"
+                          >
+                            <Copy size={13} className="text-slate-400" />
+                            Copy Portal Link &amp; PIN
+                          </button>
+                        )}
+                        <div className="my-1 border-t border-slate-100" />
                         <button
                           type="button"
                           role="menuitem"

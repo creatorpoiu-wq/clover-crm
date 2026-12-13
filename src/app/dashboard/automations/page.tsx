@@ -14,9 +14,12 @@ import {
   Sparkles,
   FileText,
   Palette,
+  CalendarClock,
+  Receipt,
+  Image as ImageIcon,
 } from "lucide-react";
 
-const TRIGGERS: Record<string, { label: string; category: string }> = {
+const TRIGGERS: Record<string, { label: string; category: string; isDateRelative?: boolean }> = {
   form_submitted: { label: "When a Public Inquiry Form is Submitted", category: "Lead Capture" },
   popup_submitted: { label: "When a Website Popup Lead is Captured", category: "Lead Capture" },
   stage_proposal_sent: { label: "When Pipeline Stage becomes 'Proposal Sent'", category: "Sales" },
@@ -25,6 +28,10 @@ const TRIGGERS: Record<string, { label: string; category: string }> = {
   invoice_paid: { label: "When an Invoice is Paid", category: "Finance" },
   questionnaire_completed: { label: "When Client Questionnaire is Completed", category: "Planning" },
   gallery_published: { label: "When a Client Gallery is Published", category: "Delivery" },
+  days_before_event: { label: "X Days Before Event / Shoot Date", category: "Schedule", isDateRelative: true },
+  days_after_event: { label: "X Days After Event / Shoot Date", category: "Schedule", isDateRelative: true },
+  days_before_invoice_due: { label: "X Days Before Unpaid Invoice Due Date", category: "Schedule", isDateRelative: true },
+  anniversary_after_event: { label: "1-Year (Annual) Event Anniversary", category: "Schedule", isDateRelative: true },
 };
 
 const DELAY_OPTIONS = [
@@ -36,7 +43,51 @@ const DELAY_OPTIONS = [
   { value: 30, label: "30 days later" },
 ];
 
-const WORKFLOW_RECIPES = [
+const WORKFLOW_RECIPES: Array<{
+  title: string;
+  description: string;
+  trigger: string;
+  action: string;
+  delayDays: number;
+  offsetDays?: number;
+  reminderText: string;
+}> = [
+  {
+    title: "60d Pre-Wedding Timeline Questionnaire",
+    description: "Automatically email the Client Portal & Shoot-Day Timeline 60 days before the event.",
+    trigger: "days_before_event",
+    action: "send_questionnaire",
+    delayDays: 0,
+    offsetDays: 60,
+    reminderText: "Your wedding date is approaching! Open your Client Portal to fill out your shoot-day timeline and shot list.",
+  },
+  {
+    title: "14d Unpaid Balance Reminder",
+    description: "Send a branded payment reminder 14 days before any unpaid invoice due date (skips if paid).",
+    trigger: "days_before_invoice_due",
+    action: "send_invoice_reminder",
+    delayDays: 0,
+    offsetDays: 14,
+    reminderText: "Friendly reminder that your upcoming invoice milestone is due in 14 days.",
+  },
+  {
+    title: "2d Post-Shoot Sneak Peek & Review Request",
+    description: "Follow up automatically 2 days after the session/wedding date.",
+    trigger: "days_after_event",
+    action: "create_reminder",
+    delayDays: 0,
+    offsetDays: 2,
+    reminderText: "Send sneak peek photos & thank-you note to the couple!",
+  },
+  {
+    title: "1-Year Anniversary Print Store Promo",
+    description: "Celebrate their wedding anniversary with a direct link & coupon for heirloom prints.",
+    trigger: "anniversary_after_event",
+    action: "send_gallery_promo",
+    delayDays: 0,
+    offsetDays: 365,
+    reminderText: "Happy Anniversary! Your gallery & Print Store are open if you'd like framed wall art or keepsake prints.",
+  },
   {
     title: "24h Lead Follow-Up Reminder",
     description: "Never let a warm wedding inquiry slip through the cracks.",
@@ -55,7 +106,7 @@ const WORKFLOW_RECIPES = [
   },
   {
     title: "Gallery Published → Print Store Follow-Up",
-    description: "Remind yourself or trigger outreach 7 days after gallery delivery.",
+    description: "Email a print promotion automatically 7 days after gallery delivery.",
     trigger: "gallery_published",
     action: "create_reminder",
     delayDays: 7,
@@ -71,7 +122,13 @@ const WORKFLOW_RECIPES = [
   },
 ];
 
-function formatDelayLabel(delayDays?: number): string {
+function formatDelayLabel(delayDays?: number, trigger?: string, offsetDays?: number): string {
+  if (trigger && TRIGGERS[trigger]?.isDateRelative) {
+    if (trigger === "anniversary_after_event") return "On Anniversary Date";
+    const off = Number(offsetDays ?? delayDays ?? 7);
+    if (trigger === "days_after_event") return `${off} day${off === 1 ? "" : "s"} after`;
+    return `${off} day${off === 1 ? "" : "s"} before`;
+  }
   const d = Number(delayDays || 0);
   if (d <= 0) return "Immediately";
   if (d === 1) return "Wait 1 day";
@@ -88,6 +145,7 @@ export default function AutomationsPage() {
     trigger: "form_submitted",
     action: "send_email",
     delayDays: 0,
+    offsetDays: 14,
     templateId: "",
     reminderText: "Follow up with client on next steps",
   });
@@ -137,6 +195,7 @@ export default function AutomationsPage() {
     trigger: string;
     action: string;
     delayDays: number;
+    offsetDays?: number;
     templateId?: string;
     reminderText?: string;
   }) => {
@@ -145,22 +204,18 @@ export default function AutomationsPage() {
       flashStatus("Please select an email template first.");
       return;
     }
-    if (
-      (src.action === "create_reminder" || src.action === "create_notification") &&
-      !src.reminderText?.trim()
-    ) {
-      flashStatus("Please enter a note for this automation.");
-      return;
-    }
 
     setCreating(true);
     try {
+      const isRel = Boolean(TRIGGERS[src.trigger]?.isDateRelative);
+      const offsetVal = Number(src.offsetDays ?? newAction.offsetDays ?? 14);
       const payload: any = {
         Trigger_Event: src.trigger,
         Action: src.action,
         Action_Payload: {
-          delay_days: Number(src.delayDays || 0),
-          due_in_days: Number(src.delayDays || 0),
+          delay_days: isRel ? 0 : Number(src.delayDays || 0),
+          due_in_days: isRel ? 0 : Number(src.delayDays || 0),
+          ...(isRel ? { offset_days: offsetVal } : {}),
           ...(src.reminderText ? { reminder_text: src.reminderText.trim() } : {}),
         },
       };
@@ -183,6 +238,7 @@ export default function AutomationsPage() {
             trigger: "form_submitted",
             action: "send_email",
             delayDays: 0,
+            offsetDays: 14,
             templateId: "",
             reminderText: "Follow up with client on next steps",
           });
@@ -317,12 +373,33 @@ export default function AutomationsPage() {
                     </span>
                     <ArrowRight size={14} className="text-slate-400 shrink-0" />
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
-                      <Clock size={12} /> {formatDelayLabel(delayDays)}
+                      <Clock size={12} />{" "}
+                      {formatDelayLabel(
+                        delayDays,
+                        auto.Trigger_Event,
+                        auto.Action_Payload?.offset_days
+                      )}
                     </span>
                     <ArrowRight size={14} className="text-slate-400 shrink-0" />
                     {auto.Action === "send_email" ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-semibold">
                         <Mail size={13} /> Send: {auto.EmailTemplates?.Title || "Email Template"}
+                      </span>
+                    ) : auto.Action === "send_questionnaire" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
+                        <FileText size={13} /> Send Client Portal Questionnaire
+                      </span>
+                    ) : auto.Action === "send_invoice_reminder" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
+                        <Receipt size={13} /> Send Unpaid Balance Reminder
+                      </span>
+                    ) : auto.Action === "send_contract" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
+                        <FileText size={13} /> Send Contract Signing Link
+                      </span>
+                    ) : auto.Action === "send_gallery_promo" ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 text-violet-800 font-semibold">
+                        <ImageIcon size={13} /> Send Gallery &amp; Print Promo
                       </span>
                     ) : auto.Action === "create_notification" ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
@@ -395,33 +472,72 @@ export default function AutomationsPage() {
 
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                2. Timing / Delay
+                2. Timing / Offset
               </label>
-              <div className="flex flex-wrap gap-1.5">
-                {DELAY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setNewAction({ ...newAction, delayDays: opt.value })}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
-                      newAction.delayDays === opt.value
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              {TRIGGERS[newAction.trigger]?.isDateRelative ? (
+                newAction.trigger === "anniversary_after_event" ? (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-xs font-semibold text-teal-800 inline-flex items-center gap-2">
+                    <CalendarClock size={14} /> Fires automatically on each annual wedding/event anniversary date.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[1, 3, 7, 14, 30, 60].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setNewAction({ ...newAction, offsetDays: d })}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                          newAction.offsetDays === d
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                        }`}
+                      >
+                        {d} day{d === 1 ? "" : "s"}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={newAction.offsetDays}
+                      onChange={(e) =>
+                        setNewAction({ ...newAction, offsetDays: Math.max(1, Number(e.target.value) || 1) })
+                      }
+                      className="input-field !w-20 !py-1.5 text-xs"
+                    />
+                  </div>
+                )
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {DELAY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setNewAction({ ...newAction, delayDays: opt.value })}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                        newAction.delayDays === opt.value
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                 3. Action (Do this...)
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
                   { id: "send_email", label: "Send Email", icon: Mail },
+                  { id: "send_questionnaire", label: "Send Questionnaire", icon: FileText },
+                  { id: "send_invoice_reminder", label: "Balance Reminder", icon: Receipt },
+                  { id: "send_contract", label: "Send Contract", icon: FileText },
+                  { id: "send_gallery_promo", label: "Gallery Print Promo", icon: ImageIcon },
                   { id: "create_reminder", label: "Create Task", icon: CheckSquare },
                   { id: "create_notification", label: "Team Alert", icon: Bell },
                 ].map((act) => {
@@ -528,6 +644,7 @@ export default function AutomationsPage() {
                         trigger: recipe.trigger,
                         action: recipe.action,
                         delayDays: recipe.delayDays,
+                        offsetDays: recipe.offsetDays,
                         reminderText: recipe.reminderText,
                       })
                     }
@@ -541,7 +658,7 @@ export default function AutomationsPage() {
                     {TRIGGERS[recipe.trigger]?.category}
                   </span>
                   <span>•</span>
-                  <span>{formatDelayLabel(recipe.delayDays)}</span>
+                  <span>{formatDelayLabel(recipe.delayDays, recipe.trigger, recipe.offsetDays)}</span>
                 </div>
               </div>
             ))}

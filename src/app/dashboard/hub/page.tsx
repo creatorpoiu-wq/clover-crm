@@ -400,34 +400,14 @@ export default function HubPage() {
   }): Promise<boolean> => {
     if (!selectedInquiry) return false;
     setIsSendingReply(true);
+    let createdCommId: number | null = null;
     try {
-      const res = await fetch("/api/send-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactId: selectedInquiry.Contact_ID,
-          subject,
-          body,
-          attachments: attachments.map((a) => ({
-            filename: a.filename,
-            content: a.content,
-            contentType: a.contentType,
-          })),
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showToast(err.error || "Failed to send email.", true);
-        return false;
-      }
-
       const attachSuffix =
         attachments.length > 0
           ? `\n\n[Attachments: ${attachments.map((a) => a.filename).join(", ")}]`
           : "";
 
-      await fetch("/api/communications", {
+      const logRes = await fetch("/api/communications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -437,6 +417,33 @@ export default function HubPage() {
           message: `[Email Sent]\nSubject: ${subject}\n\n${body}${attachSuffix}`,
         }),
       });
+      const logData = await logRes.json().catch(() => ({}));
+      createdCommId = logData?.commId || null;
+
+      const res = await fetch("/api/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contactId: selectedInquiry.Contact_ID,
+          subject,
+          body,
+          communicationId: createdCommId,
+          attachments: attachments.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            contentType: a.contentType,
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        if (createdCommId) {
+          fetch(`/api/communications?id=${createdCommId}`, { method: "DELETE" }).catch(() => {});
+        }
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to send email.", true);
+        return false;
+      }
 
       markInquiryRead(selectedInquiry.Inquiry_ID);
 
@@ -455,7 +462,42 @@ export default function HubPage() {
       showToast("Email sent!");
       return true;
     } catch {
+      if (createdCommId) {
+        fetch(`/api/communications?id=${createdCommId}`, { method: "DELETE" }).catch(() => {});
+      }
       showToast("Network error while sending email.", true);
+      return false;
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleSendSmsReply = async (message: string): Promise<boolean> => {
+    if (!selectedInquiry) return false;
+    setIsSendingReply(true);
+    try {
+      const res = await fetch("/api/sms/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contactId: selectedInquiry.Contact_ID,
+          inquiryId: selectedInquiry.Inquiry_ID,
+          to: selectedInquiry.Phone,
+          body: message,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        showToast(json.error || "Failed to send SMS.", true);
+        return false;
+      }
+      markInquiryRead(selectedInquiry.Inquiry_ID);
+      await fetchMessages(selectedInquiry.Inquiry_ID);
+      fetchInquiries();
+      showToast("SMS sent!");
+      return true;
+    } catch {
+      showToast("Network error while sending SMS.", true);
       return false;
     } finally {
       setIsSendingReply(false);
@@ -601,6 +643,7 @@ export default function HubPage() {
                 onDeleteThread={handleDeleteThread}
                 onGenerateAiDraft={handleGenerateAiDraft}
                 onSendEmailReply={handleSendEmailReply}
+                onSendSmsReply={handleSendSmsReply}
                 onLogInternalNote={handleLogInternalNote}
               />
 

@@ -39,6 +39,8 @@ export interface StoreOrderRecord {
   notes?: string;
   status: "Pending" | "Paid" | "In Production" | "Shipped" | "Delivered";
   trackingNumber?: string;
+  prodigiOrderId?: string;
+  trackingUrl?: string;
   totalAmount: number;
   items: StoreOrderItem[];
   createdAt: string;

@@ -54,6 +54,13 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
     ? Math.min(Number(retainerSetting), total)
     : Math.round((total * Number(retainerSetting)) / 100 * 100) / 100;
   const balanceDue = Math.max(0, total - retainerDue);
+  const canSplitDeposit = retainerDue > 0 && retainerDue < total;
+  const [paymentChoice, setPaymentChoice] = useState<'deposit' | 'full'>(
+    canSplitDeposit ? 'deposit' : 'full'
+  );
+  const effectiveChoice: 'deposit' | 'full' = canSplitDeposit ? paymentChoice : 'full';
+  const amountToPayToday = effectiveChoice === 'full' ? total : retainerDue;
+  const remainingBalance = effectiveChoice === 'full' ? 0 : balanceDue;
 
   // ── Payment Methods ───────────────────────────────────────────────────────
   const rawMethods: any[] = funnelSettings?.paymentMethods?.length > 0
@@ -129,14 +136,16 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
       let paymentData: any = {
         userId,
         contractId: searchParams.get('contractId'),
+        proposalId: searchParams.get('proposalId'),
+        inquiryId: searchParams.get('inquiryId'),
         questionnaire,
         pkg,
         addons,
         signature,
         contractHtml,
         totalAmount: total,
-        depositAmount: retainerDue,
-        paymentChoice: 'deposit',
+        depositAmount: amountToPayToday,
+        paymentChoice: effectiveChoice,
         paymentMethod: activeMethodId,
         receiptUrl: finalReceiptUrl,
         _hp: hpValue,
@@ -260,23 +269,70 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
               <span style={{ fontWeight: 700, color: '#111827' }}>${total.toLocaleString()}</span>
             </div>
 
+            {canSplitDeposit && (
+              <div style={{ margin: '12px 0 14px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setPaymentChoice('deposit')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    border: effectiveChoice === 'deposit' ? '2px solid #0f172a' : '1px solid #cbd5e1',
+                    background: effectiveChoice === 'deposit' ? '#ffffff' : '#f1f5f9',
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#0f172a', textTransform: 'uppercase' }}>
+                    Pay Deposit
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: '#0f766e', marginTop: 2 }}>
+                    ${retainerDue.toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>{retainerLabel}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentChoice('full')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    border: effectiveChoice === 'full' ? '2px solid #0f172a' : '1px solid #cbd5e1',
+                    background: effectiveChoice === 'full' ? '#ffffff' : '#f1f5f9',
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#0f172a', textTransform: 'uppercase' }}>
+                    Pay in Full
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: '#0f766e', marginTop: 2 }}>
+                    ${total.toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>100% Settled</div>
+                </button>
+              </div>
+            )}
+
             {/* Balance due later */}
-            {balanceDue > 0 && (
+            {remainingBalance > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: 13 }}>
                 <span style={{ color: '#6b7280' }}>Remaining Balance (Due Later)</span>
-                <span style={{ color: '#6b7280' }}>${balanceDue.toLocaleString()}</span>
+                <span style={{ color: '#6b7280' }}>${remainingBalance.toLocaleString()}</span>
               </div>
             )}
           </div>
 
-          {/* Retainer due */}
+          {/* Due Today */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0f172a', padding: '18px 20px', borderRadius: 12, marginTop: 4 }}>
             <div>
               <div style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>Due Today</div>
-              <div style={{ color: '#94a3b8', fontSize: 12, marginTop: 3 }}>{retainerLabel}</div>
+              <div style={{ color: '#94a3b8', fontSize: 12, marginTop: 3 }}>
+                {effectiveChoice === 'full' ? 'Full Payment (100%)' : retainerLabel}
+              </div>
             </div>
             <div style={{ color: '#fff', fontWeight: 900, fontSize: 26 }}>
-              ${retainerDue.toLocaleString()}
+              ${amountToPayToday.toLocaleString()}
             </div>
           </div>
         </div>
@@ -349,8 +405,8 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
           {activeMethodId === 'paypal' && paypalClientId ? (
             <PayPalCheckoutButton
               clientId={paypalClientId}
-              amount={retainerDue}
-              description={`Retainer for ${pkg?.Name || 'Session'}`}
+              amount={amountToPayToday}
+              description={`${effectiveChoice === 'full' ? 'Full payment' : 'Retainer'} for ${pkg?.Name || 'Session'}`}
               onSuccess={() => handleSubmit()}
               onError={() => setErrorMsg('PayPal payment failed. Please try another method.')}
             />
@@ -358,7 +414,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
             <SquareCheckoutButton
               appId={squareAppId}
               locationId={squareLocationId}
-              amount={retainerDue}
+              amount={amountToPayToday}
               onSuccess={async (token) => {
                 await handleSubmit(token);
               }}
@@ -375,7 +431,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, transition: 'all 0.2s'
               }}
             >
-              {isProcessing ? 'Processing...' : `Confirm & Pay $${retainerDue.toLocaleString()}`}
+              {isProcessing ? 'Processing...' : `Confirm & Pay $${amountToPayToday.toLocaleString()}`}
               {!isProcessing && <Lock size={16} />}
             </button>
           )}

@@ -3,6 +3,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 import { slugifyName } from '@/lib/slugify';
 import { generatePortalPin, getPortalPinFromData, mergePortalPin } from '@/lib/portal-pin';
+import { createPaidBookingInvoices } from '@/lib/booking-invoice';
 import { SquareClient, SquareEnvironment } from 'square';
 import crypto from 'crypto';
 
@@ -17,7 +18,18 @@ function getServiceClient() {
 export async function POST(req: NextRequest) {
   try {
     const supabase = getServiceClient();
-    const { userId, inquiryId: incomingInquiryId, contractId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
+    const { userId, inquiryId: rawIncomingInquiryId, contractId, proposalId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
+
+    // If a proposalId was passed, resolve its linked Inquiry_ID / Contact_ID cleanly
+    let resolvedProposal: { Proposal_ID: number; Inquiry_ID?: number | null; Contact_ID?: number | null } | null = null;
+    if (proposalId) {
+      let pq = supabase.from('Proposals').select('Proposal_ID, Inquiry_ID, Contact_ID');
+      if (/^\d+$/.test(String(proposalId))) pq = pq.eq('Proposal_ID', proposalId);
+      else pq = pq.eq('Slug', String(proposalId));
+      const { data: propRow } = await pq.maybeSingle();
+      if (propRow) resolvedProposal = propRow;
+    }
+    const incomingInquiryId = rawIncomingInquiryId || resolvedProposal?.Inquiry_ID || null;
 
     // Honeypot check - silently ignore spam
     if (_hp) {
@@ -55,7 +67,11 @@ export async function POST(req: NextRequest) {
           environment: isSandbox ? SquareEnvironment.Sandbox : SquareEnvironment.Production,
         });
 
-        const amountInCents = Math.round(Number(depositAmount) * 100);
+        const chargeAmount =
+          String(paymentChoice || '').toLowerCase() === 'full'
+            ? Number(totalAmount || depositAmount || 0)
+            : Number(depositAmount || totalAmount || 0);
+        const amountInCents = Math.round(chargeAmount * 100);
         if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
           return NextResponse.json({ success: false, error: 'Invalid payment amount.' }, { status: 400 });
         }
@@ -140,8 +156,9 @@ export async function POST(req: NextRequest) {
         await supabase
           .from('Inquiries')
           .update({
-            Pipeline_Stage: 'Contract Signed',
+            Pipeline_Stage: 'Booked',
             Event_Date: eventDate || undefined,
+            Estimated_Value: totalAmount || undefined,
             Questionnaire_Data: mergedQuestionnaire
           })
           .eq('Inquiry_ID', finalInquiryId);
@@ -178,7 +195,7 @@ export async function POST(req: NextRequest) {
       await supabase
         .from('Inquiries')
         .update({
-          Pipeline_Stage: 'Contract Signed',
+          Pipeline_Stage: 'Booked',
           Event_Date: eventDate || undefined,
           Estimated_Value: totalAmount || undefined,
           Questionnaire_Data: mergedQuestionnaire
@@ -247,7 +264,7 @@ export async function POST(req: NextRequest) {
           Service_Type: serviceType,
           Event_Date: eventDate,
           Estimated_Value: totalAmount,
-          Pipeline_Stage: 'Contract Signed',
+          Pipeline_Stage: 'Booked',
           Questionnaire_Data: mergePortalPin(questionnaire, portalPin)
         })
         .select()
@@ -271,52 +288,51 @@ export async function POST(req: NextRequest) {
       if (contractInsertError) throw contractInsertError;
     }
 
-    // CREATE INVOICE
+    // Ensure custom proposal is marked Accepted & linked to finalInquiryId
+    if (resolvedProposal?.Proposal_ID) {
+      await supabase
+        .from('Proposals')
+        .update({
+          Status: 'Accepted',
+          Accepted_At: new Date().toISOString(),
+          ...(finalInquiryId && !resolvedProposal.Inquiry_ID ? { Inquiry_ID: finalInquiryId } : {}),
+        })
+        .eq('Proposal_ID', resolvedProposal.Proposal_ID);
+    }
+
+    // CREATE PAID INVOICE(S) BASED ON DEPOSIT VS FULL SELECTION
     if (finalInquiryId) {
-      // Combine package and addons into line items
-      const lineItems = [];
+      const lineItems: { description: string; quantity: number; price: number }[] = [];
       if (pkg) {
-        lineItems.push({ description: pkg.Name, amount: pkg.Price, quantity: 1 });
+        lineItems.push({
+          description: pkg.Name || serviceType,
+          quantity: 1,
+          price: Number(pkg.Price) || 0,
+        });
       }
-      if (addons && addons.length > 0) {
+      if (Array.isArray(addons) && addons.length > 0) {
         addons.forEach((a: any) => {
-          lineItems.push({ description: a.name, amount: a.price, quantity: 1 });
+          lineItems.push({
+            description: a.name || 'Add-On',
+            quantity: 1,
+            price: Number(a.price) || 0,
+          });
         });
       }
 
-      const isPaid = paymentMethod === 'paypal' || squareChargeCompleted || paymentMethod === 'receipt' || !!receiptUrl;
-      const status = isPaid ? (paymentChoice === 'full' ? 'Paid' : 'Partially Paid') : 'Unpaid';
-
-      let finalInvoiceTotal = totalAmount;
-      if (isPaid && (paymentChoice === 'deposit' || paymentChoice === 'retainer')) {
-        lineItems.push({ description: 'Retainer / Deposit Paid', amount: -depositAmount, quantity: 1 });
-        finalInvoiceTotal = Math.max(0, totalAmount - depositAmount);
-      }
-
-      const { data: newInv } = await supabase
-        .from('Invoices')
-        .insert({
-          user_id: userId,
-          Inquiry_ID: finalInquiryId,
-          Issue_Date: today,
-          Total_Amount: finalInvoiceTotal,
-          Status: status,
-          Due_Date: today,
-          Receipt_Url: receiptUrl || null
-        })
-        .select('Invoice_ID')
-        .single();
-
-      if (newInv?.Invoice_ID && lineItems.length > 0) {
-        const itemsToInsert = lineItems.map(item => ({
-          user_id: userId,
-          Invoice_ID: newInv.Invoice_ID,
-          Description: item.description,
-          Quantity: item.quantity,
-          Price: item.amount
-        }));
-        await supabase.from('Invoice_Items').insert(itemsToInsert);
-      }
+      await createPaidBookingInvoices({
+        supabase,
+        userId,
+        inquiryId: finalInquiryId,
+        serviceName: serviceType,
+        lineItems,
+        totalAmount: Number(totalAmount) || 0,
+        depositAmount: Number(depositAmount) || 0,
+        paymentChoice,
+        issueDate: today,
+        eventDate,
+        receiptUrl: receiptUrl || null,
+      });
     }
 
     // Build Portal Link now so it can be embedded in client confirmation emails

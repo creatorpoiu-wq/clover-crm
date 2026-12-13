@@ -730,10 +730,12 @@ export default function FinancePage() {
                             <select 
                               value={inv.Status} 
                               onChange={(e) => updateInvoiceStatus(inv.Invoice_ID, e.target.value)}
-                              style={{ padding: "0.25rem 0.5rem", borderRadius: "0.25rem", border: "1px solid var(--border)", backgroundColor: inv.Status === 'Paid' ? 'var(--status-green)' : inv.Status === 'Overdue' ? 'var(--status-red)' : 'var(--background)', color: inv.Status === 'Paid' ? 'var(--status-green-fg)' : inv.Status === 'Overdue' ? 'var(--status-red-fg)' : 'inherit', fontWeight: 600, fontSize: "0.75rem" }}
+                              style={{ padding: "0.25rem 0.5rem", borderRadius: "0.25rem", border: "1px solid var(--border)", backgroundColor: (inv.Status === 'Paid' || inv.Status === 'Deposit Paid' || inv.Status === 'Partially Paid') ? 'var(--status-green)' : inv.Status === 'Overdue' ? 'var(--status-red)' : 'var(--background)', color: (inv.Status === 'Paid' || inv.Status === 'Deposit Paid' || inv.Status === 'Partially Paid') ? 'var(--status-green-fg)' : inv.Status === 'Overdue' ? 'var(--status-red-fg)' : 'inherit', fontWeight: 600, fontSize: "0.75rem" }}
                             >
                               <option value="Draft">Draft</option>
                               <option value="Sent">Sent</option>
+                              <option value="Deposit Paid">Deposit Paid</option>
+                              <option value="Partially Paid">Partially Paid</option>
                               <option value="Paid">Paid</option>
                               <option value="Overdue">Overdue</option>
                             </select>

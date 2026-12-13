@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer';
 import { randomUUID } from 'crypto';
 import { slugifyName } from '@/lib/slugify';
 import { generatePortalPin } from '@/lib/portal-pin';
+import { createPaidBookingInvoices } from '@/lib/booking-invoice';
 
 function getServiceSupabase() {
   return createServiceClient(
@@ -13,14 +14,33 @@ function getServiceSupabase() {
   );
 }
 
-// GET - Dashboard: list all bookings for the logged-in user
+// GET - Public booked-slot lookup (no PII) OR Dashboard booking list
 export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url);
+    const publicSessionId = searchParams.get('publicSessionId');
+
+    if (publicSessionId) {
+      const service = getServiceSupabase();
+      const { data, error } = await service
+        .from('Session_Bookings')
+        .select('Booked_Date, Booked_Time, Status')
+        .eq('Session_ID', publicSessionId)
+        .neq('Status', 'Cancelled');
+      if (error) throw error;
+      return NextResponse.json({
+        success: true,
+        bookedSlots: (data || []).map((row: any) => ({
+          date: row.Booked_Date,
+          time: row.Booked_Time,
+        })),
+      });
+    }
+
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
-    const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
 
     let query = supabase
@@ -52,6 +72,28 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = getServiceSupabase();
+
+    // Prevent double-booking the same time slot on the same date
+    const { data: existingSlotBooking } = await supabase
+      .from('Session_Bookings')
+      .select('Booking_ID')
+      .eq('Session_ID', sessionId)
+      .eq('Booked_Date', bookedDate)
+      .eq('Booked_Time', bookedTime)
+      .neq('Status', 'Cancelled')
+      .limit(1)
+      .maybeSingle();
+
+    if (existingSlotBooking) {
+      return NextResponse.json(
+        {
+          success: false,
+          conflict: true,
+          error: 'This time slot was just claimed by another client. Please choose another available time.',
+        },
+        { status: 409 }
+      );
+    }
 
     const insertData: any = {
       user_id: userId,
@@ -177,38 +219,25 @@ export async function POST(req: NextRequest) {
       if (contractError) console.error("Contracts insert error:", contractError);
     }
 
-    // Automatically create an Invoice record linked to the Inquiry so payments appear on Contact page
+    // Automatically create paid invoice(s) linked to the Inquiry based on Deposit vs Full selection
     if (inquiryId) {
       const today = new Date().toISOString().split('T')[0];
       const sessionName = booking.Sessions?.Session_Type || booking.Sessions?.Service_Type || 'Session';
       const actualTotalAmount = Number(totalAmount) || Number(amountPaid) || 0;
-      
-      const isPaid = paymentMethod === 'paypal';
-      const status = isPaid ? (paymentChoice === 'full' ? 'Paid' : 'Deposit Paid') : 'Unpaid';
+      const paidTodayAmount = Number(depositAmount) || Number(amountPaid) || actualTotalAmount;
 
-      const { data: newInv, error: invoiceError } = await supabase
-        .from('Invoices')
-        .insert({
-          user_id: userId,
-          Inquiry_ID: inquiryId,
-          Issue_Date: today,
-          Total_Amount: actualTotalAmount,
-          Status: status,
-          Due_Date: today
-        })
-        .select('Invoice_ID')
-        .single();
-      if (invoiceError) {
-        console.error("Invoices insert error:", invoiceError);
-      } else if (newInv?.Invoice_ID) {
-        await supabase.from('Invoice_Items').insert({
-          user_id: userId,
-          Invoice_ID: newInv.Invoice_ID,
-          Description: sessionName,
-          Quantity: 1,
-          Price: actualTotalAmount
-        });
-      }
+      await createPaidBookingInvoices({
+        supabase,
+        userId,
+        inquiryId,
+        serviceName: sessionName,
+        lineItems: [{ description: sessionName, quantity: 1, price: actualTotalAmount }],
+        totalAmount: actualTotalAmount,
+        depositAmount: paidTodayAmount,
+        paymentChoice: paymentChoice || 'full',
+        issueDate: today,
+        eventDate: bookedDate,
+      });
     }
 
     // Fetch owner email settings

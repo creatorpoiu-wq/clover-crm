@@ -18,7 +18,9 @@ import {
   Copy,
   X,
   DollarSign,
+  ExternalLink,
 } from "lucide-react";
+import { slugifyName } from "@/lib/slugify";
 import {
   HubInquiry,
   getServiceBadgeStyle,
@@ -198,33 +200,51 @@ export default function HubContextPanel({
           </div>
         </div>
 
-        {/* Portal PIN Badge (when set) */}
-        {inquiry.Portal_Pin && (
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <Lock size={10} /> Portal PIN
+        {/* Client Portal Access & PIN */}
+        {(() => {
+          const portalHref = `/portal/${slugifyName(inquiry.Contact_Name || "client")}-${inquiry.Inquiry_ID}`;
+          return (
+            <div className="p-3 rounded-xl bg-teal-50/50 border border-teal-200/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-teal-800">
+                    <Lock size={10} /> Client Portal
+                  </div>
+                  <div className="font-mono text-sm font-extrabold tracking-[0.2em] text-slate-900 mt-0.5">
+                    {inquiry.Portal_Pin || "Auto on open"}
+                  </div>
                 </div>
-                <div className="font-mono text-sm font-extrabold tracking-[0.2em] text-slate-900 mt-0.5">
-                  {inquiry.Portal_Pin}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fullUrl =
+                      typeof window !== "undefined"
+                        ? `${window.location.origin}${portalHref}`
+                        : portalHref;
+                    const text = inquiry.Portal_Pin
+                      ? `Client Portal: ${fullUrl}\nAccess PIN: ${inquiry.Portal_Pin}`
+                      : fullUrl;
+                    navigator.clipboard.writeText(text);
+                    setCopiedPin(true);
+                    setTimeout(() => setCopiedPin(false), 1800);
+                  }}
+                  className="px-2 py-1 rounded-md bg-white border border-teal-200 hover:border-teal-400 text-[11px] font-semibold text-teal-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedPin ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                  {copiedPin ? "Copied" : inquiry.Portal_Pin ? "Copy Link & PIN" : "Copy Link"}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(inquiry.Portal_Pin || "");
-                  setCopiedPin(true);
-                  setTimeout(() => setCopiedPin(false), 1800);
-                }}
-                className="px-2 py-1 rounded-md bg-white border border-slate-200 hover:border-teal-400 text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1 cursor-pointer"
+              <a
+                href={portalHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors no-underline"
               >
-                {copiedPin ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                {copiedPin ? "Copied" : "Copy"}
-              </button>
+                <ExternalLink size={12} /> Open Client Portal
+              </a>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Quick Actions */}
         <div className="pt-4 border-t border-slate-100 space-y-2">

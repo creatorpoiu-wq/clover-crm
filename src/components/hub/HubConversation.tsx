@@ -15,6 +15,7 @@ import {
   Loader2,
   X,
   MessageCircle,
+  MessageSquare,
   ChevronDown,
 } from "lucide-react";
 import {
@@ -55,6 +56,7 @@ interface HubConversationProps {
     attachments: EmailAttachmentPayload[];
     usedDraftId?: number;
   }) => Promise<boolean>;
+  onSendSmsReply?: (message: string) => Promise<boolean>;
   onLogInternalNote: (note: string) => Promise<boolean>;
 }
 
@@ -79,10 +81,11 @@ export default function HubConversation({
   onDeleteThread,
   onGenerateAiDraft,
   onSendEmailReply,
+  onSendSmsReply,
   onLogInternalNote,
 }: HubConversationProps) {
-  const [composerMode, setComposerMode] = useState<"email" | "note">(
-    inquiry.Email ? "email" : "note"
+  const [composerMode, setComposerMode] = useState<"email" | "sms" | "note">(
+    inquiry.Email ? "email" : inquiry.Phone ? "sms" : "note"
   );
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -204,6 +207,12 @@ export default function HubConversation({
         setBody("");
         setAttachments([]);
         setInsertedDraftId(undefined);
+      }
+    } else if (composerMode === "sms") {
+      if (!onSendSmsReply) return;
+      const ok = await onSendSmsReply(body.trim());
+      if (ok) {
+        setBody("");
       }
     } else {
       const ok = await onLogInternalNote(body.trim());
@@ -406,6 +415,39 @@ export default function HubConversation({
               );
             }
 
+            // 2.5. Live SMS Message Bubble
+            const rawMsgText = String(msg.Message || "").trim();
+            if (rawMsgText.startsWith("[SMS]")) {
+              const smsBody = rawMsgText.replace(/^\[SMS\]\s*/i, "");
+              const displaySender = isOutbound
+                ? formatOutboundSenderLabel(sender, companyName)
+                : inquiry.Contact_Name || sender;
+              return (
+                <div
+                  key={msg.Comm_ID}
+                  className={`flex flex-col ${isOutbound ? "items-end" : "items-start"}`}
+                >
+                  <div className="text-[11px] text-[#7C7F87] font-medium mb-1 px-1 flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-bold uppercase">
+                      SMS
+                    </span>
+                    <span>
+                      {displaySender} {timestamp ? `• ${timestamp}` : ""}
+                    </span>
+                  </div>
+                  <div
+                    className={`max-w-[90%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed ${
+                      isOutbound
+                        ? "bg-teal-700 text-white rounded-br-sm"
+                        : "bg-white border border-[#E6E3DC] text-[#1C1D22] rounded-bl-sm"
+                    }`}
+                  >
+                    {smsBody}
+                  </div>
+                </div>
+              );
+            }
+
             // 3. Formatted Outgoing, Automated, or Synced Email Bubble
             const parsedEmail = parseEmailMessage(msg.Message, sender, {
               channel: msg.channel,
@@ -423,6 +465,8 @@ export default function HubConversation({
                   isOutbound={isOutbound}
                   senderLabel={displaySender}
                   timestamp={timestamp}
+                  openedAt={msg.openedAt || null}
+                  openCount={msg.openCount || 0}
                 />
               );
             }
@@ -462,6 +506,19 @@ export default function HubConversation({
               }`}
             >
               <Mail size={12} /> Reply Email
+            </button>
+            <button
+              type="button"
+              disabled={!inquiry.Phone}
+              title={!inquiry.Phone ? "No phone number on file for this client" : `Send SMS to ${inquiry.Phone}`}
+              onClick={() => setComposerMode("sms")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer border-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                composerMode === "sms"
+                  ? "bg-white text-emerald-700 shadow-2xs"
+                  : "bg-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <MessageSquare size={12} /> SMS
             </button>
             <button
               type="button"
@@ -566,6 +623,18 @@ export default function HubConversation({
           />
         )}
 
+        {/* SMS Recipient & Counter Bar */}
+        {composerMode === "sms" && (
+          <div className="flex items-center justify-between px-2.5 py-1.5 mb-2 rounded-lg bg-emerald-50/70 border border-emerald-200/80 text-[11px] text-emerald-900">
+            <span>
+              Twilio SMS to <strong>{inquiry.Phone || "No phone"}</strong>
+            </span>
+            <span className="font-mono text-emerald-700">
+              {body.length} / 160 chars ({Math.max(1, Math.ceil(Math.max(1, body.length) / 160))} seg)
+            </span>
+          </div>
+        )}
+
         {/* Attachment Chips */}
         {attachments.length > 0 && composerMode === "email" && (
           <div className="flex flex-wrap gap-1.5 mb-2">
@@ -605,11 +674,15 @@ export default function HubConversation({
             placeholder={
               composerMode === "email"
                 ? `Write an email reply to ${firstName}... (⌘/Ctrl + Enter to send)`
+                : composerMode === "sms"
+                ? `Text ${firstName} via Twilio SMS... (⌘/Ctrl + Enter to send)`
                 : "Log a private call summary or internal note... (Enter to save)"
             }
             className={`flex-1 px-3 py-2 rounded-xl border text-xs sm:text-sm focus:outline-none resize-none leading-relaxed ${
               composerMode === "note"
                 ? "border-amber-200 bg-amber-50/40 focus:border-amber-400 focus:bg-amber-50/70"
+                : composerMode === "sms"
+                ? "border-emerald-200 bg-emerald-50/30 focus:border-emerald-500 focus:bg-white"
                 : "border-slate-200 bg-slate-50/50 focus:border-teal-600 focus:bg-white"
             }`}
           />
@@ -620,6 +693,8 @@ export default function HubConversation({
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white border-0 cursor-pointer shrink-0 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
               composerMode === "note"
                 ? "bg-amber-600 hover:bg-amber-700"
+                : composerMode === "sms"
+                ? "bg-emerald-600 hover:bg-emerald-700"
                 : "bg-teal-700 hover:bg-teal-800"
             }`}
           >
@@ -628,7 +703,9 @@ export default function HubConversation({
             ) : (
               <Send size={14} />
             )}
-            <span>{composerMode === "note" ? "Log Note" : "Send"}</span>
+            <span>
+              {composerMode === "note" ? "Log Note" : composerMode === "sms" ? "Send SMS" : "Send"}
+            </span>
           </button>
         </div>
       </div>

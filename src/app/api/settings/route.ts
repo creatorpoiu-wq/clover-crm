@@ -1,6 +1,11 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
+import {
+  DEFAULT_BILLING_DEFAULTS,
+  normalizeBillingDefaults,
+} from '@/lib/invoice-pricing';
+import { parseEmailSettingsJson } from '@/lib/app-config-meta';
 
 export async function GET() {
   try {
@@ -22,9 +27,26 @@ export async function GET() {
     }
 
     if (!config) {
-      return NextResponse.json({ success: true, config: {} });
+      return NextResponse.json({
+        success: true,
+        config: {
+          enableStripe: false,
+          enableAutoPay: false,
+          stripePublishableKey: '',
+          hasStripeSecretKey: false,
+          hasStripeWebhookSecret: false,
+          billingDefaults: DEFAULT_BILLING_DEFAULTS,
+        },
+      });
     }
-    
+
+    const emailMeta = parseEmailSettingsJson(config.Email_Settings);
+    const stripeMeta =
+      emailMeta._stripe_config && typeof emailMeta._stripe_config === 'object'
+        ? emailMeta._stripe_config
+        : {};
+    const billingDefaults = normalizeBillingDefaults(emailMeta._billing_defaults);
+
     return NextResponse.json({ 
       success: true, 
       config: {
@@ -55,6 +77,12 @@ export async function GET() {
         hasSquareAccessToken: !!(config.Square_Access_Token && config.Square_Access_Token.length > 0),
         enablePaypal: config.Enable_Paypal ?? true,
         enableSquare: config.Enable_Square ?? false,
+        enableStripe: Boolean(stripeMeta.enableStripe),
+        enableAutoPay: Boolean(stripeMeta.enableAutoPay),
+        stripePublishableKey: String(stripeMeta.stripePublishableKey || ''),
+        hasStripeSecretKey: Boolean(stripeMeta.stripeSecretKey),
+        hasStripeWebhookSecret: Boolean(stripeMeta.stripeWebhookSecret),
+        billingDefaults,
       }
     });
   } catch (error: any) {
@@ -67,7 +95,37 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const body = await req.json();
-    const { companyName, firstName, lastName, contactEmail, website, phone, timeZone, dateFormat, emailUser, emailPass, businessLogo, businessAddress, brandColor, twilioSid, twilioAuthToken, twilioPhone, businessSlug, paypalClientId, squareAppId, squareLocationId, squareAccessToken, enablePaypal, enableSquare } = body;
+    const {
+      companyName,
+      firstName,
+      lastName,
+      contactEmail,
+      website,
+      phone,
+      timeZone,
+      dateFormat,
+      emailUser,
+      emailPass,
+      businessLogo,
+      businessAddress,
+      brandColor,
+      twilioSid,
+      twilioAuthToken,
+      twilioPhone,
+      businessSlug,
+      paypalClientId,
+      squareAppId,
+      squareLocationId,
+      squareAccessToken,
+      enablePaypal,
+      enableSquare,
+      enableStripe,
+      enableAutoPay,
+      stripePublishableKey,
+      stripeSecretKey,
+      stripeWebhookSecret,
+      billingDefaults,
+    } = body;
     
     // Check if the user has an AppConfig row
     const { data: userAuth } = await supabase.auth.getUser();
@@ -75,7 +133,7 @@ export async function POST(req: NextRequest) {
 
     const { data: existing } = await supabase
       .from('AppConfig')
-      .select('Config_ID')
+      .select('Config_ID, Email_Settings')
       .eq('user_id', userAuth.user.id)
       .limit(1)
       .single();
@@ -114,6 +172,47 @@ export async function POST(req: NextRequest) {
     }
     if (typeof squareAccessToken === 'string' && squareAccessToken.trim() !== '') {
       payload.Square_Access_Token = squareAccessToken.trim();
+    }
+
+    // Safely merge Stripe & Billing Defaults into Email_Settings without wiping other keys
+    const hasStripeUpdate =
+      enableStripe !== undefined ||
+      enableAutoPay !== undefined ||
+      stripePublishableKey !== undefined ||
+      (typeof stripeSecretKey === 'string' && stripeSecretKey.trim() !== '') ||
+      (typeof stripeWebhookSecret === 'string' && stripeWebhookSecret.trim() !== '');
+    const hasBillingUpdate = billingDefaults !== undefined;
+
+    if (hasStripeUpdate || hasBillingUpdate) {
+      const currentMeta = parseEmailSettingsJson(existing?.Email_Settings);
+      const nextMeta: Record<string, any> = { ...currentMeta };
+
+      if (hasStripeUpdate) {
+        const prevStripe =
+          currentMeta._stripe_config && typeof currentMeta._stripe_config === 'object'
+            ? currentMeta._stripe_config
+            : {};
+        nextMeta._stripe_config = {
+          ...prevStripe,
+          ...(enableStripe !== undefined ? { enableStripe: Boolean(enableStripe) } : {}),
+          ...(enableAutoPay !== undefined ? { enableAutoPay: Boolean(enableAutoPay) } : {}),
+          ...(stripePublishableKey !== undefined
+            ? { stripePublishableKey: String(stripePublishableKey || '').trim() }
+            : {}),
+          ...(typeof stripeSecretKey === 'string' && stripeSecretKey.trim() !== ''
+            ? { stripeSecretKey: stripeSecretKey.trim() }
+            : {}),
+          ...(typeof stripeWebhookSecret === 'string' && stripeWebhookSecret.trim() !== ''
+            ? { stripeWebhookSecret: stripeWebhookSecret.trim() }
+            : {}),
+        };
+      }
+
+      if (hasBillingUpdate) {
+        nextMeta._billing_defaults = normalizeBillingDefaults(billingDefaults);
+      }
+
+      payload.Email_Settings = JSON.stringify(nextMeta);
     }
 
     let error;

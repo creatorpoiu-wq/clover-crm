@@ -27,6 +27,12 @@ import TimelineShotListView from "@/components/portal/TimelineShotListView";
 import type { ShotListItem, TimelineBlock } from "@/lib/portal-planning-utils";
 import { printInvoicePdf } from "@/lib/pdf-document";
 import PdfPreviewModal, { type PdfPreviewSource } from "@/components/PdfPreviewModal";
+import PortalClientFilesSection from "@/components/portal/PortalClientFilesSection";
+import {
+  calculateInvoiceTotals,
+  isInvoicePastGracePeriod,
+  type StudioPromoCode,
+} from "@/lib/invoice-pricing";
 
 function parseLocalDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -58,6 +64,8 @@ export default function ClientPortal() {
   const [isLocked, setIsLocked] = useState(false);
   const [lockPreview, setLockPreview] = useState<any>(null);
   const [activePin, setActivePin] = useState<string>("");
+  const [isStudioPreview, setIsStudioPreview] = useState(false);
+  const [studioPin, setStudioPin] = useState("");
   const [pinDigits, setPinDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [pinError, setPinError] = useState("");
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
@@ -67,6 +75,13 @@ export default function ClientPortal() {
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
   const [payingInvoice, setPayingInvoice] = useState<any>(null);
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewSource | null>(null);
+  const [tipAmount, setTipAmount] = useState<number>(0);
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [validatedPromo, setValidatedPromo] = useState<StudioPromoCode | null>(null);
+  const [promoError, setPromoError] = useState("");
+  const [applyingPromo, setApplyingPromo] = useState(false);
+  const [saveAutoPay, setSaveAutoPay] = useState(true);
+  const [startingStripeCheckout, setStartingStripeCheckout] = useState(false);
 
   const showToast = (msg: string, err = false) => {
     setToast({ msg, err });
@@ -84,7 +99,31 @@ export default function ClientPortal() {
       typeof window !== "undefined"
         ? sessionStorage.getItem(`portal_pin_${inquiryId}`) || ""
         : "";
-    fetchPortalData(savedPin);
+    fetchPortalData(savedPin).then(async (unlocked) => {
+      if (unlocked && typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const stripeSessionId = params.get("stripe_session_id");
+        if (stripeSessionId) {
+          try {
+            const vRes = await fetch("/api/stripe/verify-session", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId: stripeSessionId, inquiryId }),
+            });
+            const vData = await vRes.json();
+            if (vData.success && vData.paid) {
+              showToast("Payment completed! Thank you.");
+              fetchPortalData(savedPin);
+            }
+          } catch {
+            // ignore
+          }
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete("stripe_session_id");
+          window.history.replaceState({}, "", nextUrl.toString());
+        }
+      }
+    });
   }, [inquiryId]);
 
   const fetchPortalData = (pinOverride?: string) => {
@@ -118,7 +157,12 @@ export default function ClientPortal() {
         }
         setIsLocked(false);
         setPinError("");
-        setActivePin(pinToUse);
+        setIsStudioPreview(Boolean(res.isStudioPreview));
+        if (res.studioPortalPin) {
+          setStudioPin(String(res.studioPortalPin));
+        }
+        const resolvedPin = pinToUse || (res.isStudioPreview ? String(res.studioPortalPin || "") : "");
+        setActivePin(resolvedPin);
         setData(res.portal);
         if (pinToUse && typeof window !== "undefined") {
           sessionStorage.setItem(`portal_pin_${inquiryId}`, pinToUse);
@@ -211,6 +255,10 @@ export default function ClientPortal() {
   }, [activeTab, data?.communications]);
 
   useEffect(() => {
+    setTipAmount(0);
+    setPromoCodeInput("");
+    setValidatedPromo(null);
+    setPromoError("");
     if (!payingInvoice) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPayingInvoice(null);
@@ -218,6 +266,72 @@ export default function ClientPortal() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [payingInvoice]);
+
+  const handleApplyPromoCode = async () => {
+    if (!payingInvoice || !promoCodeInput.trim()) return;
+    setApplyingPromo(true);
+    setPromoError("");
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-portal-pin": activePin },
+        body: JSON.stringify({
+          action: "validate_promo",
+          inquiryId,
+          payload: {
+            invoiceId: payingInvoice.Invoice_ID,
+            promoCode: promoCodeInput.trim(),
+            tipAmount,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setValidatedPromo(null);
+        setPromoError(json.error || "Invalid promo code.");
+      } else {
+        setValidatedPromo(json.promo);
+        showToast(`Promo code ${json.promo.code} applied!`);
+      }
+    } catch {
+      setPromoError("Could not validate promo code.");
+    } finally {
+      setApplyingPromo(false);
+    }
+  };
+
+  const handleStartStripeCheckout = async () => {
+    if (!payingInvoice) return;
+    setStartingStripeCheckout(true);
+    try {
+      const res = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-portal-pin": activePin,
+        },
+        body: JSON.stringify({
+          kind: "invoice",
+          inquiryId,
+          invoiceId: payingInvoice.Invoice_ID,
+          pin: activePin,
+          tipAmount: vendor.billingDefaults?.enableTips ? tipAmount : 0,
+          promoCode: validatedPromo?.code || "",
+          saveAutoPay: Boolean(vendor.enableAutoPay && saveAutoPay),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.url) {
+        showToast(json.error || "Unable to open Stripe checkout.", true);
+        return;
+      }
+      window.location.href = json.url;
+    } catch {
+      showToast("Error starting Stripe checkout.", true);
+    } finally {
+      setStartingStripeCheckout(false);
+    }
+  };
 
   const handleSendPortalMessage = async (messageText: string): Promise<boolean> => {
     if (!messageText.trim() || !data) return false;
@@ -643,6 +757,32 @@ export default function ClientPortal() {
             "calc(5.5rem + env(safe-area-inset-bottom, 0px))",
         }}
       >
+        {isStudioPreview && (
+          <div className="max-w-4xl mx-auto mb-5 rounded-xl bg-teal-50 border border-teal-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-teal-900">
+              <ShieldCheck size={15} className="text-teal-700 shrink-0" />
+              <span>
+                <strong>Studio Preview Mode</strong> — You are viewing this portal as the studio owner.
+                {studioPin && (
+                  <> Client Access PIN: <span className="font-mono font-extrabold tracking-widest bg-white px-2 py-0.5 rounded border border-teal-200 ml-1">{studioPin}</span></>
+                )}
+              </span>
+            </div>
+            {studioPin && (
+              <button
+                type="button"
+                onClick={() => {
+                  const url = typeof window !== "undefined" ? window.location.href : "";
+                  navigator.clipboard?.writeText(`Client Portal: ${url}\nAccess PIN: ${studioPin}`);
+                  showToast("Copied portal link & PIN!");
+                }}
+                className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold border-0 cursor-pointer shrink-0"
+              >
+                Copy Link &amp; PIN
+              </button>
+            )}
+          </div>
+        )}
         <div className="max-w-4xl mx-auto">
           {/* OVERVIEW TAB */}
           {activeTab === "overview" && (
@@ -1101,9 +1241,16 @@ export default function ClientPortal() {
 
               {/* Invoices */}
               <section className="space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2 m-0">
-                  <DollarSign size={16} style={{ color: brandColor }} /> Payment Schedule &amp; Invoices
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2 m-0">
+                    <DollarSign size={16} style={{ color: brandColor }} /> Payment Schedule &amp; Invoices
+                  </h2>
+                  {event.autoPay?.enabled && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
+                      <ShieldCheck size={12} /> Auto-Pay Active ({event.autoPay.brand} •••• {event.autoPay.last4})
+                    </span>
+                  )}
+                </div>
                 {invoices.length > 0 && (() => {
                   const totalScheduled = invoices.reduce((s: number, i: any) => s + Number(i.Total_Amount || 0), 0);
                   const totalPaid = invoices
@@ -1375,6 +1522,16 @@ export default function ClientPortal() {
                   ))}
                 </div>
               )}
+
+              <PortalClientFilesSection
+                inquiryId={inquiryId}
+                pin={activePin}
+                clientName={client?.name || "Client"}
+                initialFiles={data.clientFiles || []}
+                onFilesUpdated={(nextFiles) =>
+                  setData((prev: any) => (prev ? { ...prev, clientFiles: nextFiles } : prev))
+                }
+              />
             </div>
           )}
         </div>
@@ -1541,87 +1698,223 @@ export default function ClientPortal() {
                 </table>
               </div>
 
-              <div className="flex justify-end">
-                <div className="w-full sm:w-64 space-y-1.5 text-sm">
-                  <div className="flex justify-between text-slate-500">
-                    <span>Subtotal</span>
-                    <span className="tabular-nums">
-                      ${payingInvoice.Total_Amount}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-bold text-slate-900">
-                    <span>Total</span>
-                    <span className="tabular-nums">
-                      ${payingInvoice.Total_Amount}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              {(() => {
+                const bd = vendor.billingDefaults || {};
+                const applyLate =
+                  payingInvoice.Status !== "Paid" &&
+                  bd.lateFeeEnabled &&
+                  Number(bd.lateFeeAmount) > 0 &&
+                  isInvoicePastGracePeriod(
+                    payingInvoice.Due_Date,
+                    Number(bd.lateFeeGraceDays) || 0,
+                    payingInvoice.Status
+                  );
 
-              {payingInvoice.Status !== "Paid" && (
-                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 text-center space-y-4">
-                  <h3 className="text-sm font-semibold text-slate-900 m-0">
-                    Complete your payment securely
-                  </h3>
-                  {vendor.enableSquare &&
-                  vendor.squareAppId &&
-                  vendor.squareLocationId ? (
-                    <div className="max-w-sm mx-auto">
-                      <SquareCheckoutButton
-                        appId={vendor.squareAppId}
-                        locationId={vendor.squareLocationId}
-                        onSuccess={async (paymentToken) => {
-                          const res = await fetch("/api/portal", {
-                            method: "POST",
-                            headers: {
-                              "Content-Type": "application/json",
-                              "x-portal-pin": activePin,
-                            },
-                            body: JSON.stringify({
-                              action: "pay_invoice_square",
-                              inquiryId,
-                              payload: {
-                                invoiceId: payingInvoice.Invoice_ID,
-                                squareToken: paymentToken,
-                              },
-                            }),
-                          });
-                          const apiData = await res.json();
-                          if (!apiData.success) {
-                            showToast("Payment failed: " + apiData.error, true);
-                            throw new Error(apiData.error);
-                          }
-                          showToast("Payment successful!");
-                          setPayingInvoice(null);
-                          fetchPortalData();
-                        }}
-                        onError={(err) =>
-                          showToast("Square payment failed: " + err.message, true)
-                        }
-                        amount={Number(payingInvoice.Total_Amount)}
-                      />
+                const pricing = calculateInvoiceTotals({
+                  subtotal: Number(payingInvoice.Total_Amount || 0),
+                  taxRatePct: Number(bd.defaultTaxRatePct) || 0,
+                  tipAmount: bd.enableTips && payingInvoice.Status !== "Paid" ? tipAmount : 0,
+                  promoCode: validatedPromo?.code,
+                  availablePromoCodes: validatedPromo ? [validatedPromo] : [],
+                  lateFeeAmount: applyLate ? Number(bd.lateFeeAmount) || 0 : 0,
+                });
+
+                return (
+                  <>
+                    {/* Optional Promo Code & Tip Controls for Unpaid Invoices */}
+                    {payingInvoice.Status !== "Paid" && (bd.hasPromoCodes || bd.enableTips) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl border border-[#E6E3DC] bg-[#FAF9F6]">
+                        {bd.hasPromoCodes && (
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                              Promo Code
+                            </label>
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={promoCodeInput}
+                                onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                                placeholder="Enter code"
+                                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs uppercase"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleApplyPromoCode}
+                                disabled={applyingPromo || !promoCodeInput.trim()}
+                                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {applyingPromo ? "..." : "Apply"}
+                              </button>
+                            </div>
+                            {promoError && <p className="text-[11px] text-red-600 mt-1 mb-0">{promoError}</p>}
+                            {validatedPromo && (
+                              <p className="text-[11px] text-emerald-700 font-semibold mt-1 mb-0">
+                                {validatedPromo.code} applied (-${pricing.discountAmount.toFixed(2)})
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {bd.enableTips && (
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                              Add Studio Gratuity / Tip
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[0, 10, 15, 20].map((pct) => {
+                                const amt = Math.round(((Number(payingInvoice.Total_Amount || 0) * pct) / 100) * 100) / 100;
+                                const active = Math.abs(tipAmount - amt) < 0.01;
+                                return (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    onClick={() => setTipAmount(amt)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                                      active
+                                        ? "bg-slate-900 text-white border-slate-900"
+                                        : "bg-white text-slate-700 border-slate-200 hover:border-slate-300"
+                                    }`}
+                                  >
+                                    {pct === 0 ? "None" : `${pct}%`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex justify-end">
+                      <div className="w-full sm:w-72 space-y-1.5 text-sm">
+                        <div className="flex justify-between text-slate-500">
+                          <span>Subtotal</span>
+                          <span className="tabular-nums">${pricing.subtotal.toFixed(2)}</span>
+                        </div>
+                        {pricing.discountAmount > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Promo ({pricing.appliedPromoCode})</span>
+                            <span className="tabular-nums">-${pricing.discountAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {pricing.taxAmount > 0 && (
+                          <div className="flex justify-between text-slate-500">
+                            <span>Sales Tax ({pricing.taxRatePct}%)</span>
+                            <span className="tabular-nums">${pricing.taxAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {pricing.lateFeeAmount > 0 && (
+                          <div className="flex justify-between text-red-600 font-medium">
+                            <span>Late Fee</span>
+                            <span className="tabular-nums">${pricing.lateFeeAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {pricing.tipAmount > 0 && (
+                          <div className="flex justify-between text-slate-500">
+                            <span>Gratuity / Tip</span>
+                            <span className="tabular-nums">${pricing.tipAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-bold text-slate-900">
+                          <span>Total</span>
+                          <span className="tabular-nums">${pricing.grandTotal.toFixed(2)}</span>
+                        </div>
+                      </div>
                     </div>
-                  ) : vendor.enablePaypal && vendor.paypalClientId ? (
-                    <PayPalCheckoutButton
-                      clientId={vendor.paypalClientId}
-                      amount={Number(payingInvoice.Total_Amount)}
-                      description={`Invoice #${payingInvoice.Invoice_ID}`}
-                      onSuccess={handleInvoicePayment}
-                      onError={() =>
-                        showToast(
-                          "PayPal payment failed. Please try again.",
-                          true
-                        )
-                      }
-                    />
-                  ) : (
-                    <p className="text-sm text-slate-500 m-0">
-                      Please contact <strong>{vendor.companyName}</strong> to
-                      arrange payment for this invoice.
-                    </p>
-                  )}
-                </div>
-              )}
+
+                    {payingInvoice.Status !== "Paid" && (
+                      <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 text-center space-y-4">
+                        <h3 className="text-sm font-semibold text-slate-900 m-0">
+                          Complete your payment securely
+                        </h3>
+
+                        {vendor.enableStripe && (
+                          <div className="max-w-sm mx-auto space-y-2.5">
+                            {vendor.enableAutoPay && (
+                              <label className="flex items-center justify-center gap-2 text-xs text-slate-600 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={saveAutoPay}
+                                  onChange={(e) => setSaveAutoPay(e.target.checked)}
+                                />
+                                Save card for Auto-Pay on remaining installments
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleStartStripeCheckout}
+                              disabled={startingStripeCheckout}
+                              className="w-full py-3 px-5 rounded-full bg-[#1C1D22] hover:bg-slate-800 text-white text-sm font-bold border-0 cursor-pointer disabled:opacity-60 transition-colors"
+                            >
+                              {startingStripeCheckout
+                                ? "Opening Secure Checkout..."
+                                : `Pay $${pricing.grandTotal.toFixed(2)} with Card / Apple Pay`}
+                            </button>
+                          </div>
+                        )}
+
+                        {vendor.enableSquare &&
+                        vendor.squareAppId &&
+                        vendor.squareLocationId ? (
+                          <div className="max-w-sm mx-auto">
+                            <SquareCheckoutButton
+                              appId={vendor.squareAppId}
+                              locationId={vendor.squareLocationId}
+                              onSuccess={async (paymentToken) => {
+                                const res = await fetch("/api/portal", {
+                                  method: "POST",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                    "x-portal-pin": activePin,
+                                  },
+                                  body: JSON.stringify({
+                                    action: "pay_invoice_square",
+                                    inquiryId,
+                                    payload: {
+                                      invoiceId: payingInvoice.Invoice_ID,
+                                      squareToken: paymentToken,
+                                    },
+                                  }),
+                                });
+                                const apiData = await res.json();
+                                if (!apiData.success) {
+                                  showToast("Payment failed: " + apiData.error, true);
+                                  throw new Error(apiData.error);
+                                }
+                                showToast("Payment successful!");
+                                setPayingInvoice(null);
+                                fetchPortalData();
+                              }}
+                              onError={(err) =>
+                                showToast("Square payment failed: " + err.message, true)
+                              }
+                              amount={Number(payingInvoice.Total_Amount)}
+                            />
+                          </div>
+                        ) : vendor.enablePaypal && vendor.paypalClientId ? (
+                          <PayPalCheckoutButton
+                            clientId={vendor.paypalClientId}
+                            amount={Number(payingInvoice.Total_Amount)}
+                            description={`Invoice #${payingInvoice.Invoice_ID}`}
+                            onSuccess={handleInvoicePayment}
+                            onError={() =>
+                              showToast(
+                                "PayPal payment failed. Please try again.",
+                                true
+                              )
+                            }
+                          />
+                        ) : !vendor.enableStripe ? (
+                          <p className="text-sm text-slate-500 m-0">
+                            Please contact <strong>{vendor.companyName}</strong> to
+                            arrange payment for this invoice.
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

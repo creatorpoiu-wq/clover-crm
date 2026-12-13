@@ -37,6 +37,7 @@ import GalleryFilmGrid from "@/components/gallery-public/GalleryFilmGrid";
 import GalleryLightboxModal from "@/components/gallery-public/GalleryLightboxModal";
 import GalleryFilmPlayerModal from "@/components/gallery-public/GalleryFilmPlayerModal";
 import GalleryEditorialFooter from "@/components/gallery-public/GalleryEditorialFooter";
+import GalleryInstallAppModal from "@/components/gallery-public/GalleryInstallAppModal";
 
 type LayoutMode = GalleryLayoutMode;
 
@@ -74,16 +75,42 @@ export default function PublicGallery() {
 
   // Proofing / favorites state
   const [clientEmail, setClientEmail] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState("");
   const [favorites, setFavorites] = useState<number[]>([]);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [tempEmail, setTempEmail] = useState("");
+  const [tempGuestName, setTempGuestName] = useState("");
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [favoriteActionMediaId, setFavoriteActionMediaId] = useState<number | null>(null);
+  const [proofingLists, setProofingLists] = useState<Record<string, number[]>>({ Favorites: [] });
+  const [activeProofingList, setActiveProofingList] = useState("Favorites");
+  const [proofingNotes, setProofingNotes] = useState<Record<string, string>>({});
+  const [proofingLocked, setProofingLocked] = useState(false);
+  const [maxProofingSelections, setMaxProofingSelections] = useState(0);
+  const [submittingProofing, setSubmittingProofing] = useState(false);
+  const [showNewListInput, setShowNewListInput] = useState(false);
+  const [newListName, setNewListName] = useState("");
+
+  // PWA install & Analytics state
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+  const viewTrackedRef = useRef(false);
 
   // Share & Download modals
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [downloadPinUnlocked, setDownloadPinUnlocked] = useState(false);
+  const [verifiedDownloadPin, setVerifiedDownloadPin] = useState("");
+  const [downloadResolution, setDownloadResolution] = useState<"high" | "web">("high");
+  const [downloadLimitInfo, setDownloadLimitInfo] = useState<{
+    limitReached: boolean;
+    maxFreeDownloads: number;
+    remaining: number;
+    extraPhotoPrice: number;
+    fullGalleryDigitalPrice: number;
+  } | null>(null);
+  const [unlockingDigital, setUnlockingDigital] = useState(false);
+  const [unlockedPassword, setUnlockedPassword] = useState("");
   const [isDownloadPinModalOpen, setIsDownloadPinModalOpen] = useState(false);
   const [downloadPinInput, setDownloadPinInput] = useState("");
   const [downloadPinError, setDownloadPinError] = useState("");
@@ -112,8 +139,35 @@ export default function PublicGallery() {
   useEffect(() => {
     setShareUrl(window.location.href);
     setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
-    if (typeof window !== "undefined" && sessionStorage.getItem(`gallery_dlpin_${slug}`) === "1") {
-      setDownloadPinUnlocked(true);
+    if (typeof window !== "undefined") {
+      if (sessionStorage.getItem(`gallery_dlpin_${slug}`) === "1") {
+        setDownloadPinUnlocked(true);
+        setVerifiedDownloadPin(sessionStorage.getItem(`gallery_dlpin_val_${slug}`) || "");
+      }
+      const savedPass = sessionStorage.getItem(`gallery_pw_${slug}`) || "";
+      if (savedPass) setUnlockedPassword(savedPass);
+
+      // Verify Stripe digital download unlock on return
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = params.get("stripe_session_id");
+      if (sessionId) {
+        fetch("/api/stripe/verify-session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId, slug }),
+        })
+          .then((r) => r.json())
+          .then((res) => {
+            if (res.success && res.paid) {
+              setDownloadLimitInfo(null);
+              showToast("Full gallery downloads unlocked!");
+            }
+          })
+          .catch(() => {});
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.delete("stripe_session_id");
+        window.history.replaceState({}, "", nextUrl.toString());
+      }
     }
   }, [slug]);
 
@@ -155,8 +209,11 @@ export default function PublicGallery() {
           setViewMode("films");
         }
 
-        if (passwordAttempt && typeof window !== "undefined") {
-          sessionStorage.setItem(`gallery_pw_${slug}`, passwordAttempt);
+        if (passwordAttempt) {
+          setUnlockedPassword(passwordAttempt);
+          if (typeof window !== "undefined") {
+            sessionStorage.setItem(`gallery_pw_${slug}`, passwordAttempt);
+          }
         }
         return true;
       } catch {
@@ -181,23 +238,59 @@ export default function PublicGallery() {
     }
   }, [gallery, companyName]);
 
-  // Load client proofing email from localStorage
+  // Load client proofing email from localStorage + register PWA prompt + log view
   useEffect(() => {
     if (typeof window !== "undefined") {
       const savedEmail = localStorage.getItem(`gallery_email_${slug}`);
+      const savedName = localStorage.getItem(`gallery_name_${slug}`) || "";
       if (savedEmail) {
         setClientEmail(savedEmail);
         setTempEmail(savedEmail);
       }
+      if (savedName) {
+        setGuestName(savedName);
+        setTempGuestName(savedName);
+      }
+      const onBeforeInstall = (e: Event) => {
+        e.preventDefault();
+        setDeferredInstallPrompt(e);
+      };
+      window.addEventListener("beforeinstallprompt", onBeforeInstall);
+      return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
     }
   }, [slug]);
+
+  useEffect(() => {
+    if (gallery?.Gallery_ID && !isLocked && !viewTrackedRef.current) {
+      viewTrackedRef.current = true;
+      const savedEmail =
+        typeof window !== "undefined" ? localStorage.getItem(`gallery_email_${slug}`) : null;
+      fetch("/api/gallery-analytics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug,
+          eventType: "view",
+          email: savedEmail || undefined,
+        }),
+      }).catch(() => {});
+    }
+  }, [gallery?.Gallery_ID, isLocked, slug]);
 
   useEffect(() => {
     if (clientEmail && gallery?.Gallery_ID && !isLocked) {
       fetch(`/api/gallery-favorites?galleryId=${gallery.Gallery_ID}&email=${encodeURIComponent(clientEmail)}`)
         .then((res) => res.json())
         .then((data) => {
-          if (data.success) setFavorites(data.data || []);
+          if (data.success) {
+            setFavorites(data.data || []);
+            if (data.proofingMeta) {
+              setProofingLists(data.proofingMeta.lists || { Favorites: data.data || [] });
+              setProofingNotes(data.proofingMeta.notes || {});
+              setProofingLocked(Boolean(data.proofingMeta.locked));
+              setMaxProofingSelections(Number(data.proofingMeta.maxSelections || 0));
+            }
+          }
         })
         .catch(() => {});
     }
@@ -212,21 +305,26 @@ export default function PublicGallery() {
     return albums.filter((album) => media.some((m) => m.Album_ID === album.Album_ID));
   }, [albums, media]);
 
+  const activeListIds = useMemo(() => {
+    if (activeProofingList === "Favorites") return favorites;
+    return proofingLists[activeProofingList] || [];
+  }, [activeProofingList, favorites, proofingLists]);
+
   const photos = useMemo(() => {
     return media.filter((m) => {
       const matchesAlbum = activeAlbumId === "all" ? true : m.Album_ID === activeAlbumId;
-      const matchesFavorites = showFavoritesOnly ? favorites.includes(m.Media_ID) : true;
+      const matchesFavorites = showFavoritesOnly ? activeListIds.includes(m.Media_ID) : true;
       return m.Media_Type === "photo" && matchesAlbum && matchesFavorites;
     });
-  }, [media, activeAlbumId, showFavoritesOnly, favorites]);
+  }, [media, activeAlbumId, showFavoritesOnly, activeListIds]);
 
   const videos = useMemo(() => {
     return media.filter((m) => {
       const matchesAlbum = activeAlbumId === "all" ? true : m.Album_ID === activeAlbumId;
-      const matchesFavorites = showFavoritesOnly ? favorites.includes(m.Media_ID) : true;
+      const matchesFavorites = showFavoritesOnly ? activeListIds.includes(m.Media_ID) : true;
       return m.Media_Type === "video" && matchesAlbum && matchesFavorites;
     });
-  }, [media, activeAlbumId, showFavoritesOnly, favorites]);
+  }, [media, activeAlbumId, showFavoritesOnly, activeListIds]);
 
   // Smart Photos / Films switcher: resets incompatible single-type album filters cleanly
   const handleViewModeChange = (nextMode: GalleryViewMode) => {
@@ -265,31 +363,146 @@ export default function PublicGallery() {
         setIsEmailModalOpen(true);
         return;
       }
+      if (proofingLocked) {
+        showToast("Proofing selection is locked.");
+        return;
+      }
 
-      const isFav = favorites.includes(mediaId);
-      setFavorites((prev) => (isFav ? prev.filter((id) => id !== mediaId) : [...prev, mediaId]));
+      const isCustomList = activeProofingList !== "Favorites";
+      const currentSet = isCustomList ? proofingLists[activeProofingList] || [] : favorites;
+      const isFav = currentSet.includes(mediaId);
+
+      if (!isFav && maxProofingSelections > 0 && currentSet.length >= maxProofingSelections) {
+        showToast(`Selection limit (${maxProofingSelections}) reached`);
+        return;
+      }
+
+      if (isCustomList) {
+        setProofingLists((prev) => ({
+          ...prev,
+          [activeProofingList]: isFav
+            ? currentSet.filter((id) => id !== mediaId)
+            : [...currentSet, mediaId],
+        }));
+      } else {
+        setFavorites((prev) => (isFav ? prev.filter((id) => id !== mediaId) : [...prev, mediaId]));
+      }
 
       try {
         if (!gallery?.Gallery_ID) return;
         const res = await fetch("/api/gallery-favorites", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            galleryId: gallery.Gallery_ID,
-            mediaId,
-            email: clientEmail,
-          }),
+          body: JSON.stringify(
+            isCustomList
+              ? {
+                  action: "toggle_list_item",
+                  listName: activeProofingList,
+                  galleryId: gallery.Gallery_ID,
+                  mediaId,
+                  email: clientEmail,
+                }
+              : {
+                  galleryId: gallery.Gallery_ID,
+                  mediaId,
+                  email: clientEmail,
+                }
+          ),
         });
         const data = await res.json();
         if (!data.success) {
-          setFavorites((prev) => (isFav ? [...prev, mediaId] : prev.filter((id) => id !== mediaId)));
+          if (data.error) showToast(data.error);
+          if (isCustomList) {
+            setProofingLists((prev) => ({ ...prev, [activeProofingList]: currentSet }));
+          } else {
+            setFavorites((prev) => (isFav ? [...prev, mediaId] : prev.filter((id) => id !== mediaId)));
+          }
         }
       } catch {
-        setFavorites((prev) => (isFav ? [...prev, mediaId] : prev.filter((id) => id !== mediaId)));
+        if (isCustomList) {
+          setProofingLists((prev) => ({ ...prev, [activeProofingList]: currentSet }));
+        } else {
+          setFavorites((prev) => (isFav ? [...prev, mediaId] : prev.filter((id) => id !== mediaId)));
+        }
       }
     },
-    [clientEmail, favorites, gallery?.Gallery_ID]
+    [clientEmail, favorites, proofingLists, activeProofingList, proofingLocked, maxProofingSelections, gallery?.Gallery_ID]
   );
+
+  const handleSaveProofingNote = useCallback(
+    async (mediaId: number, note: string) => {
+      if (!clientEmail || !gallery?.Gallery_ID) return;
+      const trimmed = note.trim();
+      setProofingNotes((prev) => {
+        const next = { ...prev };
+        if (trimmed) next[String(mediaId)] = trimmed;
+        else delete next[String(mediaId)];
+        return next;
+      });
+      const res = await fetch("/api/gallery-favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_note",
+          galleryId: gallery.Gallery_ID,
+          mediaId,
+          email: clientEmail,
+          note: trimmed,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) showToast("Comment saved for studio");
+    },
+    [clientEmail, gallery?.Gallery_ID]
+  );
+
+  const handleCreateProofingList = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newListName.trim();
+    if (!trimmed || !clientEmail || !gallery?.Gallery_ID) return;
+    const res = await fetch("/api/gallery-favorites", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create_list",
+        galleryId: gallery.Gallery_ID,
+        email: clientEmail,
+        listName: trimmed,
+      }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      setProofingLists((prev) => ({ ...prev, [trimmed]: prev[trimmed] || [] }));
+      setActiveProofingList(trimmed);
+      setNewListName("");
+      setShowNewListInput(false);
+      showToast(`Created "${trimmed}" list`);
+    }
+  };
+
+  const handleSubmitProofingSelection = async () => {
+    if (!clientEmail || !gallery?.Gallery_ID || proofingLocked) return;
+    setSubmittingProofing(true);
+    try {
+      const res = await fetch("/api/gallery-favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_selection",
+          galleryId: gallery.Gallery_ID,
+          email: clientEmail,
+          listName: activeProofingList,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setProofingLocked(true);
+        showToast("Final selection submitted & locked!");
+      }
+    } finally {
+      setSubmittingProofing(false);
+    }
+  };
 
   // Lightbox keyboard shortcuts + modal Escape handling
   useEffect(() => {
@@ -355,9 +568,25 @@ export default function PublicGallery() {
     e.preventDefault();
     if (!tempEmail || !tempEmail.includes("@")) return;
     const email = tempEmail.toLowerCase().trim();
+    const cleanGuestName = tempGuestName.trim();
     localStorage.setItem(`gallery_email_${slug}`, email);
+    if (cleanGuestName) {
+      localStorage.setItem(`gallery_name_${slug}`, cleanGuestName);
+      setGuestName(cleanGuestName);
+    }
     setClientEmail(email);
     setIsEmailModalOpen(false);
+
+    fetch("/api/gallery-analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slug,
+        eventType: "guest_capture",
+        email,
+        name: cleanGuestName || undefined,
+      }),
+    }).catch(() => {});
 
     if (favoriteActionMediaId !== null && gallery?.Gallery_ID) {
       const mediaId = favoriteActionMediaId;
@@ -423,8 +652,10 @@ export default function PublicGallery() {
       const data = await res.json();
       if (data.success && data.verified) {
         setDownloadPinUnlocked(true);
+        setVerifiedDownloadPin(downloadPinInput.trim());
         if (typeof window !== "undefined") {
           sessionStorage.setItem(`gallery_dlpin_${slug}`, "1");
+          sessionStorage.setItem(`gallery_dlpin_val_${slug}`, downloadPinInput.trim());
         }
         setIsDownloadPinModalOpen(false);
         const fn = pendingDownloadAction;
@@ -440,12 +671,71 @@ export default function PublicGallery() {
     }
   };
 
-  const handleDownloadSingle = (photo: any, e?: React.MouseEvent) => {
+  const handleUnlockFullGalleryDigital = async () => {
+    setUnlockingDigital(true);
+    try {
+      const res = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "digital_unlock",
+          slug,
+          email: clientEmail || tempEmail || "",
+          mediaId: "all",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.url) {
+        showToast(json.error || "Online unlock is unavailable; please visit the Print Store.");
+        return;
+      }
+      window.location.href = json.url;
+    } catch {
+      showToast("Could not start digital unlock checkout.");
+    } finally {
+      setUnlockingDigital(false);
+    }
+  };
+
+  const handleDownloadSingle = async (photo: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    requireDownloadPinOrRun(() => {
+    requireDownloadPinOrRun(async () => {
       const filename = photo.File_Name || `photo-${photo.Media_ID}.jpg`;
+      const size = gallery?.protection?.allowHighRes === false ? "web" : downloadResolution;
+      const dlUrl = `/api/gallery-download?url=${encodeURIComponent(photo.Url)}&filename=${encodeURIComponent(filename)}&slug=${encodeURIComponent(slug)}&mediaId=${photo.Media_ID}&size=${size}&email=${encodeURIComponent(clientEmail || "")}`;
+
+      if (gallery?.protection?.maxFreeDownloads && gallery.protection.maxFreeDownloads > 0) {
+        const res = await fetch(dlUrl);
+        if (res.status === 402) {
+          const errJson = await res.json().catch(() => ({}));
+          setDownloadLimitInfo({
+            limitReached: true,
+            maxFreeDownloads: errJson.maxFreeDownloads || gallery.protection.maxFreeDownloads,
+            remaining: errJson.remaining ?? 0,
+            extraPhotoPrice: errJson.extraPhotoPrice || 15,
+            fullGalleryDigitalPrice: errJson.fullGalleryDigitalPrice || 149,
+          });
+          setIsDownloadModalOpen(true);
+          return;
+        }
+        if (!res.ok) {
+          showToast("Download failed");
+          return;
+        }
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        return;
+      }
+
       const link = document.createElement("a");
-      link.href = `/api/gallery-download?url=${encodeURIComponent(photo.Url)}&filename=${encodeURIComponent(filename)}`;
+      link.href = dlUrl;
       link.download = filename;
       document.body.appendChild(link);
       link.click();
@@ -453,99 +743,81 @@ export default function PublicGallery() {
     });
   };
 
-  const handleDownloadZip = async (items: any[], archiveLabel: string) => {
+  const handleDownloadZip = async (
+    items: any[],
+    archiveLabel: string,
+    scope: "all" | "album" | "favorites" = "all"
+  ) => {
     if (items.length === 0) {
       showToast("No photos available in this selection");
       return;
     }
 
+    setDownloadLimitInfo(null);
     zipCancelledRef.current = false;
     setZipStatus({
       active: true,
       label: archiveLabel,
       current: 0,
       total: items.length,
-      phase: "fetching",
+      phase: "zipping",
     });
 
     try {
-      const JSZip = (await import("jszip")).default;
-      const zip = new JSZip();
-      const usedNames = new Map<string, number>();
-      let addedCount = 0;
-
-      for (let i = 0; i < items.length; i++) {
-        if (zipCancelledRef.current) {
-          setZipStatus(null);
-          return;
-        }
-        const item = items[i];
-        setZipStatus({
-          active: true,
-          label: archiveLabel,
-          current: i + 1,
-          total: items.length,
-          phase: "fetching",
-        });
-
-        try {
-          const baseName = item.File_Name || `photo-${i + 1}.jpg`;
-          const res = await fetch(
-            `/api/gallery-download?url=${encodeURIComponent(item.Url)}&filename=${encodeURIComponent(baseName)}`
-          );
-          if (!res.ok) continue;
-          const blob = await res.blob();
-
-          // Deduplicate filenames inside the ZIP
-          const count = usedNames.get(baseName) || 0;
-          usedNames.set(baseName, count + 1);
-          let finalName = baseName;
-          if (count > 0) {
-            const dotIdx = baseName.lastIndexOf(".");
-            finalName =
-              dotIdx > 0
-                ? `${baseName.slice(0, dotIdx)}_${count + 1}${baseName.slice(dotIdx)}`
-                : `${baseName}_${count + 1}`;
-          }
-          if (!finalName.includes(".")) {
-            finalName += ".jpg";
-          }
-
-          zip.file(finalName, blob);
-          addedCount++;
-        } catch {
-          // Skip failed individual photo and keep going
-        }
-      }
+      const res = await fetch("/api/gallery-download/zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug,
+          scope,
+          albumId: scope === "album" && activeAlbumId !== "all" ? activeAlbumId : undefined,
+          mediaIds: scope === "favorites" ? items.map((i) => i.Media_ID) : undefined,
+          resolution:
+            gallery?.protection?.allowHighRes === false ? "web" : downloadResolution,
+          email: clientEmail || undefined,
+          downloadPin:
+            verifiedDownloadPin ||
+            (typeof window !== "undefined" ? sessionStorage.getItem(`gallery_dlpin_val_${slug}`) : "") ||
+            undefined,
+          password:
+            unlockedPassword ||
+            (typeof window !== "undefined" ? sessionStorage.getItem(`gallery_pw_${slug}`) : "") ||
+            undefined,
+        }),
+      });
 
       if (zipCancelledRef.current) {
         setZipStatus(null);
         return;
       }
 
-      if (addedCount === 0) {
+      if (res.status === 402) {
+        const errJson = await res.json().catch(() => ({}));
         setZipStatus(null);
-        showToast("Could not package photos for download");
+        setDownloadLimitInfo({
+          limitReached: true,
+          maxFreeDownloads: errJson.maxFreeDownloads || gallery?.protection?.maxFreeDownloads || 0,
+          remaining: errJson.remaining ?? 0,
+          extraPhotoPrice: errJson.extraPhotoPrice || 15,
+          fullGalleryDigitalPrice: errJson.fullGalleryDigitalPrice || 149,
+        });
         return;
       }
 
-      setZipStatus({
-        active: true,
-        label: archiveLabel,
-        current: items.length,
-        total: items.length,
-        phase: "zipping",
-      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || "Failed to generate ZIP archive");
+      }
 
-      const content = await zip.generateAsync({ type: "blob" });
-      const blobUrl = URL.createObjectURL(content);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
       const safeTitle = (gallery?.Title || slug || "gallery")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-");
       const safeScope = archiveLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       const a = document.createElement("a");
       a.href = blobUrl;
-      a.download = `${safeTitle}-${safeScope}.zip`;
+      a.download = `${safeTitle}-${safeScope}-${downloadResolution}.zip`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -553,11 +825,11 @@ export default function PublicGallery() {
 
       setZipStatus(null);
       setIsDownloadModalOpen(false);
-      showToast(`Downloaded ${addedCount} photo${addedCount !== 1 ? "s" : ""}`);
-    } catch (err) {
+      showToast(`Downloaded ${items.length} photo${items.length !== 1 ? "s" : ""}`);
+    } catch (err: any) {
       console.error("ZIP error:", err);
       setZipStatus(null);
-      showToast("Failed to create ZIP archive");
+      showToast(err?.message || "Failed to create ZIP archive");
     }
   };
 
@@ -760,16 +1032,40 @@ export default function PublicGallery() {
         onSelectAlbum={handleAlbumChange}
         enableProofing={gallery.Enable_Proofing}
         allowDownload={gallery.Allow_Download !== false}
-        favoritesCount={favorites.length}
+        favoritesCount={activeListIds.length}
         showFavoritesOnly={showFavoritesOnly}
         onToggleFavoritesOnly={() => setShowFavoritesOnly(!showFavoritesOnly)}
         onOpenDownloadModal={() => requireDownloadPinOrRun(() => setIsDownloadModalOpen(true))}
         onOpenShareModal={() => setIsShareModalOpen(true)}
+        onOpenInstallModal={() => setIsInstallModalOpen(true)}
         onStartSlideshow={() => {
           setLightboxIndex(0);
           setIsSlideshowPlaying(true);
         }}
       />
+
+      {/* Early-Bird Print Store Sale Banner */}
+      {gallery.saleBanner?.enabled && (
+        <div className="bg-[#1C1D22] text-white px-4 py-2.5 border-b border-stone-800">
+          <div className="max-w-[2000px] mx-auto flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-center sm:text-left">
+              <ShoppingBag size={13} className="text-amber-300 shrink-0" />
+              <span>
+                <strong className="text-amber-200">{gallery.saleBanner.headline}</strong>
+                {gallery.saleBanner.couponCode ? (
+                  <> — Use code <code className="px-1.5 py-0.5 rounded bg-white/15 text-white font-bold">{gallery.saleBanner.couponCode}</code></>
+                ) : null}
+              </span>
+            </div>
+            <Link
+              href={`/gallery/${slug}/store`}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-stone-950 font-bold text-[11px] hover:bg-stone-200 transition-colors shrink-0"
+            >
+              Shop Print Store
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Expiration Countdown Banner */}
       {gallery.protection?.expiresAt && (() => {
@@ -1050,11 +1346,14 @@ export default function PublicGallery() {
           photos={photos}
           albums={albums}
           lightboxIndex={lightboxIndex}
-          favorites={favorites}
+          favorites={activeListIds}
           enableProofing={gallery.Enable_Proofing}
           allowDownload={gallery.Allow_Download !== false}
           watermarkEnabled={Boolean(gallery.protection?.watermarkEnabled)}
           watermarkText={gallery.protection?.watermarkText || companyName || "PROOF"}
+          proofingNotes={proofingNotes}
+          isProofingLocked={proofingLocked}
+          onSaveProofingNote={handleSaveProofingNote}
           isSlideshowPlaying={isSlideshowPlaying}
           activeThumbRef={activeThumbRef}
           onSelectIndex={(idx) => {
@@ -1087,15 +1386,59 @@ export default function PublicGallery() {
       )}
 
       {/* Floating Proofing Favorites Bar */}
-      {gallery.Enable_Proofing && favorites.length > 0 && (
+      {gallery.Enable_Proofing && (activeListIds.length > 0 || Object.keys(proofingLists).length > 1 || proofingLocked) && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur-md text-white px-4 sm:px-5 py-2.5 rounded-full shadow-2xl border border-white/10 flex items-center gap-3 sm:gap-4 max-w-[94vw]"
+          className="fixed left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur-md text-white px-4 sm:px-5 py-2.5 rounded-full shadow-2xl border border-white/10 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 max-w-[96vw]"
           style={{ bottom: "max(1.25rem, env(safe-area-inset-bottom, 0px))" }}
         >
           <div className="flex items-center gap-1.5 shrink-0">
             <Heart size={16} fill="#ef4444" color="#ef4444" />
-            <span className="text-xs sm:text-sm font-bold tabular-nums">{favorites.length} Selected</span>
+            <span className="text-xs sm:text-sm font-bold tabular-nums">
+              {activeListIds.length}
+              {maxProofingSelections > 0 ? ` / ${maxProofingSelections}` : ""} Selected
+            </span>
           </div>
+
+          {Object.keys(proofingLists).length > 0 && (
+            <>
+              <div className="w-px h-4 bg-slate-700" />
+              <select
+                value={activeProofingList}
+                onChange={(e) => setActiveProofingList(e.target.value)}
+                aria-label="Proofing List"
+                className="bg-slate-800 text-white text-xs font-semibold rounded-full px-2.5 py-1 border border-slate-700 focus:outline-none cursor-pointer"
+              >
+                {Object.keys(proofingLists).map((name) => (
+                  <option key={name} value={name}>
+                    {name} ({name === "Favorites" ? favorites.length : (proofingLists[name] || []).length})
+                  </option>
+                ))}
+              </select>
+              {!proofingLocked && (
+                showNewListInput ? (
+                  <form onSubmit={handleCreateProofingList} className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={newListName}
+                      onChange={(e) => setNewListName(e.target.value)}
+                      placeholder="List name..."
+                      className="w-24 bg-slate-800 text-white text-xs rounded-full px-2.5 py-1 border border-slate-600 focus:outline-none"
+                    />
+                    <button type="submit" className="text-[11px] font-bold bg-teal-600 text-white px-2.5 py-1 rounded-full border-0 cursor-pointer">Add</button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewListInput(true)}
+                    className="text-[11px] font-semibold text-slate-300 hover:text-white bg-transparent border border-slate-700 rounded-full px-2.5 py-1 cursor-pointer"
+                  >
+                    + List
+                  </button>
+                )
+              )}
+            </>
+          )}
+
           <div className="w-px h-4 bg-slate-700" />
           <button
             type="button"
@@ -1106,13 +1449,34 @@ export default function PublicGallery() {
           >
             {showFavoritesOnly ? "Show All" : "View Selected"}
           </button>
+
+          {clientEmail && !proofingLocked && activeListIds.length > 0 && (
+            <>
+              <div className="w-px h-4 bg-slate-700" />
+              <button
+                type="button"
+                disabled={submittingProofing}
+                onClick={handleSubmitProofingSelection}
+                className="text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-full border-0 cursor-pointer whitespace-nowrap"
+              >
+                {submittingProofing ? "Submitting..." : "Submit Final"}
+              </button>
+            </>
+          )}
+
+          {proofingLocked && (
+            <span className="text-[11px] font-bold bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full border border-emerald-500/30">
+              ✓ Submitted &amp; Locked
+            </span>
+          )}
+
           {clientEmail && (
             <>
               <div className="w-px h-4 bg-slate-700 hidden sm:block" />
               <button
                 type="button"
                 onClick={() => setIsEmailModalOpen(true)}
-                title={`Signed in as ${clientEmail}`}
+                title={`Signed in as ${guestName || clientEmail}`}
                 className="hidden sm:inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white cursor-pointer max-w-[140px] truncate"
               >
                 <UserCheck size={13} className="shrink-0" />
@@ -1242,7 +1606,79 @@ export default function PublicGallery() {
                 </button>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
+                {/* Resolution Choice (High-Res vs Web-Size) */}
+                {(gallery.protection?.allowHighRes !== false || gallery.protection?.allowWebSize !== false) && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                      Download Resolution
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {gallery.protection?.allowHighRes !== false && (
+                        <button
+                          type="button"
+                          onClick={() => setDownloadResolution("high")}
+                          className={`p-2 rounded-lg text-left border transition-colors cursor-pointer ${
+                            downloadResolution === "high"
+                              ? "border-teal-700 bg-teal-50 text-teal-900"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          <div className="text-xs font-bold">High Resolution</div>
+                          <div className="text-[10.5px] opacity-80">Original print quality</div>
+                        </button>
+                      )}
+                      {gallery.protection?.allowWebSize !== false && (
+                        <button
+                          type="button"
+                          onClick={() => setDownloadResolution("web")}
+                          className={`p-2 rounded-lg text-left border transition-colors cursor-pointer ${
+                            downloadResolution === "web" || gallery.protection?.allowHighRes === false
+                              ? "border-teal-700 bg-teal-50 text-teal-900"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          <div className="text-xs font-bold">Web Size (2048px)</div>
+                          <div className="text-[10.5px] opacity-80">Fast mobile &amp; social sharing</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {gallery.protection?.maxFreeDownloads && gallery.protection.maxFreeDownloads > 0 ? (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                    <div className="font-bold">
+                      {downloadLimitInfo?.limitReached
+                        ? `Free Download Limit Reached (${downloadLimitInfo.maxFreeDownloads} included)`
+                        : `Package includes ${gallery.protection.maxFreeDownloads} complimentary downloads`}
+                    </div>
+                    {downloadLimitInfo?.limitReached && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {gallery.stripeEnabled ? (
+                          <button
+                            type="button"
+                            disabled={unlockingDigital}
+                            onClick={handleUnlockFullGalleryDigital}
+                            className="px-3.5 py-2 rounded-lg bg-[#35885B] hover:bg-[#2A704A] text-white text-xs font-bold cursor-pointer border-0"
+                          >
+                            {unlockingDigital
+                              ? "Opening Checkout..."
+                              : `Unlock All Downloads ($${downloadLimitInfo.fullGalleryDigitalPrice})`}
+                          </button>
+                        ) : (
+                          <Link
+                            href={`/gallery/${slug}/store`}
+                            className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold"
+                          >
+                            Unlock in Print Store
+                          </Link>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
                 {gallery.Download_Url && (
                   <a
                     href={gallery.Download_Url}
@@ -1261,13 +1697,16 @@ export default function PublicGallery() {
                 {allPhotos.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => handleDownloadZip(allPhotos, "All Photos")}
+                    onClick={() => handleDownloadZip(allPhotos, "All Photos", "all")}
                     className="w-full p-3.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                   >
                     <div>
                       <div className="text-sm font-bold text-slate-900">Download All Photos (ZIP)</div>
                       <div className="text-xs text-slate-500">
-                        {allPhotos.length} photo{allPhotos.length !== 1 ? "s" : ""} packaged directly in your browser
+                        {allPhotos.length} photo{allPhotos.length !== 1 ? "s" : ""} •{" "}
+                        {downloadResolution === "web" || gallery.protection?.allowHighRes === false
+                          ? "Web Size (2048px)"
+                          : "Original High-Res"}
                       </div>
                     </div>
                     <Download size={16} className="text-slate-600 shrink-0" />
@@ -1277,7 +1716,7 @@ export default function PublicGallery() {
                 {activeAlbumId !== "all" && photos.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => handleDownloadZip(photos, currentAlbumName)}
+                    onClick={() => handleDownloadZip(photos, currentAlbumName, "album")}
                     className="w-full p-3.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                   >
                     <div>
@@ -1295,7 +1734,7 @@ export default function PublicGallery() {
                 {gallery.Enable_Proofing && favoritedPhotos.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => handleDownloadZip(favoritedPhotos, "Favorites")}
+                    onClick={() => handleDownloadZip(favoritedPhotos, "Favorites", "favorites")}
                     className="w-full p-3.5 rounded-xl border border-rose-200 hover:border-rose-400 bg-rose-50/40 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                   >
                     <div>
@@ -1310,6 +1749,50 @@ export default function PublicGallery() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Guest Email Gate (Mandatory when requireGuestEmail is enabled and no visitor email is recorded) */}
+      {gallery.protection?.requireGuestEmail && !clientEmail && !isLocked && (
+        <div className="fixed inset-0 z-[105] bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <form
+            onSubmit={handleEmailSubmit}
+            className="bg-white rounded-2xl max-w-md w-full p-7 text-center shadow-2xl border border-[#e6e3dc]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#f7f6f2] text-[#1c1d22] flex items-center justify-center mx-auto mb-3.5">
+              <Mail size={22} />
+            </div>
+            <h2 className="text-xl font-serif text-[#1c1d22] mb-1.5">
+              {gallery.protection.guestGateHeadline || `Welcome to ${collectionTitle}`}
+            </h2>
+            <p className="text-xs text-[#6b6e76] mb-5 leading-relaxed">
+              Please enter your name and email address to enter this gallery{companyName ? ` curated by ${companyName}` : ""}.
+            </p>
+            <div className="space-y-3 text-left mb-5">
+              <input
+                type="text"
+                placeholder="Your Full Name (optional)"
+                value={tempGuestName}
+                onChange={(e) => setTempGuestName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm"
+              />
+              <input
+                autoFocus
+                required
+                type="email"
+                placeholder="your.email@example.com"
+                value={tempEmail}
+                onChange={(e) => setTempEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#1c1d22] hover:bg-black text-white text-xs font-bold uppercase tracking-[0.14em] border-0 cursor-pointer"
+            >
+              Enter Gallery
+            </button>
+          </form>
         </div>
       )}
 
@@ -1333,6 +1816,13 @@ export default function PublicGallery() {
             <p className="text-xs text-slate-500 mb-5 leading-relaxed">
               Enter your email so your selections sync across visits and can be viewed by your photographer.
             </p>
+            <input
+              type="text"
+              placeholder="Your Name (optional)"
+              value={tempGuestName}
+              onChange={(e) => setTempGuestName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-center mb-2.5"
+            />
             <input
               autoFocus
               required
@@ -1450,6 +1940,21 @@ export default function PublicGallery() {
           </div>
         </div>
       )}
+
+      <GalleryInstallAppModal
+        open={isInstallModalOpen}
+        galleryTitle={collectionTitle}
+        companyName={companyName}
+        canNativePrompt={Boolean(deferredInstallPrompt)}
+        onTriggerNativeInstall={async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+          setDeferredInstallPrompt(null);
+          setIsInstallModalOpen(false);
+        }}
+        onClose={() => setIsInstallModalOpen(false)}
+      />
 
       {/* Toast */}
       {toast && (

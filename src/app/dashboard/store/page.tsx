@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import DynamicMockup from "@/components/store/DynamicMockup";
+import StoreLabSettingsPanel from "@/components/store/StoreLabSettingsPanel";
 import {
   ORDER_STATUSES,
   STARTER_PRINT_PRODUCTS,
@@ -32,7 +33,7 @@ import {
 } from "@/lib/store-utils";
 
 export default function StoreDashboard() {
-  const [activeTab, setActiveTab] = useState<"products" | "orders">("products");
+  const [activeTab, setActiveTab] = useState<"products" | "orders" | "lab">("products");
   const [products, setProducts] = useState<ParsedStoreProduct[]>([]);
   const [orders, setOrders] = useState<StoreOrderRecord[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
@@ -277,6 +278,35 @@ export default function StoreDashboard() {
     }
   };
 
+  const handleProdigiOrderAction = async (
+    orderId: string,
+    action: "fulfill_prodigi" | "sync_prodigi"
+  ) => {
+    setUpdatingOrderId(orderId);
+    try {
+      const res = await fetch("/api/store/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, action }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast(json.error || "Prodigi lab action failed");
+        return;
+      }
+      showToast(
+        action === "fulfill_prodigi"
+          ? `Sent ${orderId} to Prodigi Lab (${json.prodigi?.id || "queued"})`
+          : `Synced tracking for ${orderId}`
+      );
+      await fetchOrders();
+    } catch {
+      showToast("Error communicating with Prodigi Lab");
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
   const stats = useMemo(() => {
     const printRevenue = orders.reduce((sum, o) => sum + o.totalAmount, 0);
     const pendingOrders = orders.filter(
@@ -431,6 +461,19 @@ export default function StoreDashboard() {
           >
             {orders.length}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("lab")}
+          className={`inline-flex items-center gap-2 pb-3 text-sm font-bold border-b-2 transition-colors cursor-pointer bg-transparent border-t-0 border-x-0 ${
+            activeTab === "lab"
+              ? "border-teal-700 text-teal-800"
+              : "border-transparent text-slate-500 hover:text-slate-900"
+          }`}
+        >
+          <Truck size={15} />
+          <span>Lab &amp; Promotions</span>
         </button>
       </div>
 
@@ -646,8 +689,49 @@ export default function StoreDashboard() {
                         </option>
                       ))}
                     </select>
+                    {!order.prodigiOrderId ? (
+                      <button
+                        type="button"
+                        disabled={updatingOrderId === order.orderId}
+                        onClick={() => handleProdigiOrderAction(order.orderId, "fulfill_prodigi")}
+                        className="px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Truck size={13} /> Send to Lab
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={updatingOrderId === order.orderId}
+                        onClick={() => handleProdigiOrderAction(order.orderId, "sync_prodigi")}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Truck size={13} /> Sync Tracking
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {(order.prodigiOrderId || order.trackingNumber) && (
+                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-3">
+                    {order.prodigiOrderId && (
+                      <span>
+                        Lab Order: <strong className="font-mono text-slate-700">{order.prodigiOrderId}</strong>
+                      </span>
+                    )}
+                    {order.trackingNumber && (
+                      <span>
+                        Tracking:{" "}
+                        {order.trackingUrl ? (
+                          <a href={order.trackingUrl} target="_blank" rel="noreferrer" className="text-teal-700 underline font-semibold">
+                            {order.trackingNumber}
+                          </a>
+                        ) : (
+                          <strong className="font-mono text-slate-700">{order.trackingNumber}</strong>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Ordered Print Items */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-100">
@@ -683,6 +767,9 @@ export default function StoreDashboard() {
           )}
         </div>
       )}
+
+      {/* LAB & PROMOTIONS TAB */}
+      {activeTab === "lab" && <StoreLabSettingsPanel onToast={showToast} />}
 
       {/* Product Editor Modal with Variants, Margin Calculator & Mockup Preview */}
       {isModalOpen && (
