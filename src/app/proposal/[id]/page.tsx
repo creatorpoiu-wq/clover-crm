@@ -13,6 +13,7 @@ import {
   ArrowRight,
   X,
 } from "lucide-react";
+import CurrencySwitcher, { useCurrencyConverter } from "@/components/CurrencySwitcher";
 
 export default function ProposalPage({
   params,
@@ -34,6 +35,8 @@ export default function ProposalPage({
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState("");
   const [done, setDone] = useState<"accepted" | "declined" | null>(null);
+  const { currency, setCurrency, fx, enabled: fxEnabled, supportedCurrencies, format: formatPrice, isConverted } =
+    useCurrencyConverter({ userId: proposal?.user_id });
 
   useEffect(() => {
     fetch(`/api/proposals/${id}`, { cache: "no-store" })
@@ -304,8 +307,19 @@ export default function ProposalPage({
           <div className="lg:col-span-7 space-y-5 min-w-0">
             {pkg && (
               <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-lg">
-                <div className="text-[11px] font-bold uppercase tracking-widest text-teal-400 mb-2">
-                  Your Package
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+                  <div className="text-[11px] font-bold uppercase tracking-widest text-teal-400">
+                    Your Package
+                  </div>
+                  <CurrencySwitcher
+                    currency={currency}
+                    onChange={setCurrency}
+                    supportedCurrencies={supportedCurrencies}
+                    fx={fx}
+                    enabled={fxEnabled}
+                    theme="dark"
+                    compact
+                  />
                 </div>
                 <h2 className="text-2xl font-bold text-white m-0 mb-1.5">
                   {pkg.Name}
@@ -350,7 +364,7 @@ export default function ProposalPage({
                           <span className="truncate">{a.name}</span>
                         </span>
                         <span className="text-teal-400 font-semibold tabular-nums shrink-0">
-                          +${Number(a.price).toLocaleString()}
+                          +{formatPrice(Number(a.price) || 0)}
                         </span>
                       </div>
                     ))}
@@ -361,9 +375,16 @@ export default function ProposalPage({
                   <span className="text-sm font-medium text-white/60">
                     Total Investment
                   </span>
-                  <span className="text-2xl sm:text-3xl font-bold tabular-nums">
-                    ${totalPrice.toLocaleString()}
-                  </span>
+                  <div className="text-right">
+                    <span className="text-2xl sm:text-3xl font-bold tabular-nums">
+                      {formatPrice(totalPrice)}
+                    </span>
+                    {isConverted && (
+                      <div className="text-xs text-white/50 mt-0.5 tabular-nums">
+                        ${totalPrice.toLocaleString()} USD base
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

@@ -5,6 +5,8 @@ import { slugifyName } from '@/lib/slugify';
 import { generatePortalPin, getPortalPinFromData, mergePortalPin } from '@/lib/portal-pin';
 import { createPaidBookingInvoices } from '@/lib/booking-invoice';
 import { SquareClient, SquareEnvironment } from 'square';
+import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
+import { getStudioFxRates } from '@/lib/fx-rates-server';
 import crypto from 'crypto';
 
 // The booking submission is PUBLIC — clients access it without a login session.
@@ -18,7 +20,7 @@ function getServiceClient() {
 export async function POST(req: NextRequest) {
   try {
     const supabase = getServiceClient();
-    const { userId, inquiryId: rawIncomingInquiryId, contractId, proposalId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
+    const { userId, inquiryId: rawIncomingInquiryId, contractId, proposalId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, currency, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
 
     // If a proposalId was passed, resolve its linked Inquiry_ID / Contact_ID cleanly
     let resolvedProposal: { Proposal_ID: number; Inquiry_ID?: number | null; Contact_ID?: number | null } | null = null;
@@ -71,7 +73,12 @@ export async function POST(req: NextRequest) {
           String(paymentChoice || '').toLowerCase() === 'full'
             ? Number(totalAmount || depositAmount || 0)
             : Number(depositAmount || totalAmount || 0);
-        const amountInCents = Math.round(chargeAmount * 100);
+        const { fx, config: currencyConfig } = await getStudioFxRates(supabase, userId);
+        const chargeCurrency = currencyConfig.enabled
+          ? normalizeCurrencyCode(currency)
+          : 'USD';
+        const convertedCharge = convertFromUsd(chargeAmount, chargeCurrency, fx);
+        const amountInCents = Math.round(convertedCharge * 100);
         if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
           return NextResponse.json({ success: false, error: 'Invalid payment amount.' }, { status: 400 });
         }
@@ -81,9 +88,11 @@ export async function POST(req: NextRequest) {
           idempotencyKey: crypto.randomUUID(),
           amountMoney: {
             amount: BigInt(amountInCents),
-            currency: 'USD',
+            currency: chargeCurrency,
           },
-          note: `Booking retainer for ${pkg?.Name || 'Session'}`,
+          note: `Booking retainer for ${pkg?.Name || 'Session'}${
+            chargeCurrency !== 'USD' ? ` (${chargeCurrency} @ ${fx.rates[chargeCurrency]})` : ''
+          }`,
         });
 
         if (paymentRes.payment?.status !== 'COMPLETED') {

@@ -8,6 +8,7 @@ import PaymentCheckout from './PaymentCheckout';
 import { Check, ArrowLeft, ArrowRight, Star, CheckCircle2, Calendar, FileSignature, CreditCard, User, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
 import { getEmbedUrl } from '@/utils/embed';
+import CurrencySwitcher, { useCurrencyConverter } from '@/components/CurrencySwitcher';
 
 export default function BookingFunnel() {
   const searchParams = useSearchParams();
@@ -24,6 +25,8 @@ export default function BookingFunnel() {
   const [questionnaireData, setQuestionnaireData] = useState<Record<string, any>>({});
   const [signature, setSignature] = useState('');
   const [contractHtml, setContractHtml] = useState('');
+  const { currency, setCurrency, fx, enabled: fxEnabled, supportedCurrencies, format: formatPrice } =
+    useCurrencyConverter({ userId: resolvedUserId || searchParams.get('userId') });
 
   useEffect(() => {
     const urlUserId = searchParams.get('userId');
@@ -355,9 +358,18 @@ export default function BookingFunnel() {
               <h2 style={{ fontSize: '2.25rem', fontWeight: 900, letterSpacing: '-0.025em', color: '#0f172a', marginBottom: '1.5rem' }}>
                 {funnelSettings?.investmentHeadline || 'Transparent, all-inclusive pricing.'}
               </h2>
-              <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '4rem', maxWidth: '42rem', margin: '0 auto 4rem' }}>
+              <p style={{ color: '#64748b', fontSize: '1.125rem', marginBottom: '1.5rem', maxWidth: '42rem', margin: '0 auto 1.5rem' }}>
                 {funnelSettings?.investmentDescription || 'No hidden fees. Select the collection that best suits your vision for the big day.'}
               </p>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '3rem' }}>
+                <CurrencySwitcher
+                  currency={currency}
+                  onChange={setCurrency}
+                  supportedCurrencies={supportedCurrencies}
+                  fx={fx}
+                  enabled={fxEnabled}
+                />
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8" style={{ textAlign: 'left' }}>
                 {packages.map((pkg, idx) => {
@@ -392,7 +404,7 @@ export default function BookingFunnel() {
                         </div>
                       )}
                       <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '0.5rem', color: isFeatured ? 'white' : '#1e293b' }}>{pkg.Name}</h3>
-                      <div style={{ fontSize: '1.875rem', fontWeight: 900, marginBottom: '0.5rem', color: isFeatured ? 'white' : '#0f172a' }}>${pkg.Price}</div>
+                      <div style={{ fontSize: '1.875rem', fontWeight: 900, marginBottom: '0.5rem', color: isFeatured ? 'white' : '#0f172a' }}>{formatPrice(Number(pkg.Price) || 0)}</div>
                       <p style={{ color: isFeatured ? '#cbd5e1' : '#64748b', fontSize: '0.85rem', marginBottom: '1rem', fontWeight: 700 }}>{pkg.Duration}</p>
                       
                       {pkg.Items && (
@@ -443,7 +455,7 @@ export default function BookingFunnel() {
                             {addon.desc && <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: 4 }}>{addon.desc}</div>}
                           </div>
                         </div>
-                        <div style={{ fontWeight: 800, color: '#0d9488', fontSize: '1.1rem' }}>+${addon.price}</div>
+                        <div style={{ fontWeight: 800, color: '#0d9488', fontSize: '1.1rem' }}>+{formatPrice(Number(addon.price) || 0)}</div>
                       </div>
                     ))}
                   </div>

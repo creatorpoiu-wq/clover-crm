@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/utils/supabase/server';
 import { SquareClient, SquareEnvironment } from 'square';
+import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
+import { getStudioFxRates } from '@/lib/fx-rates-server';
 import crypto from 'crypto';
 import {
   ensurePortalPin,
@@ -429,7 +431,12 @@ export async function POST(req: NextRequest) {
         environment: isSandbox ? SquareEnvironment.Sandbox : SquareEnvironment.Production,
       });
 
-      const amountInCents = Math.round(Number(invoiceRow.Total_Amount) * 100);
+      const { fx, config: currencyConfig } = await getStudioFxRates(supabase, inquiry.user_id);
+      const chargeCurrency = currencyConfig.enabled
+        ? normalizeCurrencyCode(payload?.currency)
+        : 'USD';
+      const convertedAmount = convertFromUsd(Number(invoiceRow.Total_Amount), chargeCurrency, fx);
+      const amountInCents = Math.round(convertedAmount * 100);
       if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
         return NextResponse.json({ success: false, error: 'Invalid invoice amount' }, { status: 400 });
       }
@@ -437,8 +444,10 @@ export async function POST(req: NextRequest) {
       const paymentRes = await squareClient.payments.create({
         sourceId: squareToken,
         idempotencyKey: crypto.randomUUID(),
-        amountMoney: { amount: BigInt(amountInCents), currency: 'USD' },
-        note: `Invoice #${invoiceRow.Invoice_ID} payment via Client Portal`,
+        amountMoney: { amount: BigInt(amountInCents), currency: chargeCurrency },
+        note: `Invoice #${invoiceRow.Invoice_ID} payment via Client Portal${
+          chargeCurrency !== 'USD' ? ` (${chargeCurrency} @ ${fx.rates[chargeCurrency]})` : ''
+        }`,
       });
 
       if (paymentRes.payment?.status !== 'COMPLETED') {

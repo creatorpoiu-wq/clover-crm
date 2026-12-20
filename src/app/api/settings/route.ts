@@ -5,6 +5,10 @@ import {
   DEFAULT_BILLING_DEFAULTS,
   normalizeBillingDefaults,
 } from '@/lib/invoice-pricing';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  normalizeCurrencyConfig,
+} from '@/lib/currency';
 import { parseEmailSettingsJson } from '@/lib/app-config-meta';
 
 export async function GET() {
@@ -36,6 +40,7 @@ export async function GET() {
           hasStripeSecretKey: false,
           hasStripeWebhookSecret: false,
           billingDefaults: DEFAULT_BILLING_DEFAULTS,
+          currencyConfig: DEFAULT_CURRENCY_CONFIG,
         },
       });
     }
@@ -46,6 +51,7 @@ export async function GET() {
         ? emailMeta._stripe_config
         : {};
     const billingDefaults = normalizeBillingDefaults(emailMeta._billing_defaults);
+    const currencyConfig = normalizeCurrencyConfig(emailMeta._currency_config);
 
     return NextResponse.json({ 
       success: true, 
@@ -83,6 +89,7 @@ export async function GET() {
         hasStripeSecretKey: Boolean(stripeMeta.stripeSecretKey),
         hasStripeWebhookSecret: Boolean(stripeMeta.stripeWebhookSecret),
         billingDefaults,
+        currencyConfig,
       }
     });
   } catch (error: any) {
@@ -125,6 +132,7 @@ export async function POST(req: NextRequest) {
       stripeSecretKey,
       stripeWebhookSecret,
       billingDefaults,
+      currencyConfig,
     } = body;
     
     // Check if the user has an AppConfig row
@@ -182,8 +190,9 @@ export async function POST(req: NextRequest) {
       (typeof stripeSecretKey === 'string' && stripeSecretKey.trim() !== '') ||
       (typeof stripeWebhookSecret === 'string' && stripeWebhookSecret.trim() !== '');
     const hasBillingUpdate = billingDefaults !== undefined;
+    const hasCurrencyUpdate = currencyConfig !== undefined;
 
-    if (hasStripeUpdate || hasBillingUpdate) {
+    if (hasStripeUpdate || hasBillingUpdate || hasCurrencyUpdate) {
       const currentMeta = parseEmailSettingsJson(existing?.Email_Settings);
       const nextMeta: Record<string, any> = { ...currentMeta };
 
@@ -210,6 +219,17 @@ export async function POST(req: NextRequest) {
 
       if (hasBillingUpdate) {
         nextMeta._billing_defaults = normalizeBillingDefaults(billingDefaults);
+      }
+
+      if (hasCurrencyUpdate) {
+        const normalizedCurrency = normalizeCurrencyConfig(currencyConfig);
+        if (
+          (normalizedCurrency.manualCadRate || normalizedCurrency.manualGbpRate) &&
+          !normalizedCurrency.manualRateDate
+        ) {
+          normalizedCurrency.manualRateDate = new Date().toISOString().slice(0, 10);
+        }
+        nextMeta._currency_config = normalizedCurrency;
       }
 
       payload.Email_Settings = JSON.stringify(nextMeta);

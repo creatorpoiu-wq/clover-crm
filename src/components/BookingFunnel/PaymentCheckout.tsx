@@ -4,6 +4,7 @@ import { Lock, ArrowLeft, CheckCircle, AlertCircle, CreditCard, Building2, Smart
 import PayPalCheckoutButton from '@/components/PayPalCheckoutButton';
 import SquareCheckoutButton from '@/components/SquareCheckoutButton';
 import PaymentInstruction from '@/components/PaymentInstruction';
+import CurrencySwitcher, { useCurrencyConverter } from '@/components/CurrencySwitcher';
 import { useSearchParams } from 'next/navigation';
 
 interface Props {
@@ -29,6 +30,8 @@ function PaymentIcon({ iconId }: { iconId: string }) {
 export default function PaymentCheckout({ questionnaire, pkg, addons, signature, contractHtml, onBack, funnelSettings, userId: propUserId }: Props) {
   const searchParams = useSearchParams();
   const userId = propUserId || searchParams.get('userId');
+  const fxState = useCurrencyConverter({ userId });
+  const { currency, setCurrency, fx, enabled: fxEnabled, supportedCurrencies, convert, format, activeRate, isConverted } = fxState;
 
   const [selectedMethodId, setSelectedMethodId] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -145,6 +148,8 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
         contractHtml,
         totalAmount: total,
         depositAmount: amountToPayToday,
+        currency,
+        fxRate: activeRate,
         paymentChoice: effectiveChoice,
         paymentMethod: activeMethodId,
         receiptUrl: finalReceiptUrl,
@@ -227,7 +232,16 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
       {/* Header */}
       <div style={{ textAlign: 'center', marginBottom: 36 }}>
         <h2 style={{ fontSize: 26, fontWeight: 900, color: '#111827', margin: '0 0 8px' }}>{stepTitle}</h2>
-        <p style={{ fontSize: 15, color: '#6b7280', margin: 0 }}>{stepSubtitle}</p>
+        <p style={{ fontSize: 15, color: '#6b7280', margin: '0 0 14px' }}>{stepSubtitle}</p>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <CurrencySwitcher
+            currency={currency}
+            onChange={setCurrency}
+            supportedCurrencies={supportedCurrencies}
+            fx={fx}
+            enabled={fxEnabled}
+          />
+        </div>
       </div>
 
       {errorMsg && (
@@ -250,14 +264,14 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
           {/* Package */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <span style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>{pkg?.Name || 'Session Package'}</span>
-            <span style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>${pkgPrice.toLocaleString()}</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>{format(pkgPrice)}</span>
           </div>
 
           {/* Add-ons */}
           {addons.map(a => (
             <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontSize: 13, color: '#6b7280' }}>+ {a.name}</span>
-              <span style={{ fontSize: 13, color: '#6b7280' }}>${(a.price || 0).toLocaleString()}</span>
+              <span style={{ fontSize: 13, color: '#6b7280' }}>{format(a.price || 0)}</span>
             </div>
           ))}
 
@@ -266,7 +280,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
             {/* Total */}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: 14 }}>
               <span style={{ color: '#374151', fontWeight: 600 }}>Total Package Value</span>
-              <span style={{ fontWeight: 700, color: '#111827' }}>${total.toLocaleString()}</span>
+              <span style={{ fontWeight: 700, color: '#111827' }}>{format(total)}</span>
             </div>
 
             {canSplitDeposit && (
@@ -287,7 +301,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
                     Pay Deposit
                   </div>
                   <div style={{ fontSize: 14, fontWeight: 800, color: '#0f766e', marginTop: 2 }}>
-                    ${retainerDue.toLocaleString()}
+                    {format(retainerDue)}
                   </div>
                   <div style={{ fontSize: 11, color: '#64748b' }}>{retainerLabel}</div>
                 </button>
@@ -307,7 +321,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
                     Pay in Full
                   </div>
                   <div style={{ fontSize: 14, fontWeight: 800, color: '#0f766e', marginTop: 2 }}>
-                    ${total.toLocaleString()}
+                    {format(total)}
                   </div>
                   <div style={{ fontSize: 11, color: '#64748b' }}>100% Settled</div>
                 </button>
@@ -318,7 +332,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
             {remainingBalance > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: 13 }}>
                 <span style={{ color: '#6b7280' }}>Remaining Balance (Due Later)</span>
-                <span style={{ color: '#6b7280' }}>${remainingBalance.toLocaleString()}</span>
+                <span style={{ color: '#6b7280' }}>{format(remainingBalance)}</span>
               </div>
             )}
           </div>
@@ -331,8 +345,15 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
                 {effectiveChoice === 'full' ? 'Full Payment (100%)' : retainerLabel}
               </div>
             </div>
-            <div style={{ color: '#fff', fontWeight: 900, fontSize: 26 }}>
-              ${amountToPayToday.toLocaleString()}
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ color: '#fff', fontWeight: 900, fontSize: 24 }}>
+                {format(amountToPayToday)}
+              </div>
+              {isConverted && (
+                <div style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
+                  ${amountToPayToday.toLocaleString()} USD base
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -405,7 +426,8 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
           {activeMethodId === 'paypal' && paypalClientId ? (
             <PayPalCheckoutButton
               clientId={paypalClientId}
-              amount={amountToPayToday}
+              amount={convert(amountToPayToday)}
+              currency={currency}
               description={`${effectiveChoice === 'full' ? 'Full payment' : 'Retainer'} for ${pkg?.Name || 'Session'}`}
               onSuccess={() => handleSubmit()}
               onError={() => setErrorMsg('PayPal payment failed. Please try another method.')}
@@ -414,7 +436,8 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
             <SquareCheckoutButton
               appId={squareAppId}
               locationId={squareLocationId}
-              amount={amountToPayToday}
+              amount={convert(amountToPayToday)}
+              currency={currency}
               onSuccess={async (token) => {
                 await handleSubmit(token);
               }}
@@ -431,7 +454,7 @@ export default function PaymentCheckout({ questionnaire, pkg, addons, signature,
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, transition: 'all 0.2s'
               }}
             >
-              {isProcessing ? 'Processing...' : `Confirm & Pay $${amountToPayToday.toLocaleString()}`}
+              {isProcessing ? 'Processing...' : `Confirm & Pay ${format(amountToPayToday)}`}
               {!isProcessing && <Lock size={16} />}
             </button>
           )}

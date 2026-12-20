@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ArrowLeft, CheckCircle2, FileText, CreditCard, Landmark, Wallet, AlertCircle } from 'lucide-react';
 import PayPalCheckoutButton from '../PayPalCheckoutButton';
 import SquareCheckoutButton from '../SquareCheckoutButton';
+import CurrencySwitcher, { useCurrencyConverter } from '../CurrencySwitcher';
 
 interface RetainerCheckoutProps {
   userId: string;
@@ -25,6 +26,8 @@ export default function RetainerCheckout({
   const [portalLink, setPortalLink] = useState<string | null>(null);
   const [portalPin, setPortalPin] = useState<string | null>(null);
   const [copiedPin, setCopiedPin] = useState(false);
+  const { currency, setCurrency, fx, enabled: fxEnabled, supportedCurrencies, convert, format, activeRate, isConverted } =
+    useCurrencyConverter({ userId, inquiryId });
 
   const formatDisplayDate = (dateStr: string | null) => {
     if (!dateStr) return '';
@@ -144,6 +147,8 @@ export default function RetainerCheckout({
         contractHtml,
         totalAmount: packageTotal || retainerAmount,
         depositAmount: amountToPayToday,
+        currency,
+        fxRate: activeRate,
         paymentChoice,
         paymentMethod: effectiveMethod
       };
@@ -227,13 +232,19 @@ export default function RetainerCheckout({
 
   return (
     <div className="crm-card p-5 sm:p-8 md:p-10">
-      <div className="flex items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-1.5 tracking-tight">Secure Your Date</h2>
           <p className="text-sm sm:text-base text-slate-500">Submit the non-refundable retainer to permanently lock your calendar slot.</p>
         </div>
-        <div className="hidden sm:flex p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl items-center justify-center shrink-0">
-          <FileText size={26} className="text-slate-400" />
+        <div className="shrink-0">
+          <CurrencySwitcher
+            currency={currency}
+            onChange={setCurrency}
+            supportedCurrencies={supportedCurrencies}
+            fx={fx}
+            enabled={fxEnabled}
+          />
         </div>
       </div>
 
@@ -267,10 +278,10 @@ export default function RetainerCheckout({
                 </div>
               </div>
               <div style={{ fontSize: '1.875rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.5rem' }}>
-                ${retainerAmount.toFixed(2)}
+                {format(retainerAmount, { decimals: 2 })}
               </div>
               <p style={{ fontSize: '0.875rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
-                Secure your slot now. The remaining balance of ${balanceDue.toFixed(2)} will be due {formattedDueDate}.
+                Secure your slot now. The remaining balance of {format(balanceDue, { decimals: 2 })} will be due {formattedDueDate}.
               </p>
             </div>
 
@@ -298,7 +309,7 @@ export default function RetainerCheckout({
                 </div>
               </div>
               <div style={{ fontSize: '1.875rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.5rem' }}>
-                ${packageTotal.toFixed(2)}
+                {format(packageTotal, { decimals: 2 })}
               </div>
               <p style={{ fontSize: '0.875rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
                 Complete payment today. No future transactions or balance reminders.
@@ -323,7 +334,7 @@ export default function RetainerCheckout({
             
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', color: '#475569', fontWeight: 500 }}>
               <span>{selectedPackage?.name || 'Portrait Session'}</span>
-              <span>{packageTotal ? `$${packageTotal.toFixed(2)}` : 'TBD'}</span>
+              <span>{packageTotal ? format(packageTotal, { decimals: 2 }) : 'TBD'}</span>
             </div>
             
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', color: '#64748b', fontSize: '0.875rem' }}>
@@ -334,13 +345,20 @@ export default function RetainerCheckout({
             {packageTotal > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', color: '#64748b', fontSize: '0.875rem' }}>
                 <span>Remaining Balance (Due Later)</span>
-                <span>${remainingBalance.toFixed(2)}</span>
+                <span>{format(remainingBalance, { decimals: 2 })}</span>
               </div>
             )}
             
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '1.5rem', borderTop: '1px solid #e2e8f0', fontWeight: 900, fontSize: '1.25rem', color: '#1e293b' }}>
               <span>{paymentChoice === 'full' ? 'Total Due Today' : 'Retainer Due Today'}</span>
-              <span>${amountToPayToday.toFixed(2)}</span>
+              <div style={{ textAlign: 'right' }}>
+                <div>{format(amountToPayToday, { decimals: 2 })}</div>
+                {isConverted && (
+                  <div style={{ fontSize: '0.75rem', fontWeight: 500, color: '#64748b' }}>
+                    ${amountToPayToday.toFixed(2)} USD base
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -398,7 +416,8 @@ export default function RetainerCheckout({
             {effectiveMethod === 'paypal' ? (
               <PayPalCheckoutButton
                 clientId={vendorInfo?.paypalClientId}
-                amount={amountToPayToday}
+                amount={convert(amountToPayToday)}
+                currency={currency}
                 description={`Retainer for ${selectedPackageName || 'Portrait Session'}`}
                 onSuccess={() => handleComplete()}
                 onError={() => setError('PayPal payment failed.')}
@@ -407,7 +426,8 @@ export default function RetainerCheckout({
               <SquareCheckoutButton
                 appId={vendorInfo?.squareAppId}
                 locationId={vendorInfo?.squareLocationId}
-                amount={amountToPayToday}
+                amount={convert(amountToPayToday)}
+                currency={currency}
                 onSuccess={async (token) => {
                   await handleComplete(token);
                 }}

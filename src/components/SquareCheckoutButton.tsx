@@ -2,16 +2,25 @@
 
 import React, { useState } from 'react';
 import { PaymentForm, CreditCard } from 'react-square-web-payments-sdk';
+import { formatCurrencyAmount, type SupportedCurrency } from '@/lib/currency';
 
 interface Props {
   appId: string;
   locationId: string;
   amount: number;
+  currency?: SupportedCurrency;
   onSuccess: (paymentToken: string) => Promise<void>;
   onError: (error: Error) => void;
 }
 
-export default function SquareCheckoutButton({ appId, locationId, amount, onSuccess, onError }: Props) {
+export default function SquareCheckoutButton({
+  appId,
+  locationId,
+  amount,
+  currency = 'USD',
+  onSuccess,
+  onError,
+}: Props) {
   const [processing, setProcessing] = useState(false);
 
   return (
@@ -52,7 +61,7 @@ export default function SquareCheckoutButton({ appId, locationId, amount, onSucc
             isLoading: processing,
           }}
         >
-          {processing ? 'Processing...' : `Pay $${amount.toLocaleString()}`}
+          {processing ? 'Processing...' : `Pay ${formatCurrencyAmount(amount, currency)}`}
         </CreditCard>
       </PaymentForm>
     </div>

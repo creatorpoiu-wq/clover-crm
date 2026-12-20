@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import PayPalCheckoutButton from "@/components/PayPalCheckoutButton";
 import SquareCheckoutButton from "@/components/SquareCheckoutButton";
+import CurrencySwitcher, { useCurrencyConverter } from "@/components/CurrencySwitcher";
 import MessagesView from "@/components/portal/MessagesView";
 import TimelineShotListView from "@/components/portal/TimelineShotListView";
 import type { ShotListItem, TimelineBlock } from "@/lib/portal-planning-utils";
@@ -82,6 +83,16 @@ export default function ClientPortal() {
   const [applyingPromo, setApplyingPromo] = useState(false);
   const [saveAutoPay, setSaveAutoPay] = useState(true);
   const [startingStripeCheckout, setStartingStripeCheckout] = useState(false);
+  const {
+    currency,
+    setCurrency,
+    fx,
+    enabled: fxEnabled,
+    supportedCurrencies,
+    convert: convertPrice,
+    format: formatPrice,
+    isConverted,
+  } = useCurrencyConverter({ inquiryId });
 
   const showToast = (msg: string, err = false) => {
     setToast({ msg, err });
@@ -318,6 +329,7 @@ export default function ClientPortal() {
           tipAmount: vendor.billingDefaults?.enableTips ? tipAmount : 0,
           promoCode: validatedPromo?.code || "",
           saveAutoPay: Boolean(vendor.enableAutoPay && saveAutoPay),
+          currency,
         }),
       });
       const json = await res.json();
@@ -1245,11 +1257,21 @@ export default function ClientPortal() {
                   <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2 m-0">
                     <DollarSign size={16} style={{ color: brandColor }} /> Payment Schedule &amp; Invoices
                   </h2>
-                  {event.autoPay?.enabled && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
-                      <ShieldCheck size={12} /> Auto-Pay Active ({event.autoPay.brand} •••• {event.autoPay.last4})
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {event.autoPay?.enabled && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
+                        <ShieldCheck size={12} /> Auto-Pay Active ({event.autoPay.brand} •••• {event.autoPay.last4})
+                      </span>
+                    )}
+                    <CurrencySwitcher
+                      currency={currency}
+                      onChange={setCurrency}
+                      supportedCurrencies={supportedCurrencies}
+                      fx={fx}
+                      enabled={fxEnabled}
+                      compact
+                    />
+                  </div>
                 </div>
                 {invoices.length > 0 && (() => {
                   const totalScheduled = invoices.reduce((s: number, i: any) => s + Number(i.Total_Amount || 0), 0);
@@ -1262,11 +1284,11 @@ export default function ClientPortal() {
                     <div className="crm-card p-4 sm:p-5 bg-[#FAF9F6] border-[#E6E3DC] space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-800">
-                          Paid ${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of ${totalScheduled.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          Paid {formatPrice(totalPaid, { decimals: 2 })} of {formatPrice(totalScheduled, { decimals: 2 })}
                         </span>
                         <span className="font-semibold text-slate-600">
                           {remaining > 0
-                            ? `$${remaining.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining`
+                            ? `${formatPrice(remaining, { decimals: 2 })} remaining`
                             : "Paid in full"}
                         </span>
                       </div>
@@ -1295,8 +1317,7 @@ export default function ClientPortal() {
                             {inv.Invoice_Items?.[0]?.Description || `Invoice #${inv.Invoice_ID}`}
                           </div>
                           <div className="text-xs text-slate-500 mt-1 tabular-nums">
-                            Invoice #{inv.Invoice_ID} • Due {formatReadableDate(inv.Due_Date)} • $
-                            {Number(inv.Total_Amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            Invoice #{inv.Invoice_ID} • Due {formatReadableDate(inv.Due_Date)} • {formatPrice(Number(inv.Total_Amount || 0), { decimals: 2 })}
                           </div>
                         </div>
                         <div className="flex items-center justify-between sm:justify-end gap-3">
@@ -1789,44 +1810,61 @@ export default function ClientPortal() {
                       <div className="w-full sm:w-72 space-y-1.5 text-sm">
                         <div className="flex justify-between text-slate-500">
                           <span>Subtotal</span>
-                          <span className="tabular-nums">${pricing.subtotal.toFixed(2)}</span>
+                          <span className="tabular-nums">{formatPrice(pricing.subtotal, { decimals: 2 })}</span>
                         </div>
                         {pricing.discountAmount > 0 && (
                           <div className="flex justify-between text-emerald-700">
                             <span>Promo ({pricing.appliedPromoCode})</span>
-                            <span className="tabular-nums">-${pricing.discountAmount.toFixed(2)}</span>
+                            <span className="tabular-nums">-{formatPrice(pricing.discountAmount, { decimals: 2 })}</span>
                           </div>
                         )}
                         {pricing.taxAmount > 0 && (
                           <div className="flex justify-between text-slate-500">
                             <span>Sales Tax ({pricing.taxRatePct}%)</span>
-                            <span className="tabular-nums">${pricing.taxAmount.toFixed(2)}</span>
+                            <span className="tabular-nums">{formatPrice(pricing.taxAmount, { decimals: 2 })}</span>
                           </div>
                         )}
                         {pricing.lateFeeAmount > 0 && (
                           <div className="flex justify-between text-red-600 font-medium">
                             <span>Late Fee</span>
-                            <span className="tabular-nums">${pricing.lateFeeAmount.toFixed(2)}</span>
+                            <span className="tabular-nums">{formatPrice(pricing.lateFeeAmount, { decimals: 2 })}</span>
                           </div>
                         )}
                         {pricing.tipAmount > 0 && (
                           <div className="flex justify-between text-slate-500">
                             <span>Gratuity / Tip</span>
-                            <span className="tabular-nums">${pricing.tipAmount.toFixed(2)}</span>
+                            <span className="tabular-nums">{formatPrice(pricing.tipAmount, { decimals: 2 })}</span>
                           </div>
                         )}
                         <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-bold text-slate-900">
                           <span>Total</span>
-                          <span className="tabular-nums">${pricing.grandTotal.toFixed(2)}</span>
+                          <div className="text-right">
+                            <span className="tabular-nums">{formatPrice(pricing.grandTotal, { decimals: 2 })}</span>
+                            {isConverted && (
+                              <div className="text-[11px] font-normal text-slate-400 tabular-nums">
+                                ${pricing.grandTotal.toFixed(2)} USD base
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
 
                     {payingInvoice.Status !== "Paid" && (
                       <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 text-center space-y-4">
-                        <h3 className="text-sm font-semibold text-slate-900 m-0">
-                          Complete your payment securely
-                        </h3>
+                        <div className="flex flex-col items-center gap-2">
+                          <h3 className="text-sm font-semibold text-slate-900 m-0">
+                            Complete your payment securely
+                          </h3>
+                          <CurrencySwitcher
+                            currency={currency}
+                            onChange={setCurrency}
+                            supportedCurrencies={supportedCurrencies}
+                            fx={fx}
+                            enabled={fxEnabled}
+                            compact
+                          />
+                        </div>
 
                         {vendor.enableStripe && (
                           <div className="max-w-sm mx-auto space-y-2.5">
@@ -1848,7 +1886,7 @@ export default function ClientPortal() {
                             >
                               {startingStripeCheckout
                                 ? "Opening Secure Checkout..."
-                                : `Pay $${pricing.grandTotal.toFixed(2)} with Card / Apple Pay`}
+                                : `Pay ${formatPrice(pricing.grandTotal, { decimals: 2 })} with Card / Apple Pay`}
                             </button>
                           </div>
                         )}
@@ -1860,6 +1898,7 @@ export default function ClientPortal() {
                             <SquareCheckoutButton
                               appId={vendor.squareAppId}
                               locationId={vendor.squareLocationId}
+                              currency={currency}
                               onSuccess={async (paymentToken) => {
                                 const res = await fetch("/api/portal", {
                                   method: "POST",
@@ -1873,6 +1912,7 @@ export default function ClientPortal() {
                                     payload: {
                                       invoiceId: payingInvoice.Invoice_ID,
                                       squareToken: paymentToken,
+                                      currency,
                                     },
                                   }),
                                 });
@@ -1888,13 +1928,14 @@ export default function ClientPortal() {
                               onError={(err) =>
                                 showToast("Square payment failed: " + err.message, true)
                               }
-                              amount={Number(payingInvoice.Total_Amount)}
+                              amount={convertPrice(Number(payingInvoice.Total_Amount))}
                             />
                           </div>
                         ) : vendor.enablePaypal && vendor.paypalClientId ? (
                           <PayPalCheckoutButton
                             clientId={vendor.paypalClientId}
-                            amount={Number(payingInvoice.Total_Amount)}
+                            amount={convertPrice(Number(payingInvoice.Total_Amount))}
+                            currency={currency}
                             description={`Invoice #${payingInvoice.Invoice_ID}`}
                             onSuccess={handleInvoicePayment}
                             onError={() =>

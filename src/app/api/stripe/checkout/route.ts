@@ -12,6 +12,8 @@ import {
   createStripeCustomer,
   type StripeLineItemInput,
 } from '@/lib/stripe-client';
+import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
+import { getStudioFxRates } from '@/lib/fx-rates-server';
 
 function getServiceClient() {
   return createServiceClient(
@@ -93,6 +95,10 @@ export async function POST(req: NextRequest) {
       const emailMeta = parseEmailSettingsJson(cfg?.Email_Settings);
       const stripeMeta = emailMeta._stripe_config || {};
       const billingDefaults = normalizeBillingDefaults(emailMeta._billing_defaults);
+      const { fx, config: currencyConfig } = await getStudioFxRates(supabase, inquiry.user_id);
+      const requestedCurrency = normalizeCurrencyCode(body?.currency);
+      const chargeCurrency = currencyConfig.enabled ? requestedCurrency : 'USD';
+      const activeFxRate = fx.rates[chargeCurrency] || 1;
 
       if (!stripeMeta.enableStripe || !stripeMeta.stripeSecretKey) {
         return NextResponse.json(
@@ -146,8 +152,8 @@ export async function POST(req: NextRequest) {
           name: `${companyName} — Invoice #${invoice.Invoice_ID}`,
           description: `${inquiry.Service_Type || 'Photography'} Services${
             pricing.appliedPromoCode ? ` (Promo ${pricing.appliedPromoCode} applied)` : ''
-          }`,
-          unitAmountCents: Math.round(pricing.taxableSubtotal * 100),
+          }${chargeCurrency !== 'USD' ? ` · 1 USD = ${activeFxRate.toFixed(4)} ${chargeCurrency}` : ''}`,
+          unitAmountCents: Math.round(convertFromUsd(pricing.taxableSubtotal, chargeCurrency, fx) * 100),
           quantity: 1,
         },
       ];
@@ -155,21 +161,21 @@ export async function POST(req: NextRequest) {
       if (pricing.taxAmount > 0) {
         lineItems.push({
           name: `Sales Tax (${pricing.taxRatePct}%)`,
-          unitAmountCents: Math.round(pricing.taxAmount * 100),
+          unitAmountCents: Math.round(convertFromUsd(pricing.taxAmount, chargeCurrency, fx) * 100),
           quantity: 1,
         });
       }
       if (pricing.lateFeeAmount > 0) {
         lineItems.push({
           name: 'Past-Due Late Fee',
-          unitAmountCents: Math.round(pricing.lateFeeAmount * 100),
+          unitAmountCents: Math.round(convertFromUsd(pricing.lateFeeAmount, chargeCurrency, fx) * 100),
           quantity: 1,
         });
       }
       if (pricing.tipAmount > 0) {
         lineItems.push({
           name: 'Studio Gratuity / Tip',
-          unitAmountCents: Math.round(pricing.tipAmount * 100),
+          unitAmountCents: Math.round(convertFromUsd(pricing.tipAmount, chargeCurrency, fx) * 100),
           quantity: 1,
         });
       }
@@ -182,12 +188,15 @@ export async function POST(req: NextRequest) {
         customerEmail: clientEmail,
         setupFutureUsage: shouldSaveCard ? 'off_session' : null,
         lineItems,
+        currency: chargeCurrency.toLowerCase(),
         metadata: {
           kind: 'invoice',
           userId: inquiry.user_id,
           inquiryId: String(inquiryId),
           invoiceId: String(invoice.Invoice_ID),
           saveAutoPay: shouldSaveCard ? 'true' : 'false',
+          currency: chargeCurrency,
+          fxRate: String(activeFxRate),
           taxAmount: String(pricing.taxAmount),
           tipAmount: String(pricing.tipAmount),
           lateFeeAmount: String(pricing.lateFeeAmount),
@@ -285,6 +294,17 @@ export async function POST(req: NextRequest) {
         availablePromoCodes: combinedPromos,
       });
 
+      const { fx: storeFx, config: storeCurrencyConfig } = await getStudioFxRates(supabase, gallery.User_ID);
+      const storeCurrency = storeCurrencyConfig.enabled
+        ? normalizeCurrencyCode(body?.currency)
+        : 'USD';
+      const storeFxRate = storeFx.rates[storeCurrency] || 1;
+      const convertedStoreTotal = convertFromUsd(
+        pricing.taxableSubtotal + pricing.taxAmount,
+        storeCurrency,
+        storeFx
+      );
+
       const lineItems: StripeLineItemInput[] = [
         {
           name: `${cfg?.Company_Name || 'Studio'} Print Store (${gallery.Client_Name || gallery.Title})`,
@@ -292,7 +312,7 @@ export async function POST(req: NextRequest) {
             .map((it: any) => `${it.quantity}× ${it.productName} (${it.variantLabel})`)
             .join(', ')
             .slice(0, 240),
-          unitAmountCents: Math.round((pricing.taxableSubtotal + pricing.taxAmount) * 100),
+          unitAmountCents: Math.round(convertedStoreTotal * 100),
           quantity: 1,
         },
       ];
@@ -303,12 +323,15 @@ export async function POST(req: NextRequest) {
         cancelUrl: `${origin}/gallery/${encodeURIComponent(String(gallerySlug))}/store?payment=cancelled`,
         customerEmail: orderRecord.clientEmail || undefined,
         lineItems,
+        currency: storeCurrency.toLowerCase(),
         metadata: {
           kind: 'store_order',
           userId: gallery.User_ID,
           galleryId: String(gallery.Gallery_ID),
           orderId: String(orderId),
           tableOrderNumericId: String(orderRecord.tableOrderId || '').replace('ORD-', ''),
+          currency: storeCurrency,
+          fxRate: String(storeFxRate),
         },
       });
 
@@ -358,17 +381,25 @@ export async function POST(req: NextRequest) {
         ? Number(prot.extraPhotoPrice) || 15
         : Number(prot.fullGalleryDigitalPrice) || 149;
 
+      const { fx: unlockFx, config: unlockCurrencyConfig } = await getStudioFxRates(supabase, gallery.User_ID);
+      const unlockCurrency = unlockCurrencyConfig.enabled
+        ? normalizeCurrencyCode(body?.currency)
+        : 'USD';
+      const unlockFxRate = unlockFx.rates[unlockCurrency] || 1;
+      const convertedUnlockAmount = convertFromUsd(amount, unlockCurrency, unlockFx);
+
       const session = await createStripeCheckoutSession({
         secretKey: stripeMeta.stripeSecretKey,
         successUrl: `${origin}/gallery/${encodeURIComponent(String(slug))}?stripe_session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${origin}/gallery/${encodeURIComponent(String(slug))}?unlock=cancelled`,
         customerEmail: email ? String(email).trim() : undefined,
+        currency: unlockCurrency.toLowerCase(),
         lineItems: [
           {
             name: isSingle
               ? `High-Res Digital Photo — ${gallery.Client_Name || gallery.Title}`
               : `Full Gallery Digital Download — ${gallery.Client_Name || gallery.Title}`,
-            unitAmountCents: Math.round(amount * 100),
+            unitAmountCents: Math.round(convertedUnlockAmount * 100),
             quantity: 1,
           },
         ],
@@ -378,6 +409,8 @@ export async function POST(req: NextRequest) {
           galleryId: String(gallery.Gallery_ID),
           email: String(email || '').trim().toLowerCase(),
           mediaId: isSingle ? String(mediaId) : 'all',
+          currency: unlockCurrency,
+          fxRate: String(unlockFxRate),
         },
       });
 

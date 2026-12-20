@@ -7,6 +7,11 @@ import { createClient } from "@/utils/supabase/client";
 import ImageDropzone from "@/components/ui/ImageDropzone";
 import MacWidgetSettingsCard from "@/components/settings/MacWidgetSettingsCard";
 import { DEFAULT_BILLING_DEFAULTS, type StudioBillingDefaults } from "@/lib/invoice-pricing";
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  type FxRatesSnapshot,
+  type StudioCurrencyConfig,
+} from "@/lib/currency";
 
 function SettingsInner() {
   const [companyName, setCompanyName] = useState("");
@@ -76,6 +81,8 @@ function SettingsInner() {
   const [hasStripeSecretKey, setHasStripeSecretKey] = useState(false);
   const [hasStripeWebhookSecret, setHasStripeWebhookSecret] = useState(false);
   const [billingDefaults, setBillingDefaults] = useState<StudioBillingDefaults>(DEFAULT_BILLING_DEFAULTS);
+  const [currencyConfig, setCurrencyConfig] = useState<StudioCurrencyConfig>(DEFAULT_CURRENCY_CONFIG);
+  const [liveFx, setLiveFx] = useState<FxRatesSnapshot | null>(null);
   const [newPromoCode, setNewPromoCode] = useState("");
   const [newPromoType, setNewPromoType] = useState<"percent" | "fixed">("percent");
   const [newPromoValue, setNewPromoValue] = useState("10");
@@ -132,6 +139,9 @@ function SettingsInner() {
           if (data.config.billingDefaults) {
             setBillingDefaults(data.config.billingDefaults);
           }
+          if (data.config.currencyConfig) {
+            setCurrencyConfig(data.config.currencyConfig);
+          }
           if (data.config.customDomain) {
             setCustomDomain(data.config.customDomain);
             handleCheckDomain(data.config.customDomain);
@@ -139,6 +149,14 @@ function SettingsInner() {
         }
       })
       .finally(() => setLoading(false));
+
+    // Fetch live FX preview
+    fetch("/api/fx-rates")
+      .then(res => res.json())
+      .then(data => {
+        if (data?.success && data.fx) setLiveFx(data.fx);
+      })
+      .catch(() => {});
 
     // Fetch user's current login email
     const supabase = createClient();
@@ -201,6 +219,7 @@ function SettingsInner() {
           ...(stripeSecretKey.trim() ? { stripeSecretKey: stripeSecretKey.trim() } : {}),
           ...(stripeWebhookSecret.trim() ? { stripeWebhookSecret: stripeWebhookSecret.trim() } : {}),
           billingDefaults,
+          currencyConfig,
         })
       });
       if (res.ok) {
@@ -212,6 +231,12 @@ function SettingsInner() {
           setHasStripeWebhookSecret(true);
           setStripeWebhookSecret("");
         }
+        fetch("/api/fx-rates")
+          .then(r => r.json())
+          .then(d => {
+            if (d?.success && d.fx) setLiveFx(d.fx);
+          })
+          .catch(() => {});
         setMessage({ type: "success", text: "Settings saved successfully!" });
       }
       else setMessage({ type: "error", text: "Failed to save settings." });
@@ -1085,6 +1110,130 @@ function SettingsInner() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Multi-Currency Converter & RBC Daily FX Rate */}
+            <div style={{ marginBottom: '2rem', paddingBottom: '1.5rem', borderBottom: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                <div>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>Multi-Currency Converter (USD / CAD / GBP)</h3>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--muted)', margin: '4px 0 0' }}>
+                    Quotes stay stored in USD. Clients can switch to CAD or GBP using the daily Bank of Canada rate + RBC bank spread (or your manual daily RBC override).
+                  </p>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  <input
+                    type="checkbox"
+                    checked={currencyConfig.enabled}
+                    onChange={e => setCurrencyConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                  />
+                  Enable Converter
+                </label>
+              </div>
+
+              {liveFx && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '10px 14px', borderRadius: 10, background: 'var(--bg-subtle, #f8fafc)', border: '1px solid var(--border)', marginBottom: 14, fontSize: 12.5 }}>
+                  <div>
+                    <span style={{ color: 'var(--muted)', fontWeight: 600 }}>Active CAD Rate: </span>
+                    <strong style={{ color: 'var(--foreground)' }}>1 USD = {liveFx.rates.CAD.toFixed(4)} CAD</strong>
+                    <span style={{ color: 'var(--muted)', marginLeft: 6 }}>(BoC mid: {liveFx.midMarketRates.CAD.toFixed(4)})</span>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--muted)', fontWeight: 600 }}>Active GBP Rate: </span>
+                    <strong style={{ color: 'var(--foreground)' }}>1 USD = {liveFx.rates.GBP.toFixed(4)} GBP</strong>
+                    <span style={{ color: 'var(--muted)', marginLeft: 6 }}>(BoC mid: {liveFx.midMarketRates.GBP.toFixed(4)})</span>
+                  </div>
+                  <div style={{ color: 'var(--muted)', width: '100%', fontSize: 11.5 }}>
+                    Source: {liveFx.source} · As of {liveFx.asOfDate}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>RBC Bank Spread (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="15"
+                    step="0.1"
+                    style={inputStyle}
+                    value={currencyConfig.rbcSpreadPct}
+                    onChange={e =>
+                      setCurrencyConfig(prev => ({
+                        ...prev,
+                        rbcSpreadPct: Math.max(0, Math.min(15, Number(e.target.value) || 0)),
+                      }))
+                    }
+                  />
+                  <p style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: 4 }}>
+                    RBC retail FX typically adds ~2.5% over Bank of Canada mid-market.
+                  </p>
+                </div>
+                <div>
+                  <label style={labelStyle}>Manual Daily RBC CAD Override (optional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    style={inputStyle}
+                    value={currencyConfig.manualCadRate ?? ''}
+                    placeholder={liveFx ? `Auto (${liveFx.rates.CAD.toFixed(4)})` : 'e.g. 1.4350'}
+                    onChange={e =>
+                      setCurrencyConfig(prev => ({
+                        ...prev,
+                        manualCadRate: e.target.value.trim() === '' ? null : Number(e.target.value),
+                        manualRateDate: new Date().toISOString().slice(0, 10),
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Manual Daily GBP Override (optional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    style={inputStyle}
+                    value={currencyConfig.manualGbpRate ?? ''}
+                    placeholder={liveFx ? `Auto (${liveFx.rates.GBP.toFixed(4)})` : 'e.g. 0.8100'}
+                    onChange={e =>
+                      setCurrencyConfig(prev => ({
+                        ...prev,
+                        manualGbpRate: e.target.value.trim() === '' ? null : Number(e.target.value),
+                        manualRateDate: new Date().toISOString().slice(0, 10),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {(currencyConfig.manualCadRate !== null || currencyConfig.manualGbpRate !== null) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrencyConfig(prev => ({
+                      ...prev,
+                      manualCadRate: null,
+                      manualGbpRate: null,
+                      manualRateDate: null,
+                    }))
+                  }
+                  style={{
+                    marginTop: 10,
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--primary)',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  Clear manual overrides (return to auto daily Bank of Canada + RBC spread)
+                </button>
+              )}
             </div>
 
             <div>

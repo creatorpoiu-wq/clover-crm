@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import DynamicMockup from "@/components/store/DynamicMockup";
+import CurrencySwitcher, { useCurrencyConverter } from "@/components/CurrencySwitcher";
 import {
   STORE_CATEGORIES,
   parseStoreProduct,
@@ -37,6 +38,14 @@ interface GalleryPhoto {
 export default function Storefront() {
   const params = useParams();
   const slug = params.slug as string;
+  const {
+    currency,
+    setCurrency,
+    fx,
+    enabled: fxEnabled,
+    supportedCurrencies,
+    format: formatPrice,
+  } = useCurrencyConverter({ gallerySlug: slug });
 
   const [gallery, setGallery] = useState<any>(null);
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
@@ -318,6 +327,7 @@ export default function Storefront() {
             gallerySlug: slug,
             orderId: data.orderId,
             couponCode: appliedCoupon?.code || "",
+            currency,
           }),
         });
         const stripeJson = await stripeRes.json();
@@ -454,6 +464,16 @@ export default function Storefront() {
           <p className="text-sm text-stone-500 m-0">
             Select any favorite photograph below to preview museum-quality prints, framed wall art, and keepsake albums.
           </p>
+          <div className="mt-4 flex justify-center">
+            <CurrencySwitcher
+              currency={currency}
+              onChange={setCurrency}
+              supportedCurrencies={supportedCurrencies}
+              fx={fx}
+              enabled={fxEnabled}
+              compact
+            />
+          </div>
         </div>
 
         {/* Gallery Photo Selector Strip */}
@@ -585,7 +605,7 @@ export default function Storefront() {
                                 {product.Name}
                               </h4>
                               <span className="text-sm font-extrabold text-stone-900 tabular-nums shrink-0">
-                                ${Number(price).toFixed(2)}
+                                {formatPrice(Number(price), { decimals: 2 })}
                               </span>
                             </div>
                             {product.Description && (
@@ -640,8 +660,8 @@ export default function Storefront() {
                               </>
                             ) : (
                               <>
-                                <ShoppingBag size={14} /> Add to Cart • $
-                                {Number(price).toFixed(2)}
+                                <ShoppingBag size={14} /> Add to Cart •{" "}
+                                {formatPrice(Number(price), { decimals: 2 })}
                               </>
                             )}
                           </button>
@@ -681,7 +701,7 @@ export default function Storefront() {
               >
                 {justAddedId === "digital-single"
                   ? "Added!"
-                  : `Add • $${(publicSettings?.digitalPricing?.singlePhotoPrice || 15).toFixed(2)}`}
+                  : `Add • ${formatPrice(publicSettings?.digitalPricing?.singlePhotoPrice || 15, { decimals: 2 })}`}
               </button>
             </article>
             <article className="bg-white rounded-2xl border border-stone-200/90 p-5 flex items-center justify-between gap-4 shadow-xs">
@@ -700,7 +720,7 @@ export default function Storefront() {
               >
                 {justAddedId === "digital-full"
                   ? "Added!"
-                  : `Unlock All • $${(publicSettings?.digitalPricing?.fullGalleryPrice || 149).toFixed(2)}`}
+                  : `Unlock All • ${formatPrice(publicSettings?.digitalPricing?.fullGalleryPrice || 149, { decimals: 2 })}`}
               </button>
             </article>
           </div>
@@ -937,7 +957,7 @@ export default function Storefront() {
                   {couponError && <p className="text-[11px] text-red-600 m-0">{couponError}</p>}
                   {appliedCoupon && (
                     <p className="text-[11px] text-emerald-700 font-semibold m-0">
-                      Coupon {appliedCoupon.code} applied (-${cartPricing.discountAmount.toFixed(2)})
+                      Coupon {appliedCoupon.code} applied (-{formatPrice(cartPricing.discountAmount, { decimals: 2 })})
                     </p>
                   )}
                 </div>
@@ -945,24 +965,24 @@ export default function Storefront() {
                 <div className="space-y-1 text-xs text-stone-600">
                   <div className="flex justify-between">
                     <span>Subtotal ({cartItemCount} {cartItemCount === 1 ? "item" : "items"})</span>
-                    <span className="tabular-nums">${cartPricing.subtotal.toFixed(2)}</span>
+                    <span className="tabular-nums">{formatPrice(cartPricing.subtotal, { decimals: 2 })}</span>
                   </div>
                   {cartPricing.discountAmount > 0 && (
                     <div className="flex justify-between text-emerald-700 font-semibold">
                       <span>Discount ({cartPricing.appliedPromoCode})</span>
-                      <span className="tabular-nums">-${cartPricing.discountAmount.toFixed(2)}</span>
+                      <span className="tabular-nums">-{formatPrice(cartPricing.discountAmount, { decimals: 2 })}</span>
                     </div>
                   )}
                   {cartPricing.taxAmount > 0 && (
                     <div className="flex justify-between">
                       <span>Tax ({cartPricing.taxRatePct}%)</span>
-                      <span className="tabular-nums">${cartPricing.taxAmount.toFixed(2)}</span>
+                      <span className="tabular-nums">{formatPrice(cartPricing.taxAmount, { decimals: 2 })}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between text-sm pt-1.5 border-t border-stone-200">
                     <span className="font-bold text-stone-900">Total</span>
                     <span className="text-lg font-extrabold text-stone-900 tabular-nums">
-                      ${cartPricing.grandTotal.toFixed(2)}
+                      {formatPrice(cartPricing.grandTotal, { decimals: 2 })}
                     </span>
                   </div>
                 </div>
@@ -975,7 +995,7 @@ export default function Storefront() {
                   {isSubmittingOrder
                     ? "Processing…"
                     : publicSettings?.enableStripe
-                      ? `Checkout & Pay $${cartPricing.grandTotal.toFixed(2)}`
+                      ? `Checkout & Pay ${formatPrice(cartPricing.grandTotal, { decimals: 2 })}`
                       : "Place Print Order"}
                 </button>
               </div>
