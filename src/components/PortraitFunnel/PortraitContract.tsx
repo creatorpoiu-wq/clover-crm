@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { FileText, ArrowRight, ArrowLeft, AlertCircle } from 'lucide-react';
 import SignaturePad from 'signature_pad';
 import { processContractVariables, syncContractFormDOM, validateRequiredInputs } from '@/lib/processContract';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 
 interface PortraitContractProps {
   userId: string;
@@ -197,7 +198,7 @@ export default function PortraitContract({
         {loading ? (
           <div style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>Loading contract details...</div>
         ) : template ? (
-          <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: getProcessedHtml() }} />
+          <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: sanitizeHtml(getProcessedHtml()) }} />
         ) : (
           <>
             <h3 style={{ fontWeight: 700, color: '#1e293b', fontSize: '1rem', marginBottom: '1rem' }}>1. Scope of Work</h3>

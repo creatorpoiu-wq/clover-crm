@@ -1,26 +1,32 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/utils/supabase/server';
 import { getStudioFxRates } from '@/lib/fx-rates-server';
-
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function GET(req: NextRequest) {
   try {
+    const rl = await checkRateLimit(req, {
+      key: 'fx-rates',
+      limit: 120,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests.' },
+        { status: 429 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     let userId = searchParams.get('userId') || null;
     const businessSlug = searchParams.get('businessSlug') || searchParams.get('slug') || null;
     const gallerySlug = searchParams.get('gallerySlug') || null;
     const inquiryIdParam = searchParams.get('inquiryId') || null;
 
-    const supabase = getServiceClient();
+    const supabase = getSupabaseAdmin();
 
     if (!userId && gallerySlug) {
       const { data: gallery } = await supabase
@@ -96,9 +102,8 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error('[FX Rates API Error]:', error);
-    const message = error instanceof Error ? error.message : 'Unable to fetch FX rates';
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: 'Unable to fetch FX rates.' },
       { status: 500 }
     );
   }

@@ -1,13 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
 import twilio from 'twilio';
-
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 function last10Digits(phone: string): string {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -35,7 +28,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const supabase = getServiceClient();
+    const supabase = getSupabaseAdmin();
     const toDigits = last10Digits(toPhone);
     const fromDigits = last10Digits(fromPhone);
 
@@ -57,21 +50,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Verify Twilio webhook signature when Auth Token & signature header are present
+    // Fail closed: ALWAYS require a valid Twilio cryptographic signature
     const twilioSig = req.headers.get('x-twilio-signature');
-    if (twilioSig && ownerConfig.Twilio_Auth_Token) {
-      const host = req.headers.get('host') || '';
-      const proto = req.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
-      const fullUrl = `${proto}://${host}${new URL(req.url).pathname}`;
-      const isValid = twilio.validateRequest(
-        ownerConfig.Twilio_Auth_Token,
-        twilioSig,
-        fullUrl,
-        params
-      );
-      if (!isValid) {
-        return new NextResponse('Forbidden', { status: 403 });
-      }
+    if (!twilioSig || !ownerConfig.Twilio_Auth_Token) {
+      return new NextResponse('Forbidden', { status: 403 });
+    }
+    const host = req.headers.get('host') || '';
+    const proto = req.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
+    const fullUrl = `${proto}://${host}${new URL(req.url).pathname}`;
+    const isValid = twilio.validateRequest(
+      ownerConfig.Twilio_Auth_Token,
+      twilioSig,
+      fullUrl,
+      params
+    );
+    if (!isValid) {
+      return new NextResponse('Forbidden', { status: 403 });
     }
 
     // Match contact by last 10 phone digits within studio

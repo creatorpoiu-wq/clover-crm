@@ -6,6 +6,7 @@ import { getEmbedUrl } from '@/utils/embed';
 import PaymentInstruction from '@/components/PaymentInstruction';
 import PayPalCheckoutButton from '@/components/PayPalCheckoutButton';
 import { processContractVariables, syncContractFormDOM, validateRequiredInputs } from '@/lib/processContract';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 
 interface TimeSlot {
   Slot_ID: number;
@@ -1114,7 +1115,7 @@ export default function BookSessionPage({ params }: { params: Promise<{ business
                 onChange={() => syncContractFormDOM(contractContainerRef.current)}
                 onInput={() => syncContractFormDOM(contractContainerRef.current)}
                 style={{ backgroundColor: '#f8fafc', padding: '1.5rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', fontSize: '0.85rem', color: '#334155', lineHeight: 1.6, maxHeight: '300px', overflowY: 'auto', marginBottom: '1.5rem' }}
-                dangerouslySetInnerHTML={{ __html: getProcessedContractHtml() }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(getProcessedContractHtml()) }}
               />
               
               <div>

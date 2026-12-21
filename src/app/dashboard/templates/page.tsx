@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 import {
   Check,
   Copy,
@@ -1369,7 +1370,7 @@ export default function TemplatesPage() {
               <div className="bg-white p-6 sm:p-8 rounded-xl border border-slate-200 shadow-xs">
                 <div
                   className="prose prose-sm max-w-none text-slate-700"
-                  dangerouslySetInnerHTML={{ __html: previewTarget.html }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(previewTarget.html) }}
                 />
               </div>
             </div>

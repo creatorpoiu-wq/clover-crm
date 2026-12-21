@@ -1,30 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { z } from 'zod';
 import { runAutomations } from '@/lib/automationEngine';
 import { sanitizeFormSubmissionRecord } from '@/utils/inquiryParser';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createServiceClient(url, key);
-}
+const publicFormSchema = z.object({
+  formId: z.union([z.string().min(1).max(128), z.number().int().positive()]),
+  formData: z.record(z.string(), z.any()),
+  _hp: z.string().optional().nullable(),
+});
 
 export async function POST(req: NextRequest) {
   try {
-    // We use service client because the submitter is unauthenticated
-    const supabase = getServiceClient();
-    const payload = await req.json();
+    const rl = await checkRateLimit(req, {
+      key: 'public-forms-submit',
+      limit: 20,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many submissions. Please try again later.' },
+        { status: 429 }
+      );
+    }
 
-    const { formId, formData, _hp } = payload;
+    // We use service client because the submitter is unauthenticated
+    const supabase = getSupabaseAdmin();
+    const rawPayload = await req.json().catch(() => null);
+    const parsed = publicFormSchema.safeParse(rawPayload);
+    if (!parsed.success) {
+      return NextResponse.json({ success: false, error: 'Invalid form submission.' }, { status: 400 });
+    }
+
+    const { formId, formData, _hp } = parsed.data;
     
     // Honeypot check - if a bot filled this out, silently accept but do nothing
     if (_hp) {
       console.log('Spam trapped via honeypot:', { formId });
       return NextResponse.json({ success: true });
-    }
-
-    if (!formId || !formData) {
-      return NextResponse.json({ success: false, error: 'Missing formId or formData' }, { status: 400 });
     }
 
     // Strip internal fields like _style_config from the submission data

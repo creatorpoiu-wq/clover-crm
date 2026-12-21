@@ -6,6 +6,7 @@ import SignaturePad from "signature_pad";
 import { CheckCircle2, AlertTriangle, PenTool, Printer, Users, Copy, Check, ShieldCheck } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
 import { printContractPdf } from "@/lib/pdf-document";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 import {
   syncContractFormDOM,
   validateRequiredInputs,
@@ -426,7 +427,7 @@ export default function SignPage() {
           className={`crm-card p-5 sm:p-10 font-serif text-sm sm:text-[15px] leading-relaxed text-slate-800 overflow-x-auto ${
             alreadySigned ? "pointer-events-none select-text" : ""
           }`}
-          dangerouslySetInnerHTML={{ __html: contract?.Contract_Text || "" }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(contract?.Contract_Text || "") }}
         />
 
         {/* Signatures Panel */}

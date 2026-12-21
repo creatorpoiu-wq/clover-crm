@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 import {
   CheckCircle2,
   Clock,
@@ -158,7 +159,7 @@ export default function CampaignPreviewModal({
             <div
               className="p-5 text-sm leading-relaxed text-slate-700 break-words"
               dangerouslySetInnerHTML={{
-                __html: renderCampaignPreviewHtml(campaign.body_html || "", "Jodi"),
+                __html: sanitizeHtml(renderCampaignPreviewHtml(campaign.body_html || "", "Jodi")),
               }}
             />
           </div>

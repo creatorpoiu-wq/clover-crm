@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 import {
   Bold,
   CornerDownLeft,
@@ -272,7 +273,7 @@ export default function CampaignEmailComposer({
             <div
               className="p-5 sm:p-6 text-sm leading-relaxed text-slate-700 space-y-2 break-words"
               dangerouslySetInnerHTML={{
-                __html: renderCampaignPreviewHtml(body, sampleName),
+                __html: sanitizeHtml(renderCampaignPreviewHtml(body, sampleName)),
               }}
             />
           </div>

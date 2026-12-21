@@ -1,6 +1,26 @@
 import { NextResponse } from 'next/server';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { z } from 'zod';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_RECEIPT_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'heif',
+  'pdf',
+]);
+
+const uploadReceiptSchema = z.object({
+  filename: z.string().trim().min(1).max(200),
+  contentType: z.string().trim().min(1).max(100),
+  fileSize: z.number().int().positive().max(MAX_RECEIPT_BYTES).optional(),
+});
 
 function getR2Client() {
   const accountId = process.env.R2_ACCOUNT_ID;
@@ -33,17 +53,41 @@ const ALLOWED_RECEIPT_MIME_TYPES = new Set([
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { filename, contentType } = body;
-
-    if (!filename || !contentType) {
-      return NextResponse.json({ success: false, error: 'Missing required parameters (filename, contentType)' }, { status: 400 });
+    const rl = await checkRateLimit(request, {
+      key: 'upload-receipt',
+      limit: 15,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many upload requests. Please try again later.' },
+        { status: 429 }
+      );
     }
 
-    const normalizedMime = String(contentType).toLowerCase().split(';')[0].trim();
+    const rawBody = await request.json().catch(() => null);
+    const parsed = uploadReceiptSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid upload request parameters.' },
+        { status: 400 }
+      );
+    }
+
+    const { filename, contentType, fileSize } = parsed.data;
+
+    const normalizedMime = contentType.toLowerCase().split(';')[0].trim();
     if (!ALLOWED_RECEIPT_MIME_TYPES.has(normalizedMime)) {
       return NextResponse.json(
         { success: false, error: 'Unsupported file type. Please upload a JPEG, PNG, WEBP, HEIC, or PDF receipt.' },
+        { status: 400 }
+      );
+    }
+
+    const ext = filename.split('.').pop()?.toLowerCase() || '';
+    if (!ALLOWED_RECEIPT_EXTENSIONS.has(ext)) {
+      return NextResponse.json(
+        { success: false, error: 'Unsupported file extension.' },
         { status: 400 }
       );
     }
@@ -53,7 +97,7 @@ export async function POST(request: Request) {
       throw new Error('R2_BUCKET_NAME environment variable is not defined.');
     }
 
-    const r3Client = getR2Client();
+    const r2Client = getR2Client();
 
     // Sanitize original filename
     const sanitizedName = filename
@@ -68,11 +112,12 @@ export async function POST(request: Request) {
     const command = new PutObjectCommand({
       Bucket: bucketName,
       Key: key,
-      ContentType: contentType,
+      ContentType: normalizedMime,
+      ...(fileSize ? { ContentLength: fileSize } : {}),
     });
 
-    // Generate presigned PUT URL valid for 1 hour
-    const uploadUrl = await getSignedUrl(r3Client, command, { expiresIn: 3600 });
+    // Short-lived presigned PUT URL (10 minutes)
+    const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: 600 });
 
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_SITE_URL || '';
     const publicUrl = `${baseUrl}/api/r2?key=${encodeURIComponent(key)}`;
@@ -83,8 +128,11 @@ export async function POST(request: Request) {
       publicUrl,
       key,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('R2 upload endpoint error:', err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: 'Unable to prepare receipt upload.' },
+      { status: 500 }
+    );
   }
 }

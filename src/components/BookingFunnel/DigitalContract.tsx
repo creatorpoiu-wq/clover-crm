@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { PenTool, Wand2 } from 'lucide-react';
 import SignaturePad from 'signature_pad';
 import { processContractVariables, syncContractFormDOM, validateRequiredInputs } from '@/lib/processContract';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 
 interface Props {
   questionnaire: any;
@@ -281,7 +282,7 @@ export default function DigitalContract({ questionnaire, pkg, addons, signature,
       >
         
         {template ? (
-          <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: getProcessedHtml() }} />
+          <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: sanitizeHtml(getProcessedHtml()) }} />
         ) : (
           <>
             <div style={{ textAlign: 'center', marginBottom: 40, borderBottom: '2px solid #111827', paddingBottom: 20 }}>

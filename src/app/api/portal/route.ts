@@ -1,10 +1,11 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/utils/supabase/server';
 import { SquareClient, SquareEnvironment } from 'square';
 import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
 import { getStudioFxRates } from '@/lib/fx-rates-server';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 import crypto from 'crypto';
 import {
   ensurePortalPin,
@@ -21,17 +22,21 @@ import {
   normalizeBillingDefaults,
 } from '@/lib/invoice-pricing';
 
-// Service role client — bypasses RLS for public read access
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY! || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
-
 export async function GET(req: NextRequest) {
   try {
-    const supabase = getServiceClient();
+    const rl = await checkRateLimit(req, {
+      key: 'portal-get',
+      limit: 60,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests. Please wait a few minutes and try again.' },
+        { status: 429 }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
     const { searchParams } = new URL(req.url);
     const inquiryId = searchParams.get('inquiryId');
 
@@ -219,15 +224,27 @@ export async function GET(req: NextRequest) {
       }
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Portal API GET Error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to load portal data.' }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = getServiceClient();
+    const rl = await checkRateLimit(req, {
+      key: 'portal-post',
+      limit: 30,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests. Please wait a few minutes and try again.' },
+        { status: 429 }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
     const body = await req.json();
     const { action, inquiryId, payload } = body;
 
@@ -501,8 +518,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Portal API Action Error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to process portal action.' }, { status: 500 });
   }
 }

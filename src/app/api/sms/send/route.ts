@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import twilio from 'twilio';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+const sendSmsSchema = z.object({
+  contactId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).optional().nullable(),
+  inquiryId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
+  to: z.string().max(40).optional().nullable(),
+  body: z.string().trim().min(1).max(1600),
+});
 
 function normalizeE164(raw: string): string {
   const trimmed = String(raw || '').trim();
@@ -23,14 +32,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { contactId, inquiryId, to, body } = await req.json();
-    const cleanBody = String(body || '').trim();
-    if (!cleanBody || !inquiryId) {
+    const rl = await checkRateLimit(req, {
+      key: `sms-send:${user.id}`,
+      limit: 40,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
       return NextResponse.json(
-        { success: false, error: 'Missing inquiryId or SMS body' },
+        { success: false, error: 'Too many SMS messages sent recently. Please try again shortly.' },
+        { status: 429 }
+      );
+    }
+
+    const rawBody = await req.json().catch(() => null);
+    const parsed = sendSmsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid SMS request payload.' },
         { status: 400 }
       );
     }
+    const { contactId, inquiryId, to, body: cleanBody } = parsed.data;
 
     const [{ data: config }, contactRes] = await Promise.all([
       supabase

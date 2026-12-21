@@ -1,20 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import nodemailer from 'nodemailer';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 import { signCommTrackToken } from '@/lib/comm-tracking';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+const sendEmailSchema = z.object({
+  contactId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
+  templateId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).optional().nullable(),
+  subject: z.string().max(500).optional().nullable(),
+  body: z.string().max(100_000).optional().nullable(),
+  attachments: z.array(z.any()).max(10).optional().nullable(),
+  communicationId: z.union([z.number(), z.string()]).optional().nullable(),
+});
 
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
-    const { contactId, templateId, subject, body, attachments, communicationId } = await req.json();
-    
-    if (!contactId) {
-      return NextResponse.json({ success: false, error: 'Missing contactId' }, { status: 400 });
-    }
-
     const { data: userAuth } = await supabase.auth.getUser();
     if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
+    const rl = await checkRateLimit(req, {
+      key: `send-email:${userAuth.user.id}`,
+      limit: 60,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many emails sent recently. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
+
+    const rawBody = await req.json().catch(() => null);
+    const parsed = sendEmailSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ success: false, error: 'Invalid email request payload.' }, { status: 400 });
+    }
+    const { contactId, templateId, subject, body, attachments, communicationId } = parsed.data;
 
     // 1. Get contact email and name (scoped to current user)
     const { data: contact, error: contactError } = await supabase
@@ -38,6 +62,7 @@ export async function POST(req: NextRequest) {
         .from('EmailTemplates')
         .select('Subject, Body')
         .eq('Template_ID', templateId)
+        .eq('user_id', userAuth.user.id)
         .single();
 
       if (templateError || !template) {

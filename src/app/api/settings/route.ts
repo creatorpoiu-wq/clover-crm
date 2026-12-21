@@ -92,15 +92,18 @@ export async function GET() {
         currencyConfig,
       }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Settings API Error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to load settings.' }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
+    const { data: userAuth } = await supabase.auth.getUser();
+    if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+
     const body = await req.json();
     const {
       companyName,
@@ -135,10 +138,6 @@ export async function POST(req: NextRequest) {
       currencyConfig,
     } = body;
     
-    // Check if the user has an AppConfig row
-    const { data: userAuth } = await supabase.auth.getUser();
-    if (!userAuth.user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-
     const { data: existing } = await supabase
       .from('AppConfig')
       .select('Config_ID, Email_Settings')
@@ -248,8 +247,8 @@ export async function POST(req: NextRequest) {
 
     if (error) throw error;
     return NextResponse.json({ success: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Settings API POST Error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to save settings.' }, { status: 500 });
   }
 }

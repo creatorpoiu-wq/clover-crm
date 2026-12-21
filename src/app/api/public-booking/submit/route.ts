@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { z } from 'zod';
 import { wrapWithGlobalBranding } from '@/lib/email-renderer';
 import { slugifyName } from '@/lib/slugify';
 import { generatePortalPin, getPortalPinFromData, mergePortalPin } from '@/lib/portal-pin';
@@ -7,20 +7,73 @@ import { createPaidBookingInvoices } from '@/lib/booking-invoice';
 import { SquareClient, SquareEnvironment } from 'square';
 import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
 import { getStudioFxRates } from '@/lib/fx-rates-server';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 import crypto from 'crypto';
 
-// The booking submission is PUBLIC — clients access it without a login session.
-// We use the service role key to bypass RLS for reading/writing the CRM data.
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createServiceClient(url, key);
-}
+const publicBookingSchema = z.object({
+  userId: z.string().min(1).max(128).optional().nullable(),
+  inquiryId: z.union([z.string(), z.number()]).optional().nullable(),
+  contractId: z.union([z.string(), z.number()]).optional().nullable(),
+  proposalId: z.union([z.string(), z.number()]).optional().nullable(),
+  questionnaire: z.record(z.string(), z.any()).optional().default({}),
+  pkg: z.record(z.string(), z.any()).optional().nullable(),
+  addons: z.array(z.record(z.string(), z.any())).optional().default([]),
+  signature: z.string().max(500_000).optional().nullable(),
+  contractHtml: z.string().max(500_000).optional().nullable(),
+  totalAmount: z.union([z.number(), z.string()]).optional().nullable(),
+  depositAmount: z.union([z.number(), z.string()]).optional().nullable(),
+  currency: z.string().max(8).optional().nullable(),
+  paymentChoice: z.string().max(32).optional().nullable(),
+  paymentMethod: z.string().max(64).optional().nullable(),
+  _hp: z.string().optional().nullable(),
+  receiptUrl: z.string().max(2048).optional().nullable(),
+  squareToken: z.string().max(512).optional().nullable(),
+});
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = getServiceClient();
-    const { userId, inquiryId: rawIncomingInquiryId, contractId, proposalId, questionnaire, pkg, addons, signature, contractHtml, totalAmount, depositAmount, currency, paymentChoice, paymentMethod, _hp, receiptUrl, squareToken } = await req.json();
+    const rl = await checkRateLimit(req, {
+      key: 'public-booking-submit',
+      limit: 20,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many booking attempts. Please try again later.' },
+        { status: 429 }
+      );
+    }
+
+    const rawJson = await req.json().catch(() => null);
+    const parsed = publicBookingSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid booking submission payload.' },
+        { status: 400 }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
+    const {
+      userId,
+      inquiryId: rawIncomingInquiryId,
+      contractId,
+      proposalId,
+      questionnaire,
+      pkg,
+      addons,
+      signature,
+      contractHtml,
+      totalAmount: clientTotalAmount,
+      depositAmount: clientDepositAmount,
+      currency,
+      paymentChoice,
+      paymentMethod,
+      _hp,
+      receiptUrl,
+      squareToken,
+    } = parsed.data;
 
     // If a proposalId was passed, resolve its linked Inquiry_ID / Contact_ID cleanly
     let resolvedProposal: { Proposal_ID: number; Inquiry_ID?: number | null; Contact_ID?: number | null } | null = null;
@@ -49,6 +102,102 @@ export async function POST(req: NextRequest) {
       .select('Company_Name, Email_User, Email_Pass, Square_Access_Token, Square_App_Id, Email_Settings, Custom_Domain')
       .eq('user_id', userId)
       .single();
+
+    // 1a. Compute authoritative server-side pricing (never trust client-supplied prices)
+    let totalAmount = Math.max(0, Number(clientTotalAmount) || 0);
+    let depositAmount = Math.max(0, Number(clientDepositAmount) || 0);
+
+    try {
+      const [{ data: bookingSettings }, { data: portraitSettings }] = await Promise.all([
+        supabase
+          .from('Booking_Settings')
+          .select('Retainer_Type, Retainer_Amount, Addons')
+          .eq('user_id', userId)
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('Portrait_Settings')
+          .select('Retainer_Amount, Packages')
+          .eq('user_id', userId)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      let verifiedTotal: number | null = null;
+      let verifiedRetainer: number | null = null;
+
+      if (resolvedProposal?.Proposal_ID) {
+        const { data: fullProp } = await supabase
+          .from('Proposals')
+          .select('Total_Price, Custom_Package')
+          .eq('Proposal_ID', resolvedProposal.Proposal_ID)
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (fullProp) {
+          const propTotal = Number(fullProp.Total_Price || (fullProp.Custom_Package as any)?.price || 0);
+          if (Number.isFinite(propTotal) && propTotal > 0) {
+            verifiedTotal = propTotal;
+          }
+        }
+      }
+
+      if (verifiedTotal === null && pkg?.Package_ID) {
+        const { data: dbPkg } = await supabase
+          .from('Packages')
+          .select('Price')
+          .eq('Package_ID', pkg.Package_ID)
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (dbPkg && Number.isFinite(Number(dbPkg.Price))) {
+          let sum = Number(dbPkg.Price);
+          const dbAddons: any[] = Array.isArray(bookingSettings?.Addons) ? bookingSettings.Addons : [];
+          if (Array.isArray(addons) && addons.length > 0 && dbAddons.length > 0) {
+            for (const reqAddon of addons) {
+              const matched = dbAddons.find(
+                (a: any) =>
+                  (reqAddon?.id && String(a?.id) === String(reqAddon.id)) ||
+                  (reqAddon?.name && String(a?.name) === String(reqAddon.name))
+              );
+              if (matched && Number.isFinite(Number(matched.price))) {
+                sum += Number(matched.price);
+              }
+            }
+          }
+          verifiedTotal = Math.round(sum * 100) / 100;
+        }
+      }
+
+      if (verifiedTotal === null && pkg?.Name && Array.isArray(portraitSettings?.Packages)) {
+        const matchedPortraitPkg = portraitSettings.Packages.find(
+          (p: any) => String(p?.name || '').trim() === String(pkg.Name).trim()
+        );
+        if (matchedPortraitPkg && Number.isFinite(Number(matchedPortraitPkg.price))) {
+          verifiedTotal = Number(matchedPortraitPkg.price);
+          if (Number.isFinite(Number(portraitSettings?.Retainer_Amount))) {
+            verifiedRetainer = Number(portraitSettings.Retainer_Amount);
+          }
+        }
+      }
+
+      if (verifiedTotal !== null && verifiedTotal > 0) {
+        totalAmount = verifiedTotal;
+        if (verifiedRetainer === null && bookingSettings) {
+          const rType = String(bookingSettings.Retainer_Type || 'percent');
+          const rAmt = Number(bookingSettings.Retainer_Amount ?? 50);
+          verifiedRetainer =
+            rType === 'fixed'
+              ? Math.min(rAmt, verifiedTotal)
+              : Math.round(((verifiedTotal * rAmt) / 100) * 100) / 100;
+        }
+        if (String(paymentChoice || '').toLowerCase() === 'full') {
+          depositAmount = verifiedTotal;
+        } else if (verifiedRetainer !== null && verifiedRetainer > 0) {
+          depositAmount = verifiedRetainer;
+        }
+      }
+    } catch (priceErr) {
+      console.error('[Public Booking] Server-side price verification error:', priceErr);
+    }
 
     // 1b. Process Square Payment if selected — require squareToken & verify COMPLETED status
     let squareChargeCompleted = false;
@@ -494,8 +643,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, portalLink, portalPin: finalInquiryId ? portalPin : null });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Public booking submit error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to submit booking.' }, { status: 500 });
   }
 }

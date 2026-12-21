@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { createClient } from '@/utils/supabase/server';
+
+const PRIVATE_KEY_PREFIXES = ['receipts/', 'private/', 'documents/', 'contracts/'];
 
 const SAFE_INLINE_TYPES = new Set([
   'image/jpeg',
@@ -32,6 +35,20 @@ export async function GET(request: NextRequest) {
     return new NextResponse('Invalid key', { status: 400 });
   }
 
+  const normalizedKey = key.toLowerCase();
+  const isPrivateKey = PRIVATE_KEY_PREFIXES.some((prefix) => normalizedKey.startsWith(prefix));
+
+  if (isPrivateKey) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return new NextResponse('Unauthorized', { status: 401 });
+    }
+  }
+
   try {
     const client = getR2Client();
     const command = new GetObjectCommand({
@@ -57,7 +74,9 @@ export async function GET(request: NextRequest) {
 
     const headers: Record<string, string> = {
       'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': isPrivateKey
+        ? 'private, no-store, max-age=0'
+        : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
     };

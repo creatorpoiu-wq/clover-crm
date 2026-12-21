@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { z } from 'zod';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createServiceClient(url, key);
-}
+const newsletterSchema = z.object({
+  userId: z.string().trim().min(1).max(128),
+  email: z.string().trim().email().max(254),
+  firstName: z.string().trim().max(100).optional().nullable(),
+  lastName: z.string().trim().max(100).optional().nullable(),
+});
 
 // CORS headers — allow any external website to POST to this endpoint
 const CORS_HEADERS = {
@@ -21,16 +24,29 @@ export async function OPTIONS() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { userId, email, firstName, lastName } = await req.json();
+    const rl = await checkRateLimit(req, {
+      key: 'newsletter-submit',
+      limit: 15,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests. Please try again later.' },
+        { status: 429, headers: CORS_HEADERS }
+      );
+    }
 
-    if (!userId || !email || !email.includes('@')) {
+    const rawBody = await req.json().catch(() => null);
+    const parsed = newsletterSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
         { success: false, error: 'Valid email and userId are required.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
 
-    const supabase = getServiceClient();
+    const { userId, email, firstName, lastName } = parsed.data;
+    const supabase = getSupabaseAdmin();
 
     // Upsert subscriber — safe if the email already exists for this user
     const { error } = await supabase

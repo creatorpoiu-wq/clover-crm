@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+const aiDraftSchema = z.object({
+  inquiryId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
+});
 
 // Agent selector — picks the right agent based on inquiry context
 function selectAgent(agents: any[], inquiryType: string, pipelineStage: string): any {
@@ -29,21 +35,35 @@ function selectAgent(agents: any[], inquiryType: string, pipelineStage: string):
 
 export async function POST(req: NextRequest) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ success: false, error: 'GEMINI_API_KEY is not configured. Add it to your environment variables.' }, { status: 500 });
-    }
-
-    const { inquiryId } = await req.json();
-    if (!inquiryId) {
-      return NextResponse.json({ success: false, error: 'inquiryId is required' }, { status: 400 });
-    }
-
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await checkRateLimit(req, {
+      key: `ai-draft:${user.id}`,
+      limit: 20,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Rate limit reached for AI drafts. Please try again shortly.' },
+        { status: 429 }
+      );
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ success: false, error: 'AI drafting is not configured on the server.' }, { status: 500 });
+    }
+
+    const rawBody = await req.json().catch(() => null);
+    const parsed = aiDraftSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ success: false, error: 'Valid inquiryId is required.' }, { status: 400 });
+    }
+    const inquiryId = Number(parsed.data.inquiryId);
 
     // 1. Fetch the inquiry with contact info and pipeline stage
     const { data: inquiry, error: inqError } = await supabase

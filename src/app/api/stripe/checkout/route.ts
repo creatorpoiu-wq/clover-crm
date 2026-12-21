@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { parseEmailSettingsJson } from '@/lib/app-config-meta';
 import {
   calculateInvoiceTotals,
@@ -14,19 +13,26 @@ import {
 } from '@/lib/stripe-client';
 import { convertFromUsd, normalizeCurrencyCode } from '@/lib/currency';
 import { getStudioFxRates } from '@/lib/fx-rates-server';
-
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = await checkRateLimit(req, {
+      key: 'stripe-checkout',
+      limit: 30,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many checkout requests. Please try again shortly.' },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const kind = String(body?.kind || 'invoice');
-    const supabase = getServiceClient();
+    const supabase = getSupabaseAdmin();
     const origin =
       (
         req.nextUrl.origin ||
@@ -422,10 +428,10 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ success: false, error: 'Unsupported checkout kind' }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[Stripe Checkout POST] error:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Unable to start Stripe checkout' },
+      { success: false, error: 'Unable to start Stripe checkout.' },
       { status: 500 }
     );
   }
