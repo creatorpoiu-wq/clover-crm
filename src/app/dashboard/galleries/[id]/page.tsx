@@ -1327,7 +1327,7 @@ export default function GalleryManager() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                            Free Download Limit (0 = unlimited)
+                            Included Photo Limit (0 = unlimited)
                           </label>
                           <input
                             type="number"
@@ -1344,7 +1344,7 @@ export default function GalleryManager() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                            Extra Digital Photo ($)
+                            Price Per Extra Photo ($)
                           </label>
                           <input
                             type="number"
@@ -1377,6 +1377,9 @@ export default function GalleryManager() {
                           />
                         </div>
                       </div>
+                      <p className="text-[11px] text-slate-500 m-0">
+                        Clients can re-download any photo they&apos;ve already downloaded for free. Selecting additional new photos beyond the limit automatically opens the Extra Photos payment modal at your per-photo price.
+                      </p>
                     </div>
 
                     {/* Guest Email Capture Gate & Proofing Cap */}

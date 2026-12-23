@@ -209,14 +209,24 @@ export async function fulfillPaidStripeSession(params: {
     const items: any[] = Array.isArray(orderRecord?.items) ? orderRecord.items : [];
     const digitalItems = items.filter((it) => String(it?.category || '').toLowerCase() === 'digital');
     if (digitalItems.length > 0 && meta.galleryId) {
+      const hasFullArchive = digitalItems.some((d) => !d.photoId);
+      const digitalPhotoIds = Array.from(
+        new Set(
+          digitalItems
+            .map((d) => Number(d.photoId))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        )
+      );
       await grantDigitalUnlock({
         supabase,
         userId,
         galleryId: Number(meta.galleryId),
         email: orderRecord?.clientEmail || session.customer_details?.email || '',
-        mediaId: digitalItems.some((d) => !d.photoId)
+        mediaTarget: hasFullArchive || digitalPhotoIds.length === 0
           ? 'all'
-          : Number(digitalItems[0]?.photoId || 0) || 'all',
+          : digitalPhotoIds.length === 1
+            ? digitalPhotoIds[0]
+            : digitalPhotoIds,
         sessionId: session.id,
       });
     }
@@ -306,7 +316,20 @@ export async function fulfillPaidStripeSession(params: {
     )
       .trim()
       .toLowerCase();
-    const mediaTarget = meta.mediaId && meta.mediaId !== 'all' ? Number(meta.mediaId) : 'all';
+
+    const parsedMediaIds = String(meta.mediaIds || '')
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+
+    const mediaTarget: number | number[] | 'all' =
+      parsedMediaIds.length > 1
+        ? parsedMediaIds
+        : parsedMediaIds.length === 1
+          ? parsedMediaIds[0]
+          : meta.mediaId && meta.mediaId !== 'all' && meta.mediaId !== 'multi'
+            ? Number(meta.mediaId)
+            : 'all';
 
     if (!galleryId) return { ok: false, kind };
     await grantDigitalUnlock({
@@ -314,15 +337,21 @@ export async function fulfillPaidStripeSession(params: {
       userId,
       galleryId,
       email,
-      mediaId: mediaTarget,
+      mediaTarget,
       sessionId: session.id,
     });
 
     try {
+      const unlockSummary =
+        mediaTarget === 'all'
+          ? 'full gallery downloads'
+          : Array.isArray(mediaTarget)
+            ? `${mediaTarget.length} extra photos`
+            : `photo #${mediaTarget}`;
       await supabase.from('Notifications').insert({
         user_id: userId,
         Title: `Digital Download Unlocked ($${(Number(session.amount_total || 0) / 100).toFixed(2)})`,
-        Message: `${email} unlocked ${mediaTarget === 'all' ? 'full gallery downloads' : `photo #${mediaTarget}`}.`,
+        Message: `${email} unlocked ${unlockSummary}.`,
         Link: `/dashboard/galleries/${galleryId}`,
         Is_Read: false,
       });
@@ -341,7 +370,7 @@ async function grantDigitalUnlock(params: {
   userId: string;
   galleryId: number;
   email: string;
-  mediaId: number | 'all';
+  mediaTarget: number | number[] | 'all';
   sessionId: string;
 }) {
   const cleanEmail = (params.email || 'guest@gallery.local').trim().toLowerCase();
@@ -355,13 +384,32 @@ async function grantDigitalUnlock(params: {
 
     const exists = galUnlocks.some((u: any) => u?.sessionId === params.sessionId);
     if (!exists) {
-      galUnlocks.push({
-        email: cleanEmail,
-        scope: params.mediaId === 'all' ? 'all' : 'single',
-        mediaId: params.mediaId === 'all' ? null : params.mediaId,
-        sessionId: params.sessionId,
-        unlockedAt: new Date().toISOString(),
-      });
+      if (params.mediaTarget === 'all') {
+        galUnlocks.push({
+          email: cleanEmail,
+          scope: 'all',
+          mediaId: null,
+          sessionId: params.sessionId,
+          unlockedAt: new Date().toISOString(),
+        });
+      } else if (Array.isArray(params.mediaTarget)) {
+        galUnlocks.push({
+          email: cleanEmail,
+          scope: 'multi',
+          mediaId: null,
+          mediaIds: params.mediaTarget,
+          sessionId: params.sessionId,
+          unlockedAt: new Date().toISOString(),
+        });
+      } else {
+        galUnlocks.push({
+          email: cleanEmail,
+          scope: 'single',
+          mediaId: params.mediaTarget,
+          sessionId: params.sessionId,
+          unlockedAt: new Date().toISOString(),
+        });
+      }
     }
     unlocks[galKey] = galUnlocks.slice(-300);
     return { ...curr, _gallery_digital_unlocks: unlocks };

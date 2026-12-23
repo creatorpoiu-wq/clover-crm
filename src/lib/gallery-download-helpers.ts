@@ -138,6 +138,12 @@ export interface DownloadAllowanceResult {
   fullUnlocked: boolean;
   extraPhotoPrice: number;
   fullGalleryDigitalPrice: number;
+  downloadedMediaIds: number[];
+  unlockedMediaIds: number[];
+  newRequestedMediaIds: number[];
+  extraCountNeeded: number;
+  extraMediaIdsNeeded: number[];
+  extraTotalUsd: number;
 }
 
 export async function checkGalleryDownloadAllowance(params: {
@@ -154,6 +160,14 @@ export async function checkGalleryDownloadAllowance(params: {
   const extraPhotoPrice = Math.max(1, Number(prot.extraPhotoPrice) || 15);
   const fullGalleryDigitalPrice = Math.max(5, Number(prot.fullGalleryDigitalPrice) || 149);
 
+  const uniqueRequested = Array.from(
+    new Set(
+      (params.requestedMediaIds || [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    )
+  );
+
   if (maxFreeDownloads <= 0) {
     return {
       allowed: true,
@@ -163,6 +177,12 @@ export async function checkGalleryDownloadAllowance(params: {
       fullUnlocked: true,
       extraPhotoPrice,
       fullGalleryDigitalPrice,
+      downloadedMediaIds: [],
+      unlockedMediaIds: [],
+      newRequestedMediaIds: [],
+      extraCountNeeded: 0,
+      extraMediaIdsNeeded: [],
+      extraTotalUsd: 0,
     };
   }
 
@@ -183,14 +203,28 @@ export async function checkGalleryDownloadAllowance(params: {
       fullUnlocked: true,
       extraPhotoPrice,
       fullGalleryDigitalPrice,
+      downloadedMediaIds: [],
+      unlockedMediaIds: [],
+      newRequestedMediaIds: [],
+      extraCountNeeded: 0,
+      extraMediaIdsNeeded: [],
+      extraTotalUsd: 0,
     };
   }
 
-  const unlockedSingleIds = new Set(
-    unlocks
-      .filter((u) => u?.scope === 'single' && u.mediaId && (!u.email || u.email === cleanEmail))
-      .map((u) => Number(u.mediaId))
-  );
+  const unlockedSingleIds = new Set<number>();
+  for (const u of unlocks) {
+    if (cleanEmail !== 'guest' && u?.email && u.email !== cleanEmail) continue;
+    if (u?.scope === 'single' && u.mediaId) {
+      const n = Number(u.mediaId);
+      if (Number.isFinite(n) && n > 0) unlockedSingleIds.add(n);
+    } else if (u?.scope === 'multi' && Array.isArray(u.mediaIds)) {
+      for (const rawId of u.mediaIds) {
+        const n = Number(rawId);
+        if (Number.isFinite(n) && n > 0) unlockedSingleIds.add(n);
+      }
+    }
+  }
 
   const logs: any[] = Array.isArray(meta._gallery_download_logs?.[String(params.galleryId)])
     ? meta._gallery_download_logs[String(params.galleryId)]
@@ -199,25 +233,45 @@ export async function checkGalleryDownloadAllowance(params: {
   for (const entry of logs) {
     if (cleanEmail !== 'guest' && entry.email && entry.email !== cleanEmail) continue;
     if (Array.isArray(entry.mediaIds)) {
-      entry.mediaIds.forEach((id: any) => previouslyDownloadedIds.add(Number(id)));
+      entry.mediaIds.forEach((id: any) => {
+        const n = Number(id);
+        if (Number.isFinite(n) && n > 0) previouslyDownloadedIds.add(n);
+      });
     }
   }
 
-  const newlyRequiredCount = params.requestedMediaIds.filter(
-    (id) => !previouslyDownloadedIds.has(id) && !unlockedSingleIds.has(id)
-  ).length;
-
-  const usedCount = previouslyDownloadedIds.size;
+  // Only count unique downloaded photos that were NOT separately purchased as extra photos
+  const includedUsedIds = Array.from(previouslyDownloadedIds).filter(
+    (id) => !unlockedSingleIds.has(id)
+  );
+  const usedCount = includedUsedIds.length;
   const remaining = Math.max(0, maxFreeDownloads - usedCount);
 
+  // Already-downloaded or already-purchased photos are always free to re-download
+  const newRequestedMediaIds = uniqueRequested.filter(
+    (id) => !previouslyDownloadedIds.has(id) && !unlockedSingleIds.has(id)
+  );
+
+  const extraCountNeeded = Math.max(0, newRequestedMediaIds.length - remaining);
+  // First `remaining` new photos fit inside the included quota; the rest require extra purchase
+  const extraMediaIdsNeeded =
+    extraCountNeeded > 0 ? newRequestedMediaIds.slice(remaining) : [];
+  const extraTotalUsd = Math.round(extraCountNeeded * extraPhotoPrice * 100) / 100;
+
   return {
-    allowed: usedCount + newlyRequiredCount <= maxFreeDownloads,
+    allowed: extraCountNeeded === 0,
     maxFreeDownloads,
     usedCount,
     remaining,
     fullUnlocked: false,
     extraPhotoPrice,
     fullGalleryDigitalPrice,
+    downloadedMediaIds: Array.from(previouslyDownloadedIds),
+    unlockedMediaIds: Array.from(unlockedSingleIds),
+    newRequestedMediaIds,
+    extraCountNeeded,
+    extraMediaIdsNeeded,
+    extraTotalUsd,
   };
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
 import JSZip from 'jszip';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { parseEmailSettingsJson } from '@/lib/app-config-meta';
 import {
   checkGalleryDownloadAllowance,
@@ -9,13 +9,6 @@ import {
   resizeForWebDownload,
   sanitizeDownloadFilename,
 } from '@/lib/gallery-download-helpers';
-
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -35,7 +28,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Missing gallery slug' }, { status: 400 });
     }
 
-    const supabase = getServiceClient();
+    const supabase = getSupabaseAdmin();
     const { data: gallery } = await supabase
       .from('Galleries')
       .select('Gallery_ID, User_ID, Title, Client_Name, Slug, Is_Published, Allow_Download, Password')

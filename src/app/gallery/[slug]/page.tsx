@@ -38,6 +38,9 @@ import GalleryLightboxModal from "@/components/gallery-public/GalleryLightboxMod
 import GalleryFilmPlayerModal from "@/components/gallery-public/GalleryFilmPlayerModal";
 import GalleryEditorialFooter from "@/components/gallery-public/GalleryEditorialFooter";
 import GalleryInstallAppModal from "@/components/gallery-public/GalleryInstallAppModal";
+import ExtraPhotosPaymentModal, {
+  type ExtraPhotosModalData,
+} from "@/components/gallery-public/ExtraPhotosPaymentModal";
 
 type LayoutMode = GalleryLayoutMode;
 
@@ -105,10 +108,25 @@ export default function PublicGallery() {
   const [downloadLimitInfo, setDownloadLimitInfo] = useState<{
     limitReached: boolean;
     maxFreeDownloads: number;
+    usedCount?: number;
     remaining: number;
     extraPhotoPrice: number;
     fullGalleryDigitalPrice: number;
+    extraCountNeeded?: number;
+    extraMediaIdsNeeded?: number[];
+    extraTotalUsd?: number;
   } | null>(null);
+  const [downloadAllowance, setDownloadAllowance] = useState<{
+    maxFreeDownloads: number;
+    usedCount: number;
+    remaining: number | null;
+    fullUnlocked: boolean;
+    downloadedMediaIds: number[];
+    unlockedMediaIds: number[];
+    extraPhotoPrice: number;
+    fullGalleryDigitalPrice: number;
+  } | null>(null);
+  const [extraPaymentModal, setExtraPaymentModal] = useState<ExtraPhotosModalData | null>(null);
   const [unlockingDigital, setUnlockingDigital] = useState(false);
   const [unlockedPassword, setUnlockedPassword] = useState("");
   const [isDownloadPinModalOpen, setIsDownloadPinModalOpen] = useState(false);
@@ -697,6 +715,27 @@ export default function PublicGallery() {
     }
   };
 
+  const refreshDownloadAllowance = useCallback(async () => {
+    if (!slug) return;
+    try {
+      const qs = new URLSearchParams({ slug });
+      if (clientEmail) qs.set("email", clientEmail);
+      const res = await fetch(`/api/gallery-download/allowance?${qs.toString()}`);
+      const json = await res.json();
+      if (json?.success && json.allowance) {
+        setDownloadAllowance(json.allowance);
+      }
+    } catch {
+      // ignore non-fatal allowance preview fetch errors
+    }
+  }, [slug, clientEmail]);
+
+  useEffect(() => {
+    if (gallery?.protection?.maxFreeDownloads && gallery.protection.maxFreeDownloads > 0) {
+      refreshDownloadAllowance();
+    }
+  }, [gallery?.protection?.maxFreeDownloads, refreshDownloadAllowance]);
+
   const handleDownloadSingle = async (photo: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     requireDownloadPinOrRun(async () => {
@@ -708,14 +747,26 @@ export default function PublicGallery() {
         const res = await fetch(dlUrl);
         if (res.status === 402) {
           const errJson = await res.json().catch(() => ({}));
+          const modalPayload: ExtraPhotosModalData = {
+            maxFreeDownloads: errJson.maxFreeDownloads || gallery.protection.maxFreeDownloads,
+            usedCount: errJson.usedCount ?? gallery.protection.maxFreeDownloads,
+            remaining: errJson.remaining ?? 0,
+            extraPhotoPrice: errJson.extraPhotoPrice || gallery.protection.extraPhotoPrice || 15,
+            fullGalleryDigitalPrice:
+              errJson.fullGalleryDigitalPrice || gallery.protection.fullGalleryDigitalPrice || 149,
+            extraCountNeeded: errJson.extraCountNeeded || 1,
+            extraMediaIdsNeeded:
+              Array.isArray(errJson.extraMediaIdsNeeded) && errJson.extraMediaIdsNeeded.length > 0
+                ? errJson.extraMediaIdsNeeded
+                : [Number(photo.Media_ID)],
+            extraTotalUsd:
+              errJson.extraTotalUsd || errJson.extraPhotoPrice || gallery.protection.extraPhotoPrice || 15,
+          };
           setDownloadLimitInfo({
             limitReached: true,
-            maxFreeDownloads: errJson.maxFreeDownloads || gallery.protection.maxFreeDownloads,
-            remaining: errJson.remaining ?? 0,
-            extraPhotoPrice: errJson.extraPhotoPrice || 15,
-            fullGalleryDigitalPrice: errJson.fullGalleryDigitalPrice || 149,
+            ...modalPayload,
           });
-          setIsDownloadModalOpen(true);
+          setExtraPaymentModal(modalPayload);
           return;
         }
         if (!res.ok) {
@@ -731,6 +782,7 @@ export default function PublicGallery() {
         link.click();
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        refreshDownloadAllowance();
         return;
       }
 
@@ -794,13 +846,25 @@ export default function PublicGallery() {
       if (res.status === 402) {
         const errJson = await res.json().catch(() => ({}));
         setZipStatus(null);
+        const modalPayload: ExtraPhotosModalData = {
+          maxFreeDownloads: errJson.maxFreeDownloads || gallery?.protection?.maxFreeDownloads || 0,
+          usedCount: errJson.usedCount ?? 0,
+          remaining: errJson.remaining ?? 0,
+          extraPhotoPrice: errJson.extraPhotoPrice || gallery?.protection?.extraPhotoPrice || 15,
+          fullGalleryDigitalPrice:
+            errJson.fullGalleryDigitalPrice || gallery?.protection?.fullGalleryDigitalPrice || 149,
+          extraCountNeeded: errJson.extraCountNeeded || 1,
+          extraMediaIdsNeeded: Array.isArray(errJson.extraMediaIdsNeeded)
+            ? errJson.extraMediaIdsNeeded
+            : [],
+          extraTotalUsd: errJson.extraTotalUsd || 0,
+        };
         setDownloadLimitInfo({
           limitReached: true,
-          maxFreeDownloads: errJson.maxFreeDownloads || gallery?.protection?.maxFreeDownloads || 0,
-          remaining: errJson.remaining ?? 0,
-          extraPhotoPrice: errJson.extraPhotoPrice || 15,
-          fullGalleryDigitalPrice: errJson.fullGalleryDigitalPrice || 149,
+          ...modalPayload,
         });
+        setIsDownloadModalOpen(false);
+        setExtraPaymentModal(modalPayload);
         return;
       }
 
@@ -825,6 +889,7 @@ export default function PublicGallery() {
 
       setZipStatus(null);
       setIsDownloadModalOpen(false);
+      refreshDownloadAllowance();
       showToast(`Downloaded ${items.length} photo${items.length !== 1 ? "s" : ""}`);
     } catch (err: any) {
       console.error("ZIP error:", err);
@@ -1647,12 +1712,25 @@ export default function PublicGallery() {
                 )}
 
                 {gallery.protection?.maxFreeDownloads && gallery.protection.maxFreeDownloads > 0 ? (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                    <div className="font-bold">
-                      {downloadLimitInfo?.limitReached
-                        ? `Free Download Limit Reached (${downloadLimitInfo.maxFreeDownloads} included)`
-                        : `Package includes ${gallery.protection.maxFreeDownloads} complimentary downloads`}
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                    <div className="font-bold flex items-center justify-between gap-2">
+                      <span>
+                        {downloadAllowance?.fullUnlocked
+                          ? "Full Gallery Downloads Unlocked"
+                          : `${downloadAllowance?.usedCount ?? 0} / ${gallery.protection.maxFreeDownloads} Included Photos Downloaded`}
+                      </span>
+                      {!downloadAllowance?.fullUnlocked && (
+                        <span className="text-[11px] font-semibold text-amber-700">
+                          {downloadAllowance?.remaining ?? gallery.protection.maxFreeDownloads} left
+                        </span>
+                      )}
                     </div>
+                    {!downloadAllowance?.fullUnlocked && (
+                      <p className="text-[11px] text-amber-800/90 m-0">
+                        Already downloaded photos can be re-downloaded free anytime. Additional photos are{" "}
+                        <strong>${gallery.protection.extraPhotoPrice || 15}/photo</strong>.
+                      </p>
+                    )}
                     {downloadLimitInfo?.limitReached && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {gallery.stripeEnabled ? (
@@ -1954,6 +2032,17 @@ export default function PublicGallery() {
           setIsInstallModalOpen(false);
         }}
         onClose={() => setIsInstallModalOpen(false)}
+      />
+
+      <ExtraPhotosPaymentModal
+        open={Boolean(extraPaymentModal)}
+        slug={slug}
+        clientEmail={clientEmail || tempEmail || ""}
+        stripeEnabled={Boolean(gallery?.stripeEnabled)}
+        data={extraPaymentModal}
+        allMedia={allPhotos}
+        onClose={() => setExtraPaymentModal(null)}
+        onError={(msg) => showToast(msg)}
       />
 
       {/* Toast */}

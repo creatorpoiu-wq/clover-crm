@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import {
   checkGalleryDownloadAllowance,
   fetchMediaBytes,
@@ -7,13 +7,6 @@ import {
   resizeForWebDownload,
   sanitizeDownloadFilename,
 } from '@/lib/gallery-download-helpers';
-
-function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-}
 
 export async function GET(request: Request) {
   try {
@@ -32,7 +25,7 @@ export async function GET(request: Request) {
     // Enforce download allowance & log if gallery context is provided
     let galleryContext: { userId: string; galleryId: number } | null = null;
     if (slug) {
-      const supabase = getServiceClient();
+      const supabase = getSupabaseAdmin();
       const { data: gallery } = await supabase
         .from('Galleries')
         .select('Gallery_ID, User_ID, Allow_Download')
@@ -85,7 +78,7 @@ export async function GET(request: Request) {
     }
 
     if (galleryContext && mediaId > 0) {
-      const supabase = getServiceClient();
+      const supabase = getSupabaseAdmin();
       await recordGalleryDownloadLog({
         supabase,
         userId: galleryContext.userId,

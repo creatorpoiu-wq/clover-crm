@@ -350,7 +350,7 @@ export async function POST(req: NextRequest) {
 
     // 3. GALLERY DIGITAL DOWNLOAD UNLOCK CHECKOUT
     if (kind === 'digital_unlock') {
-      const { slug, email, mediaId } = body || {};
+      const { slug, email, mediaId, mediaIds } = body || {};
       if (!slug) {
         return NextResponse.json({ success: false, error: 'Missing gallery slug' }, { status: 400 });
       }
@@ -382,17 +382,61 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const isSingle = Boolean(mediaId && mediaId !== 'all');
-      const amount = isSingle
-        ? Number(prot.extraPhotoPrice) || 15
-        : Number(prot.fullGalleryDigitalPrice) || 149;
+      const extraPhotoPrice = Math.max(1, Number(prot.extraPhotoPrice) || 15);
+      const fullGalleryPrice = Math.max(5, Number(prot.fullGalleryDigitalPrice) || 149);
+
+      // Resolve requested extra photo IDs (supports single mediaId, array mediaIds, or 'all')
+      const rawIdList: number[] = Array.isArray(mediaIds)
+        ? mediaIds.map((id: unknown) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
+        : mediaId && mediaId !== 'all' && Number.isFinite(Number(mediaId)) && Number(mediaId) > 0
+          ? [Number(mediaId)]
+          : [];
+      const uniqueRequestedIds = Array.from(new Set(rawIdList));
+
+      let verifiedMediaIds: number[] = [];
+      if (uniqueRequestedIds.length > 0) {
+        const { data: validMedia } = await supabase
+          .from('Gallery_Media')
+          .select('Media_ID')
+          .eq('Gallery_ID', gallery.Gallery_ID)
+          .in('Media_ID', uniqueRequestedIds);
+        verifiedMediaIds = (validMedia || [])
+          .map((m: { Media_ID: number }) => Number(m.Media_ID))
+          .filter((id: number) => Number.isFinite(id) && id > 0);
+        if (verifiedMediaIds.length === 0) {
+          return NextResponse.json(
+            { success: false, error: 'Selected photos were not found in this gallery.' },
+            { status: 400 }
+          );
+        }
+      }
+
+      const isFullGallery = verifiedMediaIds.length === 0;
+      const photoCount = verifiedMediaIds.length;
+      const amountUsd = isFullGallery
+        ? fullGalleryPrice
+        : Math.round(photoCount * extraPhotoPrice * 100) / 100;
 
       const { fx: unlockFx, config: unlockCurrencyConfig } = await getStudioFxRates(supabase, gallery.User_ID);
       const unlockCurrency = unlockCurrencyConfig.enabled
         ? normalizeCurrencyCode(body?.currency)
         : 'USD';
       const unlockFxRate = unlockFx.rates[unlockCurrency] || 1;
-      const convertedUnlockAmount = convertFromUsd(amount, unlockCurrency, unlockFx);
+      const convertedUnlockAmount = convertFromUsd(amountUsd, unlockCurrency, unlockFx);
+
+      const lineItemName = isFullGallery
+        ? `Full Gallery Digital Download — ${gallery.Client_Name || gallery.Title}`
+        : photoCount === 1
+          ? `1 Extra High-Res Photo — ${gallery.Client_Name || gallery.Title}`
+          : `${photoCount} Extra High-Res Photos — ${gallery.Client_Name || gallery.Title}`;
+
+      const serializedMediaIds = verifiedMediaIds.join(',');
+      if (!isFullGallery && serializedMediaIds.length > 480) {
+        return NextResponse.json(
+          { success: false, error: 'Too many individual photos selected. Please unlock the full gallery instead.' },
+          { status: 400 }
+        );
+      }
 
       const session = await createStripeCheckoutSession({
         secretKey: stripeMeta.stripeSecretKey,
@@ -402,9 +446,10 @@ export async function POST(req: NextRequest) {
         currency: unlockCurrency.toLowerCase(),
         lineItems: [
           {
-            name: isSingle
-              ? `High-Res Digital Photo — ${gallery.Client_Name || gallery.Title}`
-              : `Full Gallery Digital Download — ${gallery.Client_Name || gallery.Title}`,
+            name: lineItemName,
+            description: isFullGallery
+              ? 'Unlimited high-resolution downloads for every photo in this gallery'
+              : `${photoCount} additional digital download${photoCount === 1 ? '' : 's'} ($${extraPhotoPrice}/photo USD base)`,
             unitAmountCents: Math.round(convertedUnlockAmount * 100),
             quantity: 1,
           },
@@ -414,7 +459,8 @@ export async function POST(req: NextRequest) {
           userId: gallery.User_ID,
           galleryId: String(gallery.Gallery_ID),
           email: String(email || '').trim().toLowerCase(),
-          mediaId: isSingle ? String(mediaId) : 'all',
+          mediaId: isFullGallery ? 'all' : photoCount === 1 ? String(verifiedMediaIds[0]) : 'multi',
+          ...(verifiedMediaIds.length > 0 ? { mediaIds: serializedMediaIds } : {}),
           currency: unlockCurrency,
           fxRate: String(unlockFxRate),
         },
