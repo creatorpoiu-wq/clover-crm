@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
+import { mergeAppConfigEmailMeta, parseEmailSettingsJson } from '@/lib/app-config-meta';
 
 export async function GET(req: NextRequest) {
   try {
@@ -28,19 +29,43 @@ export async function GET(req: NextRequest) {
     }
 
     if (type === 'packages') {
-      const { data: packages, error } = await supabase
-        .from('Packages')
-        .select('*, Sessions(*)')
-        .eq('user_id', user.id)
-        .order('Created_At', { ascending: false });
+      const [{ data: packages, error }, { data: cfg }] = await Promise.all([
+        supabase
+          .from('Packages')
+          .select('*, Sessions(*)')
+          .eq('user_id', user.id)
+          .order('Created_At', { ascending: false }),
+        supabase
+          .from('AppConfig')
+          .select('Email_Settings, Business_Slug')
+          .eq('user_id', user.id)
+          .limit(1)
+          .maybeSingle(),
+      ]);
       if (error) throw error;
-      return NextResponse.json({ success: true, packages: packages || [] });
+      const emailMeta = parseEmailSettingsJson(cfg?.Email_Settings);
+      const pkgMeta =
+        emailMeta._package_meta && typeof emailMeta._package_meta === 'object'
+          ? emailMeta._package_meta
+          : {};
+      const enriched = (packages || []).map((p: Record<string, unknown>) => {
+        const metaEntry = pkgMeta[String(p.Package_ID)] || {};
+        return {
+          ...p,
+          heroImageUrl: typeof metaEntry.heroImageUrl === 'string' ? metaEntry.heroImageUrl : '',
+        };
+      });
+      return NextResponse.json({
+        success: true,
+        packages: enriched,
+        businessSlug: cfg?.Business_Slug || '',
+      });
     }
 
     return NextResponse.json({ success: false, error: 'Invalid type' }, { status: 400 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Packages API GET error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to load packages.' }, { status: 500 });
   }
 }
 
@@ -79,7 +104,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === 'package') {
-      const { sessionId, name, duration, items, description, price } = body;
+      const { sessionId, name, duration, items, description, price, heroImageUrl } = body;
       if (!sessionId || !name) {
         return NextResponse.json({ success: false, error: 'Missing required fields' }, { status: 400 });
       }
@@ -101,13 +126,28 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error) throw error;
+
+      if (typeof heroImageUrl === 'string') {
+        await mergeAppConfigEmailMeta(supabase, user.id, (curr) => {
+          const prevMeta =
+            curr._package_meta && typeof curr._package_meta === 'object'
+              ? { ...curr._package_meta }
+              : {};
+          prevMeta[String(data.Package_ID)] = {
+            ...(prevMeta[String(data.Package_ID)] || {}),
+            heroImageUrl: heroImageUrl.trim(),
+          };
+          return { ...curr, _package_meta: prevMeta };
+        });
+      }
+
       return NextResponse.json({ success: true, id: data.Package_ID });
     }
 
     return NextResponse.json({ success: false, error: 'Invalid type' }, { status: 400 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Packages API POST error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to create package.' }, { status: 500 });
   }
 }
 
@@ -141,7 +181,7 @@ export async function PUT(req: NextRequest) {
     }
 
     if (type === 'package') {
-      const { id, sessionId, name, duration, items, description, price } = body;
+      const { id, sessionId, name, duration, items, description, price, heroImageUrl } = body;
       const itemsJson = typeof items === 'string' ? items : JSON.stringify(items || []);
 
       const { error } = await supabase
@@ -158,13 +198,28 @@ export async function PUT(req: NextRequest) {
         .eq('user_id', user.id);
 
       if (error) throw error;
+
+      if (typeof heroImageUrl === 'string') {
+        await mergeAppConfigEmailMeta(supabase, user.id, (curr) => {
+          const prevMeta =
+            curr._package_meta && typeof curr._package_meta === 'object'
+              ? { ...curr._package_meta }
+              : {};
+          prevMeta[String(id)] = {
+            ...(prevMeta[String(id)] || {}),
+            heroImageUrl: heroImageUrl.trim(),
+          };
+          return { ...curr, _package_meta: prevMeta };
+        });
+      }
+
       return NextResponse.json({ success: true });
     }
 
     return NextResponse.json({ success: false, error: 'Invalid type' }, { status: 400 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Packages API PUT error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Unable to update package.' }, { status: 500 });
   }
 }
 

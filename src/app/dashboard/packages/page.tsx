@@ -1,6 +1,8 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Edit3, Camera, Video, Package as PackageIcon, LayoutList, ChevronDown, ChevronRight, Check } from 'lucide-react';
+import Link from 'next/link';
+import { Plus, Trash2, Edit3, Camera, Video, Package as PackageIcon, LayoutList, ChevronDown, ChevronRight, Check, ExternalLink } from 'lucide-react';
+import ImageUploadInput from '@/components/ui/ImageUploadInput';
 
 interface Session {
   Session_ID: number;
@@ -16,11 +18,13 @@ interface Package {
   Items: string;
   Description: string;
   Price: number;
+  heroImageUrl?: string;
 }
 
 export default function PackagesPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
+  const [businessSlug, setBusinessSlug] = useState('');
   const [loading, setLoading] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -29,7 +33,7 @@ export default function PackagesPage() {
   const [sessionForm, setSessionForm] = useState({ id: 0, serviceType: 'Photography', sessionType: '' });
   
   const [showPackageForm, setShowPackageForm] = useState(false);
-  const [packageForm, setPackageForm] = useState({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0 });
+  const [packageForm, setPackageForm] = useState({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0, heroImageUrl: '' });
 
   // UI State
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
@@ -47,7 +51,10 @@ export default function PackagesPage() {
     const sData = await sRes.json();
     const pData = await pRes.json();
     if (sData.success) setSessions(sData.sessions);
-    if (pData.success) setPackages(pData.packages);
+    if (pData.success) {
+      setPackages(pData.packages);
+      if (pData.businessSlug) setBusinessSlug(pData.businessSlug);
+    }
     setLoading(false);
   };
 
@@ -100,7 +107,7 @@ export default function PackagesPage() {
     });
     if (res.ok) {
       setShowPackageForm(false);
-      setPackageForm({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0 });
+      setPackageForm({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0, heroImageUrl: '' });
       fetchData();
     }
   };
@@ -125,7 +132,8 @@ export default function PackagesPage() {
       duration: p.Duration,
       items: typeof p.Items === 'string' ? (() => { try { return JSON.parse(p.Items).join('\n') } catch { return p.Items }})() : p.Items,
       description: p.Description,
-      price: p.Price
+      price: p.Price,
+      heroImageUrl: p.heroImageUrl || ''
     });
     setShowPackageForm(true);
   };
@@ -148,11 +156,18 @@ export default function PackagesPage() {
           <h1 style={{ fontSize: 24, fontWeight: 800, color: '#111827', margin: 0 }}>Packages & Sessions</h1>
           <p style={{ color: '#6b7280', fontSize: 14, marginTop: 4 }}>Manage your photography and videography services and pricing tiers.</p>
         </div>
-        <div style={{ display: 'flex', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <Link
+            href={businessSlug ? `/p/${encodeURIComponent(businessSlug)}/packages` : '/packages'}
+            target="_blank"
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontSize: 13, fontWeight: 700, color: '#166534', textDecoration: 'none' }}
+          >
+            <ExternalLink size={15} /> Client Packages Page
+          </Link>
           <button onClick={() => { setSessionForm({ id: 0, serviceType: 'Photography', sessionType: '' }); setShowSessionForm(true); }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#374151' }}>
             <LayoutList size={16} /> New Session
           </button>
-          <button onClick={() => { setPackageForm({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0 }); setShowPackageForm(true); }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#0d9488', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#fff' }}>
+          <button onClick={() => { setPackageForm({ id: 0, sessionId: 0, name: '', duration: '', items: '', description: '', price: 0, heroImageUrl: '' }); setShowPackageForm(true); }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#0d9488', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#fff' }}>
             <PackageIcon size={16} /> New Package
           </button>
         </div>
@@ -217,7 +232,13 @@ export default function PackagesPage() {
                     ) : (
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
                         {sessionPackages.map(pkg => (
-                          <div key={pkg.Package_ID} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 20, display: 'flex', flexDirection: 'column' }}>
+                          <div key={pkg.Package_ID} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                            {pkg.heroImageUrl && (
+                              <div style={{ width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', background: '#f1f5f9' }}>
+                                <img src={pkg.heroImageUrl} alt={pkg.Name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                              </div>
+                            )}
+                            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', flex: 1 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                               <div>
                                 <h3 style={{ fontSize: 16, fontWeight: 800, color: '#111827', margin: 0 }}>{pkg.Name}</h3>
@@ -257,6 +278,7 @@ export default function PackagesPage() {
                               >
                                 {confirmDeleteId === `pkg-${pkg.Package_ID}` ? "Confirm?" : <><Trash2 size={12}/> Delete</>}
                               </button>
+                            </div>
                             </div>
                           </div>
                         ))}
@@ -323,6 +345,21 @@ export default function PackagesPage() {
                   <label style={labelStyle}>Price ($)</label>
                   <input type="number" step="0.01" value={packageForm.price || ''} onChange={e => setPackageForm(p => ({ ...p, price: parseFloat(e.target.value) }))} placeholder="0.00" style={inputStyle} required />
                 </div>
+              </div>
+
+              <label style={labelStyle}>Hero Banner Image (Optional — displayed on public Collections page)</label>
+              <div style={{ marginBottom: 16 }}>
+                <ImageUploadInput
+                  value={packageForm.heroImageUrl}
+                  onChange={(val) => setPackageForm(p => ({ ...p, heroImageUrl: val }))}
+                  placeholder="Paste image URL or upload banner photo..."
+                  style={{ padding: '10px 14px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 13 }}
+                />
+                {packageForm.heroImageUrl && (
+                  <div style={{ marginTop: 8, width: '100%', aspectRatio: '16 / 9', borderRadius: 8, overflow: 'hidden', border: '1px solid #e5e7eb', background: '#f8fafc' }}>
+                    <img src={packageForm.heroImageUrl} alt="Banner preview" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  </div>
+                )}
               </div>
 
               <label style={labelStyle}>Description (Optional)</label>
