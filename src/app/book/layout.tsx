@@ -2,7 +2,17 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Book a Session',
-  description: 'Book your session online.'
+  description: 'Book your session online.',
+  openGraph: {
+    title: 'Book a Session',
+    description: 'Book your session online.',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Book a Session',
+    description: 'Book your session online.',
+  },
 };
 
 export default function BookLayout({ children }: { children: React.ReactNode }) {

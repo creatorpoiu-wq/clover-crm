@@ -23,25 +23,21 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL || "https://clover-crm.vercel.app"
+    process.env.NEXT_PUBLIC_SITE_URL || "https://studio.crmarx.com"
   ),
-  title: "Clover | Professional CRM & Booking",
-  description:
-    "A crisp, modern CRM for creative studios and professionals. Manage your pipeline, bookings, invoices, contracts, and galleries in one place.",
+  title: "Client Studio",
+  description: "View your photo gallery, proposal, and booking details.",
   openGraph: {
-    title: "Clover | Professional CRM",
-    description: "Manage your pipeline, invoices, and contracts seamlessly.",
-    url: "https://clover-crm.vercel.app",
-    siteName: "Clover CRM",
-    images: [{ url: "/icon.jpg", width: 800, height: 600 }],
+    title: "Client Studio",
+    description: "View your photo gallery, proposal, and booking details.",
+    siteName: "Client Studio",
     locale: "en_US",
     type: "website",
   },
   twitter: {
-    card: "summary_large_image",
-    title: "Clover CRM",
-    description: "Modern CRM for creative professionals.",
-    images: ["/icon.jpg"],
+    card: "summary",
+    title: "Client Studio",
+    description: "View your photo gallery, proposal, and booking details.",
   },
 };
 
