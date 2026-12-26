@@ -42,57 +42,140 @@ export interface PackageAddon {
 }
 
 export const DEFAULT_COVERAGE_TIERS: CoverageTier[] = [
-  { hours: 4, label: '4 Hours', subtitle: 'Intimate elopements & portraits', priceUsd: 1600 },
-  { hours: 8, label: '8 Hours', subtitle: 'Classic full-day storytelling', priceUsd: 2900 },
-  { hours: 9, label: '9 Hours', subtitle: 'Prep through reception highlights', priceUsd: 3250 },
-  { hours: 10, label: '10 Hours', subtitle: 'Complete start-to-finish coverage', priceUsd: 3600 },
-  { hours: 12, label: '12 Hours', subtitle: 'Extended multi-location celebration', priceUsd: 4250 },
+  { hours: 4, label: '4 Hours', subtitle: 'Ceremony and portraits', priceUsd: 1600 },
+  { hours: 8, label: '8 Hours', subtitle: 'Prep through dinner & speeches', priceUsd: 2900 },
+  { hours: 9, label: '9 Hours', subtitle: 'Prep through first dances', priceUsd: 3250 },
+  { hours: 10, label: '10 Hours', subtitle: 'Full timeline coverage', priceUsd: 3600 },
+  { hours: 12, label: '12 Hours', subtitle: 'Extended multi-location day', priceUsd: 4250 },
 ];
 
 export const DEFAULT_PACKAGE_ADDONS: PackageAddon[] = [
   {
     id: 'second-photographer',
     name: 'Second Photographer',
-    description: 'Dual perspectives for ceremony reactions, cocktail hour, and candids.',
+    description: 'Simultaneous coverage of both partners getting ready, ceremony angles, and cocktail hour candids.',
     priceUsd: 650,
     category: 'Coverage',
   },
   {
     id: 'drone-aerial',
     name: 'Drone / Aerial Coverage',
-    description: 'Licensed aerial establishing shots of your venue and portraits (weather permitting).',
+    description: 'Aerial venue views and wide landscape portraits (weather and airspace permitting).',
     priceUsd: 450,
     category: 'Coverage',
   },
   {
-    id: 'heirloom-album',
-    name: 'Heirloom Linen Album',
-    description: '10×10 lay-flat fine-art album with 20 thick archival spreads and custom debossing.',
+    id: 'linen-album',
+    name: 'Linen Lay-Flat Album',
+    description: '10×10 lay-flat fine-art album with 20 archival spreads and custom cover debossing.',
     priceUsd: 850,
-    category: 'Heirlooms',
+    category: 'Prints',
   },
   {
     id: 'engagement-session',
     name: 'Pre-Wedding Engagement Session',
-    description: '90-minute golden-hour session with 60+ edited high-res images.',
+    description: '90-minute outdoor session with 60+ retouched high-resolution images.',
     priceUsd: 550,
     category: 'Sessions',
   },
   {
     id: 'rehearsal-dinner',
     name: 'Rehearsal Dinner Coverage',
-    description: '2.5 hours of candid documentary coverage for toasts and welcome drinks.',
+    description: '2.5 hours of documentary coverage for welcome drinks and toasts.',
     priceUsd: 750,
     category: 'Coverage',
   },
   {
     id: 'next-day-sneak-peek',
     name: 'Next-Day Sneak Peek Gallery',
-    description: '25 curated highlight edits delivered within 24 hours of your event.',
+    description: '25 edited highlight photos delivered within 24 hours of your event.',
     priceUsd: 300,
     category: 'Delivery',
   },
 ];
+
+export const EDITORIAL_TIER_COPY: Record<string, { description: string; fallbackImage: string }> = {
+  essential: {
+    description:
+      'A relaxed two-hour session with up to two outfit changes. Includes 20 retouched, high-resolution images delivered in an online gallery.',
+    fallbackImage: '/images/collections/essential.jpg',
+  },
+  reserve: {
+    description:
+      'Built for elopements and intimate ceremonies. Covers your vows, immediate family portraits, and a portrait session for the two of you.',
+    fallbackImage: '/images/collections/reserve.jpg',
+  },
+  signature: {
+    description:
+      'Our most booked wedding package. Covers the core timeline from getting ready through the ceremony, portraits, and early reception highlights.',
+    fallbackImage: '/images/collections/signature.jpg',
+  },
+  deluxe: {
+    description:
+      'Full-day coverage from morning prep to the dance floor. Includes two photographers so both sides of the day are covered at once.',
+    fallbackImage: '/images/collections/deluxe.jpg',
+  },
+};
+
+export function toEditorialTitleCase(raw: string): string {
+  const cleaned = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return 'Collection';
+  return cleaned
+    .split(' ')
+    .map((word) => {
+      if (!word) return '';
+      if (/^[A-Z0-9&/+.-]{1,3}$/.test(word) && word.length <= 2) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(' ');
+}
+
+export function normalizeInclusionLine(raw: string): string {
+  let line = String(raw || '')
+    .replace(/^[-*•]\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!line) return '';
+
+  // Fix common studio typos and formatting
+  line = line.replace(/\b2\s+photographer\b(?!s)/gi, '2 Photographers');
+  line = line.replace(/\b(\d+)\s+photos?\b/gi, (_, n) => `${n} Photos`);
+  line = line.replace(
+    /online\s+gallery\s*\/\s*digital\s+download(s)?/gi,
+    'Online Gallery & Digital Download'
+  );
+
+  // Convert ALL CAPS lines cleanly to Title Case
+  const lettersOnly = line.replace(/[^a-zA-Z]/g, '');
+  if (lettersOnly.length > 4 && lettersOnly === lettersOnly.toUpperCase()) {
+    line = toEditorialTitleCase(line);
+  }
+
+  return line;
+}
+
+export function getEditorialCollectionDescription(name: string, rawDescription?: string | null): string {
+  const key = String(name || '').trim().toLowerCase();
+  const preset = EDITORIAL_TIER_COPY[key];
+  if (preset) return preset.description;
+
+  const trimmed = String(rawDescription || '').trim();
+  return trimmed;
+}
+
+export function getCollectionFallbackImage(name: string, index = 0): string {
+  const key = String(name || '').trim().toLowerCase();
+  if (EDITORIAL_TIER_COPY[key]?.fallbackImage) {
+    return EDITORIAL_TIER_COPY[key].fallbackImage;
+  }
+  const cycle = [
+    '/images/collections/essential.jpg',
+    '/images/collections/reserve.jpg',
+    '/images/collections/signature.jpg',
+    '/images/collections/deluxe.jpg',
+  ];
+  return cycle[index % cycle.length];
+}
 
 export interface PricingLineItem {
   id: string;
@@ -183,7 +266,7 @@ export function formatPackagePrice(
 export function parsePackageInclusions(raw: string | string[] | null | undefined): string[] {
   if (!raw) return [];
   if (Array.isArray(raw)) {
-    return raw.map((s) => String(s || '').trim()).filter(Boolean);
+    return raw.map((s) => normalizeInclusionLine(String(s || ''))).filter(Boolean);
   }
   const trimmed = String(raw).trim();
   if (!trimmed) return [];
@@ -191,7 +274,7 @@ export function parsePackageInclusions(raw: string | string[] | null | undefined
     try {
       const parsed = JSON.parse(trimmed);
       if (Array.isArray(parsed)) {
-        return parsed.map((s) => String(s || '').trim()).filter(Boolean);
+        return parsed.map((s) => normalizeInclusionLine(String(s || ''))).filter(Boolean);
       }
     } catch {
       // fall through to newline split
@@ -199,7 +282,7 @@ export function parsePackageInclusions(raw: string | string[] | null | undefined
   }
   return trimmed
     .split(/\r?\n|•/)
-    .map((line) => line.replace(/^[-*]\s*/, '').trim())
+    .map((line) => normalizeInclusionLine(line))
     .filter(Boolean);
 }
 
@@ -212,7 +295,7 @@ export function calculatePackageQuote(input: CalculatePackageQuoteInput): Packag
   const tiers = input.coverageTiers?.length ? input.coverageTiers : DEFAULT_COVERAGE_TIERS;
   const retainerPct = Math.max(
     0,
-    Math.min(100, Number.isFinite(Number(input.retainerPct)) ? Number(input.retainerPct) : 30)
+    Math.min(100, Number.isFinite(Number(input.retainerPct)) ? Number(input.retainerPct) : 50)
   );
 
   const lineItems: PricingLineItem[] = [];

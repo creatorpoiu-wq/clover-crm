@@ -8,7 +8,9 @@ import { getStudioFxRates } from '@/lib/fx-rates-server';
 import {
   DEFAULT_JMD_RATE,
   DEFAULT_PACKAGE_ADDONS,
+  getEditorialCollectionDescription,
   parsePackageInclusions,
+  toEditorialTitleCase,
   type CuratedCollection,
   type PackageAddon,
 } from '@/utils/packagePricing';
@@ -110,18 +112,22 @@ export async function GET(req: NextRequest) {
         | null
         | undefined;
       const metaEntry = (packageMeta[String(pkg.Package_ID)] || {}) as { heroImageUrl?: unknown };
+      const normalizedName = toEditorialTitleCase(String(pkg.Name || 'Collection'));
       return {
         id: Number(pkg.Package_ID),
-        name: String(pkg.Name || 'Collection'),
-        duration: String(pkg.Duration || ''),
-        description: String(pkg.Description || ''),
+        name: normalizedName,
+        duration: String(pkg.Duration || '').trim(),
+        description: getEditorialCollectionDescription(
+          normalizedName,
+          String(pkg.Description || '')
+        ),
         priceUsd: Number(pkg.Price) || 0,
         inclusions: parsePackageInclusions(pkg.Items as string | string[] | null | undefined),
         heroImageUrl:
           typeof metaEntry.heroImageUrl === 'string' && metaEntry.heroImageUrl.trim()
             ? metaEntry.heroImageUrl.trim()
             : null,
-        sessionType: sess?.Session_Type || null,
+        sessionType: sess?.Session_Type ? toEditorialTitleCase(sess.Session_Type) : null,
         serviceType: sess?.Service_Type || null,
       };
     });
@@ -144,16 +150,16 @@ export async function GET(req: NextRequest) {
       bookingSettings?.Retainer_Type === 'percent' &&
       Number.isFinite(Number(bookingSettings?.Retainer_Amount))
         ? Math.max(0, Math.min(100, Number(bookingSettings.Retainer_Amount)))
-        : 30;
+        : 50;
 
     return NextResponse.json({
       success: true,
       studio: {
         userId,
-        companyName: cfg.Company_Name || 'Photography Studio',
+        companyName: cfg.Company_Name || 'C.R Marx Photography',
         logoUrl: cfg.Business_Logo || null,
-        contactEmail: cfg.Contact_Email || null,
-        phone: cfg.Phone || null,
+        contactEmail: cfg.Contact_Email || 'thecrmarx@gmail.com',
+        phone: cfg.Phone || '1-876-797-3117',
         website: cfg.Website || null,
         businessAddress: cfg.Business_Address || null,
         brandColor: cfg.Brand_Color || '#1B4D3E',

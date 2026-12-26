@@ -266,7 +266,7 @@ export async function downloadPackageQuotePdf(
 
   if (quote.retainerPct > 0) {
     drawSummaryRow(
-      `Retainer Due to Book (${quote.retainerPct}%)`,
+      `${quote.retainerPct}% Retainer to Reserve`,
       formatPackagePrice(quote.retainerConverted, quote.currency, { decimals: 2 }),
       { accent: true, bold: true }
     );
